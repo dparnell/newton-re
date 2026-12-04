@@ -599,11 +599,12 @@ main()
 		EXPECT(wr->fPatternizer != nil && wr->fPattern != nil);
 		NetPatternizer* first = wr->fPatternizer;
 
-		// + , t and T, and nothing else out of 256 - the same answer
-		// `test_CharBox` gets
-		EXPECT(probs['+'] == 0xf100);
-		EXPECT(probs['t'] == 0xe500);
-		EXPECT(probs['T'] == 0x0100);
+		// + and t, and nothing else out of 256 - the same answer
+		// `test_CharBox` gets, and the ROM's own code does (run on an
+		// ARM emulator)
+		EXPECT(probs['+'] == 0xf400);
+		EXPECT(probs['t'] == 0xec00);
+		EXPECT(probs['T'] == 0);
 		long sure = 0;
 		for (long code = 0; code < 256; code++)
 		{
@@ -611,13 +612,13 @@ main()
 			if (probs[code] > 0)
 				sure++;
 		}
-		EXPECT(sure == 3);
+		EXPECT(sure == 2);
 
 		// a second reading does not make them again
 		WordRecogNetEvaluate(wr, net, writing, F(58), F(36), F(36), F(58), F(36), 0,
 						F(36), F(36), F(36), probs);
 		EXPECT(wr->fPatternizer == first);
-		EXPECT(probs['+'] == 0xf100);
+		EXPECT(probs['+'] == 0xf400);
 
 		SLDestroy(writing, 1);
 		WordRecogDestroy(wr);

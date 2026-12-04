@@ -85,6 +85,12 @@ struct WordList
 	WordTailRef	fTails[kWordListMax];	// +0x10
 	short		fScores[kWordListMax];	// +0x24
 	long		fFlags[kWordListMax];	// +0x38
+	// DEVIATION (host only, for the trace): the kind of word each reading
+	// was in when it was remembered - its grammar slice's name ("English",
+	// "wordlike", ...) - which RecogTrace.h's Rosetta trace prints beside
+	// the readings; nothing reads it otherwise.  (The lists are made with
+	// sizeof, so the ROM's fields keep their order.)
+	const char*	fKinds[kWordListMax];
 };
 
 // The tables, and the pool.

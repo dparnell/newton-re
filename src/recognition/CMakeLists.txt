@@ -47,6 +47,8 @@ add_library(recognition STATIC
     Arbiter.cpp
     Recognizer.cpp
     RosRecognizer.cpp
+    RecogTrace.cpp
+    RosettaCalls.cpp
     RosStrokes.cpp
     WordTails.cpp
     Search.cpp
@@ -168,3 +170,4 @@ target_include_directories(recognition PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # the two static libraries depend on each other)
 target_link_libraries(recognition PUBLIC frames qd views testing packages)
 add_subdirectory(tests)
+add_subdirectory(tools)

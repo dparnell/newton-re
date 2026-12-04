@@ -74,6 +74,13 @@ public:
 	// panel's own events give it; called on the window's thread
 	virtual void			SetDirectPen(bool direct) { (void) direct; }
 	virtual bool			DirectPen(void) { return false; }
+	// whether a touch may be the pen now: 0, or why not - the Marker in
+	// range or just gone, a palm on the glass or just lifted (PalmGuard.h),
+	// that long after (a panel that cannot tell says 0)
+	virtual const char*		TouchRefused(long holdoffMs) { (void) holdoffMs; return 0; }
+	// how many touches are on the glass, from the device itself (-1: the
+	// panel cannot tell) - AppLoad's own presses and releases do not always pair
+	virtual long			TouchContacts(void) { return -1; }
 };
 
 RemarkablePanel*	NewQTFBPanel(void);

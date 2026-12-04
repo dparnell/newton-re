@@ -139,7 +139,7 @@ recognition arbiter makes (`src/recognition/Arbiter.cpp`): the area's
 recognition case, every unit gathered over the same strokes with its best
 interpretation's score (nought is best) and the units that won:
 
-    [arbiter] case 1: gathered 'XRWR'/330 'SCRB'/0; won 'SCRB'/0
+    [arbiter] 81234 ms: case 1: gathered 'XRWR'/330 'SCRB'/0; won 'SCRB'/0
 
 That is how to tell why writing that was read still went down as ink: a
 word unit that loses leaves its strokes unclaimed, and they expire as ink
@@ -677,3 +677,18 @@ Joins on the interface with the default route unless told; a machine with
 several networks names the one the other newton is on.  It takes no part, so
 it tells a sender whose datagrams reach nobody from a receiver that hears
 nothing.  Python 3 only.
+
+## rmtouch.py - the reMarkable's palm rejection judged on a capture
+
+Decodes raw input captured on a reMarkable (the Marker's device and the
+touch screen's, `cat /dev/input/eventN` beside xochitl and newton) and says,
+for each touch contact, its sizes and tool types, how long since the Marker
+touched and was in range, and whether the old touch rule and
+`src/host/remarkable/PalmGuard.h`'s take it for the pen
+(docs/host-remarkable.md, "Palm rejection").  The capture commands are in
+its docstring.
+
+    python3 tools/host/rmtouch.py ev2.bin ev3.bin [--palm-major 21] [--holdoff 800]
+
+**Inputs:** the two captures (64-bit `struct input_event`s).  **Output:** a
+table on stdout and the two rules' counts; nothing is written.

@@ -20,6 +20,7 @@
 #include "FixedMath.h"
 
 #include "host/RomBugs.h"
+#include "RosettaCalls.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -1135,6 +1136,11 @@ WordRecogNetEvaluate(WordRecog* wr, BPNet* net, RosStrokeList* strokes,
 	WordRecogNetSetInputs(wr->fPattern, net, strokes, base, height, arg6,
 					altBase, altHeight, arg9, arg10, arg11, capHeight);
 	BPNetEvaluate(net);
+	if (gRosettaNetProbe != nil)		// host: rosettacalls --net (RosettaCalls.h)
+	{
+		const Fixed geometry[9] = { base, height, arg6, altBase, altHeight, arg9, arg10, arg11, capHeight };
+		gRosettaNetProbe(strokes->fCount, geometry, net);
+	}
 
 	const UByte* outputs = net->fOutputs;
 	for (long code = 0; code < 256; code++)

@@ -18,8 +18,11 @@
 extern const ExceptionName exRosetta;	// ROM 0x003774f8 exRosetta
 #include "Segment.h"
 #include "FixedMath.h"
+#include "RecogTrace.h"
+#include "RosettaCalls.h"
 
 #include <string.h>
+#include <stdio.h>
 
 
 // ROM 0x0c101a8c MaxBestNodes
@@ -484,6 +487,8 @@ SearchProcessSegment(const BiGrammar* /*grammar*/, Fixed* probs, Fixed* scratch,
 	short* fromProbs = (short*) gSearchScratchA;
 	short* fromScratch = (short*) gSearchScratchB;
 	ULong ends = (ULong) endsWord & 0xff;
+	if (gRosettaSearchProbe != nil)		// host: rosettacalls --net (RosettaCalls.h)
+		gRosettaSearchProbe(index, confidence, (long) ends, probs, scratch, segment);
 
 	Fixed total = 0;
 	for (long code = 0; code < 256; code++)
@@ -729,6 +734,7 @@ SearchSegwordRememberNBest(SearchColumn* column, long strokes, Fixed weight)
 	{
 		SearchNode* node = gSearchColumns[best[i * 3]]->fNodes[best[i * 3 + 1]];
 		list->fFlags[i] = node->fField04;
+		list->fKinds[i] = node->fSlice != nil ? node->fSlice->fName : nil;	// (host only: the trace)
 		ULong score = (ULong) best[i * 3 + 2];
 		if (score >= 0x7ffe)
 			score = 0x7ffe;
@@ -860,6 +866,25 @@ SearchSendWords(WordList* list, long strokes, SearchEndWordProc proc,
 
 	if (out != 0)
 		SearchCheckHashHit(words);
+	if (words != nil && RecogTracing(kTraceRosetta))
+	{
+		// HOST ONLY: each reading with the kind of word it was read as
+		// (its grammar slice: a dictionary's words, any letters, a number...)
+		fprintf(stderr, "rosetta: %.0f ms: kinds:", RecogTraceMs());
+		long shown = 0;
+		for (long i = 0; i < (long) list->fCount && shown < out; i++)
+		{
+			WordTailRef far = list->fTails[i];
+			while (far < kWordTailListBase)
+				far = WordTailAt(far)->fNext;
+			if (far != end)
+				continue;
+			const char* kind = list->fKinds[i];
+			fprintf(stderr, " \"%s\"=%s", words[shown], kind != nil ? kind : "?");
+			shown++;
+		}
+		fprintf(stderr, "\n");
+	}
 	proc(wr, words, scores, flags, (long) reached, out);
 }
 

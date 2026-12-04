@@ -1235,12 +1235,13 @@ set_tests_properties(host.NewtonRotation PROPERTIES TIMEOUT 180
 
 # the Developer preferences panel (HostDeveloper.h, demo/developer.ns): Prefs
 # lists Developer and not Newton Devices' AppleTalk; the panel's checkbox
-# starts and stops the NewtonScript profiler, Write profile writes its report
+# starts and stops the NewtonScript profiler, Write profile writes its report,
+# and "Log handwriting" turns the recognisers' traces on and off
 add_test(NAME host.NewtonDeveloperPanel COMMAND newton --display 320x480 --headless 200 --erase
          --store ${CMAKE_CURRENT_BINARY_DIR}/developer.store
          --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/developer.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonDeveloperPanel PROPERTIES TIMEOUT 300
-                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*developer: done"
+                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*Log handwriting, not logging.*developer: handwriting logged.*handwriting not logged.*developer: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception")
 # the T-Deck Pro's quick sheet and lock screen (HostQuickSheet.h,
 # demo/quicksheet.ns; installed on every host): pulled open and closed, the
@@ -1322,6 +1323,11 @@ add_test(NAME host.PanelTurn COMMAND test_PanelTurn)
 # AppLoad's (remarkable/PenFit.h)
 add_executable(test_PenFit remarkable/tests/test_PenFit.cpp)
 add_test(NAME host.PenFit COMMAND test_PenFit)
+# whether a touch may be the pen or is the writing hand: the Marker in
+# range, a palm-sized contact (remarkable/PalmGuard.h)
+add_executable(test_PalmGuard remarkable/tests/test_PalmGuard.cpp)
+add_test(NAME host.PalmGuard COMMAND test_PalmGuard)
+set_tests_properties(host.PalmGuard PROPERTIES PASS_REGULAR_EXPRESSION "test_PalmGuard: all passed")
 # what changed on the display, as a few rectangles for the panel
 # (remarkable/ChangedRects.h)
 add_executable(test_ChangedRects remarkable/tests/test_ChangedRects.cpp)
@@ -1704,7 +1710,7 @@ set_tests_properties(host.NewtonCursiveJoined PROPERTIES TIMEOUT 240 ENVIRONMENT
 # ROM image)
 add_test(NAME host.NewtonJournal COMMAND newton --display 320x480 --headless 120 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/journal.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonJournal PROPERTIES TIMEOUT 200
-                     PASS_REGULAR_EXPRESSION "journal: recording started.*journal: 4 strokes recorded.*before the replay the page reads \"ton\".*after the replay the page reads \"ton tor\".*journal: done"
+                     PASS_REGULAR_EXPRESSION "journal: recording started.*journal: 4 strokes recorded.*before the replay the page reads \"ton\".*after the replay the page reads \"ton ton\".*journal: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
 
 # the test agent with the script as its test manager: reports queued and
@@ -1731,7 +1737,7 @@ if(Python3_FOUND)
                      --recognizers printing --expect-lines 4 --keep ${CMAKE_CURRENT_BINARY_DIR}/replaymetrics
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
     set_tests_properties(host.NewtonReplayMetrics PROPERTIES TIMEOUT 900
-                         PASS_REGULAR_EXPRESSION "Replay encountered control string: \\*\\*0.*Turn Learning Off.*Turning scaling on: scale factor +0.5000.*printing: 5 . 1 . W . W . 1 . 0 . 1 . 3 . ton . [0-9]+ . 4 .*printing +4 +2 +4 +4 .*printing +ton +read ton +rank first.*compare done")
+                         PASS_REGULAR_EXPRESSION "Replay encountered control string: \\*\\*0.*Turn Learning Off.*Turning scaling on: scale factor +0.5000.*printing: 5 . 1 . W . W . 1 . 0 . 1 . 3 . ton . [0-9]+ . 4 .*printing +4 +3 +4 +4 .*printing +ton +read ton +rank first.*compare done")
     add_test(NAME host.NewtonReplayMetrics.romBugs
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/recognition/replaymetrics.py compare
                      --newton $<TARGET_FILE:newton> ton --control "**624"
@@ -1745,7 +1751,7 @@ if(Python3_FOUND)
                      --expect-lines 5 --keep ${CMAKE_CURRENT_BINARY_DIR}/replaymetrics-compare
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
     set_tests_properties(tools.ReplayMetrics PROPERTIES TIMEOUT 1500
-                         PASS_REGULAR_EXPRESSION "printing +5 +3 +5 +5 .*cursive +5 +5 +5 +5 .*UNIS +5 +0 +0 +0 .*compare done")
+                         PASS_REGULAR_EXPRESSION "printing +5 +4 +5 +5 .*cursive +5 +5 +5 +5 .*UNIS +5 +0 +0 +0 .*compare done")
 endif()
 
 # the units the ROM's own packages export, as the unit natives see them

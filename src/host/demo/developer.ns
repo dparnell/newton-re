@@ -7,7 +7,8 @@
 // "Profile NewtonScript" checkbox tapped starts the NewtonScript profiler,
 // some NewtonScript run, "Write profile" tapped writes the report to the
 // file HostDeveloperReportPath() names, and the checkbox tapped again
-// stops it.
+// stops it; then "Log handwriting" tapped turns the recognisers' traces on
+// (RecogTrace.h) and tapped again off.
 //
 //   build/host/host/newton --display 320x480 --headless 200 --erase --store build/dev.store \
 //       --script src/host/demo/developer.ns
@@ -73,8 +74,19 @@ devRun := func() begin
 						call tapCentre with (box);
 						call waitFor with ("developer: profiling off", func() not HostNSProfileRunning(), func() begin
 							Print("developer: profiling off");
-							Print("developer: done");
-							HostQuit();
+							// "Log handwriting" on and off
+							local hw := call findView with (panel, func(v) v.handwritingSwitch and v.viewCObject);
+							Print("developer: the panel shows " & hw.text & ", " & (if HostLoggingHandwriting() then "logging" else "not logging"));
+							call tapCentre with (hw);
+							call waitFor with ("developer: handwriting logged", func() HostLoggingHandwriting(), func() begin
+								Print("developer: handwriting logged");
+								call tapCentre with (hw);
+								call waitFor with ("developer: handwriting not logged", func() not HostLoggingHandwriting(), func() begin
+									Print("developer: handwriting not logged");
+									Print("developer: done");
+									HostQuit();
+								end, 30);
+							end, 30);
 						end, 30);
 					end, 30);
 				end, 30);

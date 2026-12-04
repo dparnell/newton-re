@@ -270,7 +270,7 @@ from `JournalReplayALine`.  `src/host/demo/journal.ns` (ctest
 starts the agent as its test manager and plays the four strokes back as
 one stroke file (`JournalReplayStrokes`; played one at a time they come
 three seconds apart, the agent's idle after each replay, and are read as
-four words): the page reads "ton tor" afterwards, and
+four words): the page reads "ton ton" afterwards, and
 nothing else.  (It once also left an ink word behind: the replayed word,
 written below any text, goes in at the caret without a child of the page
 choosing it, and the host's `TEditView::HandleWord` answered nil there,
@@ -407,8 +407,8 @@ that areas are built again with the handler and the type),
 `newton` headless over one through `src/host/demo/replaymetrics.ns` with
 `printing` (Rosetta), `cursive` (ParaGraph) or a host engine ('UNIS'),
 chosen as the Handwriting Recognition slip chooses them, and tabulates the
-ROM's lines.  For "ton to on no it" printed: Rosetta 3 right first and 5 in
-its first five ("on" read "0M", "no" "MO"), ParaGraph 5 right first, the
+ROM's lines.  For "ton to on no it" printed: Rosetta 4 right first and 5 in
+its first five ("on" read "On"), ParaGraph 5 right first, the
 unistroke engine none (it makes a unit of each stroke, so no unit covers a
 word).
 

@@ -3666,6 +3666,39 @@ eight words ("to", "tin" and "ton" come back first, the rest within the
 first two readings).  `NEWTON_TRACE_ROSETTA=1` prints each stroke that
 goes down and the ten readings that come back.
 
+### Tracing a session
+
+The three traces - `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`,
+`NEWTON_TRACE_ARBITER` - can also be switched on and off while newton runs,
+all together, by the Developer panel's **Log handwriting**
+(`recognition/RecogTrace.h`; `HostLogHandwriting(true)` from a script),
+so that a writer's session on a tablet can be looked at afterwards.
+Switching logs the letter set in use:
+
+    [recog] 3437362 ms: handwriting logged from now on (letter set 2: printing, Rosetta)
+    rosetta: 3472146 ms: read 4 strokes as "ton"/0 "tOn"/174 "t0n"/174 ...
+    [arbiter] 3472146 ms: case 5: gathered 'SCRB'/10000 'WREC'/0 ...; won 'WREC'/0
+    rosetta: 3472146 ms: kinds: "ton"=SharedCommons "tOn"=wordlike ...
+    [cursive] word of strokes 0-3 (+0 more), 22 points: 0 (at 3473010 ms)
+
+The `kinds:` line names the kind of word (the grammar slice) each reading
+was in: a dictionary's words (`SharedCommons`, `SharedAttrCommon`, ...),
+the field's own dictionaries (`~user`, the personal word list, and
+`~null1`..`~null5`), any string of letters (`wordlike`), numbers and so
+on.  (Host only: `WordList::fKinds`, filled by
+`SearchSegwordRememberNBest`.)  It is what showed, on the reMarkable, that
+a misreading the writer left alone had been auto-added and was then read
+as a word of their own (`docs/next-steps.md`, "\"the\" read as \"tke\"").
+
+The times are milliseconds of the host's steady clock.  On a reMarkable the
+window logs the same clock's reading at the pen log's zero ("[rm] the pen
+log's 0 is the host clock's N ms"), so a word's time less N is its time in
+the pen log, where its strokes end just before it (the recogniser waits for
+the pen to stop: `gRecognitionTimeout`).  Each session's `run.sh` also
+copies the store as it was to `store-<stamp>.store` beside
+`pen-<stamp>.log`, which is what `src/host/demo/penreplay.ns` replays the
+pen over to get the same reading on the desktop.
+
 Level 6 in the table above turned out not to be Rosetta's: nothing
 reachable from `RosettaClassify` calls into it
 (`analysis/callgraph.py build/MP2x00US RosettaClassify --through-done`
@@ -3682,6 +3715,62 @@ header of the heap block after its bitmap); and `StrokeDestroy` not
 answering early for nil.  `test_Reading.cpp` keeps the tools that found
 them: a crash handler printing a symbolised stack, and a heap walker
 (`ROSETTA_HEAPCHECK=1`).
+
+### Rosetta against the ROM (2026-12-04)
+
+The way to find a fault in the printing recogniser is to hand the
+reconstruction and the ROM's own code **the same strokes** and set what they
+answer side by side.  The ROM is the reference, so nobody needs to say
+what was written, and any difference is the reconstruction's.
+
+1. **Record.**  `NEWTON_ROSETTA_CALLS=<file>` makes the host write down
+   every call the outside world makes into the engine - `RosettaInitialize`,
+   `RosettaSetArea` (with the field's dictionaries' bytes), each
+   `RosettaClassify` with its points, and the words that came back
+   (`recognition/RosettaCalls.h` has the format).  Replaying a tablet pen
+   log does it for a whole session:
+
+       NEWTON_ROSETTA_CALLS=calls.txt NEWTON_PENLOG=pen-....log \
+           build/host/host/newton --display 318x564 --store <copy> --headless 1200 \
+           --script src/host/demo/penreplay.ns
+
+2. **Play it through the reconstruction**, outside the OS:
+   `NEWTON_ROM_BUGS=1 build/host/recognition/tools/rosettacalls calls.txt -o host.txt`.
+   (`NEWTON_ROM_BUGS=1`: the engine has ROM bugs the host fixes by default,
+   and the comparison is with the ROM as it is.)
+3. **Play it through the ROM**, in the Unicorn ARM emulator:
+   `python tools/newton-rom/analysis/rosettarom.py build/MP2x00US calls.txt -o rom.txt`
+   (about five seconds a word; it needs the `unicorn` package - where it
+   cannot be installed, `tools/newton-rom/analysis/unicorn-local.sh` fetches
+   it without root).  The engine needs little of the OS and
+   that little is stood in for (the memory manager, the exception list,
+   `log`).  Three things the emulator does not do as the StrongARM did are
+   done by hand: the FPA floating point in `SegmentSetWordSpacing`, an
+   ARMv4 unaligned `LDR` (it rotates the aligned word, and
+   `WordTailBlockAllocate` counts on that), and `HLock`'s answer, the
+   block's address.
+4. **Compare:** `python tools/newton-rom/analysis/rosettacompare.py host.txt rom.txt`
+   lists the words that differ - in the first reading, further down the
+   candidates, or only in the scores.
+
+To find **where** two readings part, run steps 2 and 3 with `--net`: both
+then write an `N` line each time the classifier net runs (its geometry,
+384 inputs and 134 outputs) and an `S` line at each step of the search
+(the candidate segment, the letter scores, the newest column's readings
+and every column's costs), and `rosettacompare.py --net` names the first
+stage that differs.  From there, hooking one function in the emulator and
+printing the same thing on the host narrows it to a line.
+
+The first session compared, "The quick brown fox jumped over the lazy
+fox" written three times on the reMarkable, found one fault this way:
+`SegmentWordXGap` had lost the step that scales its pixel-gap statistics
+by how big the writing has turned out (ROM 0x001d40d0), so the chance of
+a new word starting was a little off whenever the writing's size had
+drifted - and "brown" read as "brawn".  With it put back, all 28 words
+match the ROM in every candidate and score.  `tools.RosettaCalls` (ctest)
+runs the round trip on `test_Reading`'s drawn words, and the ROM side too
+where `unicorn` is installed.
+
 
 ### What TRosRecognizer does
 
@@ -4068,7 +4157,16 @@ That is what the name says.
 The angle comes from `ApproxFixATan2Cycles`, which answers in
 *cycles* — a whole turn is 0x10000 — as a cubic in the smaller of the
 two coordinates over the larger, with the octant added afterwards and
-no table at all.
+no table at all.  In the steep half the quarter turn takes the sign of
+**y** (0x001338b0); until 2026-11-29 the reconstruction took x's, which
+turned round the near-vertical steps whose x and y differ in sign
+(`docs/work-log.md`).
+
+**Checked against the ROM's code** (2026-11-29): for the 53 pieces of one
+recorded sentence, `NetPatternizerCreateFromBP`, `WordRecogNetSetInputs` and
+`BPNetEvaluate` were run from rom.bin in an ARM emulator on the host's own
+strokes and geometry; the 384 inputs are the same for all of them, and for
+the host's own inputs the 134 outputs are.
 
 `test_NetPattern` draws a stroke down and a stroke across with a jump
 between them, and the pen row comes out as six steps down, seven up
@@ -4787,8 +4885,8 @@ tenth and eleventh arguments repeat the fifth and the eighth.
 
 `test_WordRecog` puts the same upright-crossed-by-a-level-stroke
 through this path that `test_CharBox` puts through the other, and gets
-the same three answers: `+` at 0xf100, `t` at 0xe500, `T` at 0x0100,
-and nothing else out of 256.
+the same two answers: `+` at 0xf400 and `t` at 0xec00, and nothing else
+out of 256 - as the ROM's own code does, run on an ARM emulator.
 
 #### How big is this word? (`CharGetAvgBoxBHW`)
 
@@ -5033,9 +5131,8 @@ at all.  The twelve are six classes twice over, with a node's
 
 #### Keeping the beam varied
 
-`RegisterNewPath` - still NOT YET, but read far enough to name two
-fields - is what puts a grown reading back into a column, and it does
-something a plain beam search would not.  Each `BiGSlice` carries a
+`RegisterNewPath` (`Search.cpp`) is what puts a grown reading back into
+a column, and it does something a plain beam search would not.  Each `BiGSlice` carries a
 **lexicon class** in `fField2c`, each column counts how many of its
 readings are of each class (`fClassCounts`), and the grammar carries a
 limit per class (`fClassLimits`).  When the column is full it throws
@@ -5419,13 +5516,11 @@ subtraction and the "never" codes fall out at the end by themselves.
 box and runs it through: the patternizers turn it into the net's 384
 inputs, `BPNetEvaluate` runs the net, and the engine answers
 
-    +   0xf100
-    t   0xe500
-    T   0x0100
+    +   0xf400
+    t   0xec00
 
 and nothing else at all. That is the reconstruction reading
-handwriting for the first time. A capital T comes a distant third
-because the cross-stroke is halfway down rather than at the top.
+handwriting for the first time.
 
 What is missing is `CharBoxEvaluate` (0x00056878), which turns those
 probabilities into the engine's own scores and then leans on them with

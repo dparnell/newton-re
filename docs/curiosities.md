@@ -2676,3 +2676,18 @@ is `bottom - 3 - 3`), "Jeremy Wyld".  The name comes up in a `protoGlance`
 Adventure) to the sound of `cuckooSound`.  The bottom right corner is
 left out because the slip's close button sits there; any other tap goes
 on to the inherited click script.
+
+## A halfword read with a misaligned word load
+
+`WordTailBlockAllocate` (ROM 0x002771f8 on) keeps the head of the search's
+free list as a halfword at 0x0C104FB4, writes it a byte at a time (`strb`
+to +8 and +9 of its block of globals) - and reads it back with
+`ldr r3, [r5, #0xa]`, a *word* load from 0x0C104FB6.  On the StrongARM, an
+ARMv4, an unaligned `LDR` loads the aligned word and rotates it by sixteen
+bits, which leaves exactly that halfword in the low half of the register.
+The compiler relied on the rotation (it is defined behaviour on ARMv4, and
+one instruction shorter than `ldrh`'s cousin); a later ARM, or an emulator
+modelling one, reads the next two bytes instead, and the search runs out of
+cell tables in its first word.  Found when the ROM's engine was first run in
+an emulator (`tools/newton-rom/analysis/rosettarom.py`, which puts the
+rotated word in place for the one load and back again after it).

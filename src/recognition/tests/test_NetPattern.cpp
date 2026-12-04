@@ -267,6 +267,16 @@ main()
 		Fixed eighth = ApproxFixATan2Cycles(F(1), F(1));
 		EXPECT(eighth > 0x1f00 && eighth < 0x2100);			// an eighth
 		EXPECT(ApproxFixATan2Cycles(F(-1), F(1)) == -eighth);
+		// steeper than a diagonal: it is y's sign that says which quarter
+		// turn it is measured off (0x001338b0: `cmp r4,#0`, r4 being y).
+		// The values are the ROM's own, its code run on an ARM emulator.
+		EXPECT(ApproxFixATan2Cycles(F(3), F(1)) == 0x32be);
+		EXPECT(ApproxFixATan2Cycles(F(3), F(-1)) == 0x4d41);
+		EXPECT(ApproxFixATan2Cycles(F(-3), F(1)) == -12991);
+		EXPECT(ApproxFixATan2Cycles(F(-3), F(-1)) == -19778);
+		EXPECT(ApproxFixATan2Cycles(F(-3), 0) == -0x4000);
+		EXPECT(ApproxFixATan2Cycles(F(1), F(3)) == 0x0d41);
+		EXPECT(ApproxFixATan2Cycles(F(-1), F(-3)) == -29375);
 		// and it stays inside a turn whatever it is given
 		for (long i = 0; i < 16; i++)
 		{

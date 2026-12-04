@@ -13,6 +13,7 @@
 #include "Compiler.h"
 #include "NativeFunctions.h"
 #include "NewtonExceptions.h"
+#include "RecogTrace.h"
 
 extern const char gHostDeveloperSource[];		// HostDeveloper.ns (HostDeveloperSource.cpp, generated)
 
@@ -40,10 +41,30 @@ FHostDeveloperReportPath(RefArg /*rcvr*/)
 }
 
 
+// HostLogHandwriting(on) - the recognisers' traces on or off (RecogTrace.h);
+// HostLoggingHandwriting() ==> whether they are
+static Ref
+FHostLogHandwriting(RefArg /*rcvr*/, RefArg on)
+{
+	RecogTraceSwitch(NOTNIL(on));
+	return NILREF;
+}
+
+static Ref
+FHostLoggingHandwriting(RefArg /*rcvr*/)
+{
+	return RecogTraceSwitched() ? TRUEREF : NILREF;
+}
+
+
 void
 HostInstallDeveloper(void)
 {
 	RefVar functions(gFunctionFrame);
+	SetFrameSlot(functions, RefVar(Intern((char*) "HostLogHandwriting")),
+				 RefVar(MakeCFunction((void*) FHostLogHandwriting, 1, nil)));
+	SetFrameSlot(functions, RefVar(Intern((char*) "HostLoggingHandwriting")),
+				 RefVar(MakeCFunction((void*) FHostLoggingHandwriting, 0, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostDeveloperReportPath")),
 				 RefVar(MakeCFunction((void*) FHostDeveloperReportPath, 0, nil)));
 	newton_try
