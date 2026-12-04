@@ -89,8 +89,11 @@ HostIPPDocumentFormat(const unsigned char* data, size_t size)
 		return "application/postscript";
 	if (size >= 11 && memcmp(data, kUEL, 9) == 0 && data[9] == '%' && data[10] == '!')
 		return "application/postscript";
+	// (the registered spelling, IANA's: a media type is compared without
+	// case, but the Brother HL-2170W compares it exactly and refuses
+	// "vnd.hp-pcl" as client-error-document-format-not-supported)
 	if (size >= 1 && data[0] == 0x1b)
-		return "application/vnd.hp-pcl";
+		return "application/vnd.hp-PCL";
 	return "application/octet-stream";
 }
 

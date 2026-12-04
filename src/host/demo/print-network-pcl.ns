@@ -1,0 +1,60 @@
+// The ROM's network chooser when the network's only printer takes HP PCL
+// (ctest host.NewtonPrintNetworkPCLOnly): "Choose Network LaserWriter" lists
+// only PostScript printers, so its list stays empty; once its lookup is
+// over, the host says where the PCL printer is offered instead - the
+// Network Printers panel (HOST ADDITION: print/host/HostNetworkPrinters.cpp,
+// NBPGetCount; HostPrinters.ns's ChooserHint).
+//
+//   python tools/print/ippprinter.py --port 0 --out build/ipp-net --advertise "Office Laser" --formats pcl -- \
+//       build/host/host/newton --display 320x480 --headless 120 --script src/host/demo/print-network-pcl.ns
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// pickerUp, pickItem
+
+pclOnlyShows := func(left, top) begin
+	local found := nil;
+	foreach child in GetRoot():ChildViewFrames() do begin
+		local box := child:GlobalBox();
+		if box.left = left and box.top = top then found := true;
+	end;
+	found;
+end;
+
+// the notification naming the printer and the panel
+pclOnlyHint := func() call findView with (GetRoot(), func(v) IsString(v.text)
+	and StrPos(v.text, "No PostScript printer", 0) and StrPos(v.text, "Office Laser takes HP PCL", 0)
+	and StrPos(v.text, "Network Printers", 0));
+
+pclOnlyGo := func() begin
+	GetRoot().paperroll:MakeTextNote("hello from the Newton's printer", true);
+	call tapAt with (310, 28);				// the note's Action button
+	call waitFor with ("print-network-pcl: the Action menu", func() call pickerUp with (), func() begin
+		call pickItem with ("Print");
+		call waitFor with ("print-network-pcl: the Print slip", func() call pclOnlyShows with (45, 134), func() begin
+			call tapAt with (118, 196);		// the Printer picker
+			call waitFor with ("print-network-pcl: the printers", func() call pickerUp with (), func() begin
+				call pickItem with ("Choose Network");
+				call waitFor with ("print-network-pcl: the chooser", func() GetRoot().netChooser and GetRoot().netChooser.viewCObject, func() begin
+					call waitFor with ("print-network-pcl: the hint", pclOnlyHint, func() begin
+						Print("print-network-pcl: told: " & (call pclOnlyHint with ()).text);
+						Print("print-network-pcl: done");
+						HostQuit();
+					end, 30);
+				end, 20);
+			end, 20);
+		end, 20);
+	end, 20);
+end;
+
+pclOnlyName := [2, 0, 45, 34, 14, 37];		// "Daniel" in ADB key codes
+
+// a fresh store starts with the Setup assistant
+call waitFor with ("print-network-pcl: the boot",
+	func() call (call isOpen with ('setup)) with () or call (call isOpen with ('paperroll)) with (),
+	func() begin
+		if call (call isOpen with ('setup)) with () then
+			call walkSetup with (pclOnlyName, pclOnlyGo)
+		else
+			AddDelayedCall(pclOnlyGo, nil, 600);
+	end, 60);

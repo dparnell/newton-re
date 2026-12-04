@@ -37,7 +37,7 @@ static void
 TestFormats(void)
 {
 	EXPECT(strcmp(HostIPPDocumentFormat((const unsigned char*) "%!PS-Adobe-3.0\r", 15), "application/postscript") == 0);
-	EXPECT(strcmp(HostIPPDocumentFormat((const unsigned char*) "\033%-12345X", 9), "application/vnd.hp-pcl") == 0);
+	EXPECT(strcmp(HostIPPDocumentFormat((const unsigned char*) "\033%-12345X", 9), "application/vnd.hp-PCL") == 0);
 	EXPECT(strcmp(HostIPPDocumentFormat((const unsigned char*) "\033%-12345X%!PS", 13), "application/postscript") == 0);
 	EXPECT(strcmp(HostIPPDocumentFormat((const unsigned char*) "plain", 5), "application/octet-stream") == 0);
 }

@@ -175,6 +175,14 @@ hold is in `docs/work-log.md`, 2026-11-29).  None of these is fixed:
 - **"the machine has not run a task for 10 seconds"** is logged while newton
   is merely idle.
 
+### "The machine has not run a task for 10 seconds" while idle (seen 2026-12-04)
+
+On the reMarkable the host's watchdog writes this, with a dump of every
+task, again and again while newton simply sits idle (39 times in each
+session's `newton.log` on 2026-12-04; every task waiting, the idle task
+holding the baton).  Harmless, but it buries the log: worth telling an
+idle machine from a stuck one before reporting.
+
 ### Four ctests that fail on main under Linux (seen 2026-12-04)
 
 Run alone, on main (758d4e62) as on hwr_changes, with the same Linux

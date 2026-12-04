@@ -69,6 +69,32 @@ Found(const HostDNSSDPrinter* printer)
 }
 
 
+// HOST ONLY: what a lookup found, in the log - one line, then one per
+// printer, with the formats the Newton can send it - so a printer the
+// Newton does not offer can be told from one it never heard of.
+static const char*	gHow = "";
+
+static void
+LogFound(void)
+{
+	HostDNSSDPrinter found[64];
+	int count;
+	{
+		std::lock_guard<std::mutex> hold(gLock);
+		count = gFoundCount;
+		for (int i = 0; i < count; i++)
+			found[i] = gFound[i];
+	}
+	printf("[host] printers on the network (%s): %d found\n", gHow, count);
+	for (int i = 0; i < count; i++)
+		printf("[host]   %s at %s (%s)\n", found[i].fName, found[i].fURI,
+			found[i].fPostScript && found[i].fPCL ? "PostScript, PCL"
+			: found[i].fPostScript ? "PostScript"
+			: found[i].fPCL ? "PCL" : "neither PostScript nor PCL: not offered");
+	fflush(stdout);
+}
+
+
 // what a pdl key lists: PostScript, PCL
 static void
 Formats(const char* pdl, HostDNSSDPrinter* printer)
@@ -746,6 +772,7 @@ ResolveCallback(DWORD status, PVOID context, PDNS_SERVICE_INSTANCE instance)
 static void
 PlatformBrowse(void)
 {
+	gHow = "DnsServiceBrowse";
 	{
 		std::lock_guard<std::mutex> hold(gInstancesLock);
 		gInstanceCount = 0;
@@ -877,10 +904,14 @@ PlatformBrowse(void)
 		}
 		pclose(avahi);
 	}
+	gHow = "avahi-browse";
 	// no avahi-browse, or it found nothing (the reMarkable found none): the
 	// question asked on the link
 	if (found == 0)
+	{
+		gHow = "the mDNS question";
 		HostDNSSDQueryMDNS(2500);
+	}
 }
 
 #else
@@ -889,6 +920,7 @@ PlatformBrowse(void)
 static void
 PlatformBrowse(void)
 {
+	gHow = "the mDNS question";
 	HostDNSSDQueryMDNS(2500);
 }
 
@@ -922,10 +954,13 @@ HostDNSSDStart(void)
 	{
 		TakeInjected(injected);
 		free(injected);
+		gHow = "NEWTON_FOUND_PRINTERS";
+		LogFound();
 		return;
 	}
 	std::thread([]() {
 		PlatformBrowse();
+		LogFound();
 		std::lock_guard<std::mutex> hold(gLock);
 		gBusy = 0;
 	}).detach();

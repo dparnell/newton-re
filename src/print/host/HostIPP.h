@@ -73,7 +73,8 @@ bool		HostIPPParseURI(const char* uri, HostIPPURI* parts);
 
 // The document format a job's first bytes say it is: application/postscript
 // ("%!" or a PJL universal exit followed by PostScript), application/
-// vnd.hp-pcl (ESC), else application/octet-stream.
+// vnd.hp-PCL (ESC; IANA's spelling, which some printers compare exactly),
+// else application/octet-stream.
 const char*	HostIPPDocumentFormat(const unsigned char* data, size_t size);
 
 // A Print-Job request's IPP message (version 1.1): the operation

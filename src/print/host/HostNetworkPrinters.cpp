@@ -101,6 +101,9 @@ LookupKind(RefArg cookie)
 	return ISINT(cookie) ? RINT(cookie) : 0;
 }
 
+// whether this lookup has told the user of the PCL printers it does not list
+static bool	gChooserHinted = false;
+
 // NBPStart("=:TYPE@ZONE"): a lookup begun
 static Ref
 FNBPStart(RefArg /*rcvr*/, RefArg nbpName)
@@ -122,6 +125,7 @@ FNBPStart(RefArg /*rcvr*/, RefArg nbpName)
 		kind[n] = 0;
 	}
 	HostDNSSDStart();
+	gChooserHinted = false;
 	return MAKEINT(strcmp(kind, "LaserWriter") == 0 ? 1 : 2);
 }
 
@@ -143,6 +147,31 @@ FNBPGetCount(RefArg /*rcvr*/, RefArg cookie)
 	for (int i = 0; i < HostDNSSDCount(); i++)
 		if (LookupMatch(kind, i, &printer))
 			count++;
+	// HOST ADDITION: a LaserWriter lookup over with none found, while the
+	// network has printers that take HP PCL - which the ROM's chooser cannot
+	// list - says where they are offered instead (the Network Printers
+	// panel), once per lookup.  The chooser asks the count as it idles.
+	if (kind == 1 && count == 0 && !gChooserHinted && !HostDNSSDBusy())
+	{
+		gChooserHinted = true;
+		RefVar names(MakeArray(0));
+		for (int i = 0; i < HostDNSSDCount(); i++)
+			if (HostDNSSDGet(i, &printer) && printer.fPCL)
+				AddArraySlot(names, RefVar(MakeHostString(printer.fName)));
+		if (Length(names) > 0)
+		{
+			newton_try
+			{
+				RefVar printers(GetFrameSlot(RefVar(gVarFrame), RefVar(Intern((char*) "NetworkPrinters:host"))));
+				if (IsFrame(printers))
+					NSSend(printers, RefVar(Intern((char*) "ChooserHint")), names);
+			}
+			newton_catch_all
+			{
+			}
+			end_try;
+		}
+	}
 	return MAKEINT(count);
 }
 

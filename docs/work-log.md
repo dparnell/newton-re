@@ -9,6 +9,29 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-04: a network printer that is not at its advertised path (branch printer_network)
+
+The owner's Brother HL-2170W was found on the reMarkable Move (the
+discovery's own mDNS question, run there by `test_HostDNSSD` with
+`NEWTON_TEST_MDNS=1`), added in Network Printers, and printed nothing: "the
+printer answered 404".  It advertises `rp=duerqxesz5090` and answers IPP at
+`/ipp/duerqxesz5090`.  `HostIPPFindPath` now looks for an advertised
+printer at its path and, when there is none there, at the usual ones
+(`docs/print/README.md`, "A printer that is not where it says it is");
+`ippprinter.py` gained `--advertise-path` and `--http-404` to play the
+Brother; ctest `host.NewtonPrintWrongPath`.  Checking only advertised
+printers keeps `host.NewtonIPPProblem`'s count of the printer's answers
+as it was.  With the path found, the printer refused the job's format: it
+takes only `application/vnd.hp-PCL` spelled so, and the host sent
+`vnd.hp-pcl`.  The host now sends IANA's spelling;
+`ippprinter.py --exact-formats` plays that part of the Brother too.  On
+the Move, a note, a Dates day and a Names card then printed on the
+Brother (four jobs, each successful-ok).  Then, at the owner's request: the
+network chooser tells of PCL-only printers it cannot list (ctest
+`host.NewtonPrintNetworkPCLOnly`), and each printer lookup writes what it
+found to the log; both seen on the Move (the hint on the screen, the
+lookup's lines in `newton.log`), and the Brother still printing.
+
 ## 2026-12-04: Rosetta against the ROM; SegmentWordXGap's size scaling (branch hwr_changes)
 
 A way to compare the printing recogniser with the ROM's own code on the

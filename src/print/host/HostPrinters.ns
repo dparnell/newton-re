@@ -352,6 +352,21 @@
 		end,
 	},
 
+	// HOST ADDITION: the ROM's network chooser (Choose Network LaserWriter)
+	// lists only PostScript printers.  When its lookup has found none but
+	// the network has printers that take HP PCL, the user is told where
+	// they are offered instead (HostNetworkPrinters.cpp, NBPGetCount).
+	ChooserHint: func(names)
+	begin
+		local list := "";
+		foreach i, name in names do
+			list := list & (if i > 0 then ", " else "") & name;
+		GetRoot():Notify(3, "Network Printers",
+			"No PostScript printer was found on the network. " & list
+			& (if Length(names) > 1 then " take" else " takes")
+			& " HP PCL: add it in Prefs, under Network Printers.");
+	end,
+
 	Start: func()
 	begin
 		:Restore();

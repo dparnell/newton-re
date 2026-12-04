@@ -76,6 +76,20 @@ NewtonErr	HostIPPTicketResult(ULong ticket);
 // The task waits for it in PrReleaseControl (three seconds at most).
 NewtonErr	HostIPPPrinterStatus(const char* uri, TPrinter* printer);
 
+// HOST EXTENSION: a printer found on the network looked for where it
+// advertised it is before a job goes to it (HostPrinterFrameURI), and when there is none there - HTTP 404, or IPP's
+// client-error-not-found - at the paths printers commonly answer at:
+// /ipp/<the advertised path>, /ipp/print, /ipp and /.  The first that
+// answers a Get-Printer-Attributes with successful-* is put in uri, and
+// logged.  A printer that advertises one path (its DNS-SD TXT record's
+// `rp`) and answers at another needs it: the Brother HL-2170W says
+// rp=duerqxesz5090 and answers at /ipp/duerqxesz5090.  The last answer is
+// kept, so a printer printed to again is not asked again.  A printer not
+// reached is left as it is (the job says so).  A URI given by hand
+// (--ipp-printer, a printer's hostURI) is not looked at: it is used as it is.  In the print task: the
+// task waits in PrReleaseControl, as for HostIPPPrinterStatus.
+void		HostIPPFindPath(char* uri, size_t size, TPrinter* printer);
+
 // An ipps:// printer's certificate trusted before a job goes to it: one
 // the system's store vouches for, or the one pinned for the printer
 // (by its name, else "host:port") in the Network Printers' System soup entry; else the user
@@ -109,9 +123,11 @@ public:
 // The URI of the printer a printer frame names, into uri: the printer the
 // host's DNS-SD finds by the frame's hostService name, else the frame's own
 // hostURI; ==> false when it has neither.  (Waits up to kHostDNSSDWait ms
-// for a browse.)
+// for a browse.)  With `task`, the print task's printer, a printer found on
+// the network is looked for at the path it advertised and elsewhere when
+// it is not there (HostIPPFindPath).
 const int	kHostDNSSDWait = 4000;
-Boolean		HostPrinterFrameURI(RefArg printer, char* uri, size_t size);
+Boolean		HostPrinterFrameURI(RefArg printer, char* uri, size_t size, TPrinter* task = nil);
 
 // how often the tool looks at its socket, and how long it waits for the
 // printer's answer at the end (in polls)
