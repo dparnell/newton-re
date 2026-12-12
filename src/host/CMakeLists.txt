@@ -167,7 +167,7 @@ else()
 endif()
 # the host's fonts (HostFontRaster.h): GDI on Windows, none elsewhere yet
 # (win32/HostFontRaster.cpp's #else)
-add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp win32/HostFontRaster.cpp HostMapping.cpp)
+add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp HostPenRecord.cpp win32/HostFontRaster.cpp HostMapping.cpp)
 target_include_directories(host_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     target_link_libraries(host_window PUBLIC rt pthread dl)
@@ -1517,6 +1517,11 @@ add_test(NAME host.NewtonInkWords COMMAND newton --display 320x480 --headless 90
 set_tests_properties(host.NewtonInkWords PROPERTIES TIMEOUT 150
                      PASS_REGULAR_EXPRESSION "pauses of 100 ms, ink words: 1.*pauses of 250 ms, ink words: 1.*pauses of 1200 ms, ink words: 4.*inkwords: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# a session of writing kept in files (HostPenRecord.h), as HostPenReplay reads them
+add_executable(test_HostPenRecord test_HostPenRecord.cpp HostPenRecord.cpp)
+target_include_directories(test_HostPenRecord PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME host.PenRecord COMMAND test_HostPenRecord WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 # two ink words joined with the pen (demo/joinink.ns): the join caret
 # drawn upside down between them - TParagraphView::CheckAndDoJoin's ink half

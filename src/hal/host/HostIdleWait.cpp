@@ -94,3 +94,45 @@ HostIdleWake(void)
 }
 
 #endif
+
+
+/*------------------------------------------------------------------------------
+	The time spent suspended.
+------------------------------------------------------------------------------*/
+
+#include <atomic>
+#ifdef __linux__
+#include <time.h>
+#endif
+
+static std::atomic<unsigned long long>	gSuspended(0);
+static std::atomic<unsigned long long>	gTestSuspended(0);
+
+
+unsigned long long
+HostSuspendedNanoseconds(void)
+{
+#ifdef __linux__
+	// CLOCK_BOOTTIME is CLOCK_MONOTONIC and the suspends.  The two are read
+	// one after the other, so their difference wanders by what passes in
+	// between: only a step of 10 ms or more is a suspend.
+	struct timespec mono, boot;
+	if (clock_gettime(CLOCK_BOOTTIME, &boot) == 0 && clock_gettime(CLOCK_MONOTONIC, &mono) == 0)
+	{
+		// (the monotonic clock second: never too much)
+		long long ns = (boot.tv_sec - mono.tv_sec) * 1000000000LL + (boot.tv_nsec - mono.tv_nsec);
+		unsigned long long known = gSuspended.load();
+		while (ns > 0 && (unsigned long long) ns >= known + 10000000ULL
+			&& !gSuspended.compare_exchange_weak(known, (unsigned long long) ns))
+			;
+	}
+#endif
+	return gSuspended.load() + gTestSuspended.load();
+}
+
+
+void
+HostAddSuspended(unsigned long long ns)
+{
+	gTestSuspended.fetch_add(ns);
+}

@@ -178,6 +178,37 @@ come up when the cable was pulled.  Plugged in, the Newton now
 knows it, and as on a MessagePad its idle timer then follows the Sleep
 preference's setting for that.
 
+## The clock through a suspend
+
+The Boox suspends three seconds after the last touch, and Android's
+`CLOCK_MONOTONIC`, which the host's clock is, stands still meanwhile: the
+Newton's time fell behind by every suspend (5:28 for 5:36 after 27 minutes,
+2026-12-12).  The real-time clock now adds the time spent suspended
+(`HostSuspendedNanoseconds`, `hal/host/HostIdleWait.h`: `CLOCK_BOOTTIME` less
+`CLOCK_MONOTONIC`, on every Linux host).  The timers do not, so a suspend is
+not idle time to the Newton's sleep timer.  `nt-battery` notices a suspend
+within a second of its end and wakes the idle task, so an alarm that came due
+meanwhile goes off then.  The clock on the screen is drawn again by its own
+idle script, up to 30 seconds after.  NOT YET: an alarm does not wake a
+suspended tablet (that wants Android's AlarmManager).
+
+## Recording a session of writing
+
+While Prefs > Developer > **Log handwriting** is on, the pen is kept in files
+(`host/HostPenRecord.h`), with what newton prints beside it - logcat holds
+only the last few minutes of that:
+
+    adb shell ls /sdcard/Android/data/com.matthiasm.newtonre/files
+    adb exec-out cat /sdcard/Android/data/com.matthiasm.newtonre/files/<file> > <file>
+
+`pen-<date>-<time>-<width>x<height>.log` is the reMarkable's pen log format,
+for `src/host/demo/penreplay.ns` at `--display <width>x<height>`;
+`words-<date>-<time>.log` is what each word was read as, on the same clock.
+The directory is the application's own: other applications cannot read it, a
+computer allowed USB debugging can.  **Everything written while the switch is on
+is in it**, and the files stay until they are deleted.  The switch is off again
+when newton starts.  (`adb pull` fails on the Boox; `exec-out cat` works.)
+
 ## Screen size
 
 Prefs has a **Screen** panel (beside Host; `host/HostSettings.ns` puts the

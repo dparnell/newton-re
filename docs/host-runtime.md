@@ -264,7 +264,7 @@ is what the boot does not clear:
 | `gGlobalsThatLiveAcrossReboot.fRebootReason` (Gestalt's `rebootReason`) | `NEWTON_REBOOT_REASON` in the environment, put back before the boot |
 | the kernel's copy of the tablet calibration (`fTabletValid` ... `fTabletYOffset`, `os600/user/UserPersistent.h`) | `NEWTON_REBOOT_TABLET` |
 | the internal flash store, a card's memory | the same files (`--store`, the card image), flushed before the restart |
-| the real-time clock | the host's clock (a clock a script set with `SetRealClockSeconds` is not kept) |
+| the real-time clock | the host's clock, the time the host was suspended included (a clock a script set with `SetRealClockSeconds` is not kept) |
 | the patch pages, the persistent memory objects, the boot counters (`fWarmBootCount`, `fUnsuccessfulBootCount`) | NOT YET: the host has no patches or persistent objects, and its boot does not count |
 | - (the tasks, the heaps, the frames world, RAM packages) | made afresh, as on the machine |
 | - (a card in a socket) | taken out: a restarted run starts with the sockets of its command line |

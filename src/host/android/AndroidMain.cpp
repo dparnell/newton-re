@@ -30,6 +30,7 @@
 #include <android_native_app_glue.h>
 
 #include "HostAndroid.h"
+#include "host/HostPenRecord.h"
 #include "power/host/HostBattery.h"
 
 extern "C" int	main(int argc, char** argv);		// host/newton.cpp's
@@ -60,6 +61,7 @@ StartLogPipe(void)
 				if (buffer[i] == '\n')
 				{
 					__android_log_write(ANDROID_LOG_INFO, "newton", line.c_str());
+					HostPenRecordLine(line.c_str());	// (while "Log handwriting" is on)
 					line.clear();
 				}
 				else
@@ -184,6 +186,9 @@ android_main(android_app* app)
 	std::string dir = app->activity->internalDataPath;
 	mkdir(dir.c_str(), 0700);
 	chdir(dir.c_str());
+	// (the files a computer may copy over USB: the application's own directory
+	// on the shared storage, closed to other applications)
+	HostPenRecordDirectory(app->activity->externalDataPath);
 	std::string objects = dir + "/romsrc-objects.bin";
 	if (!ExtractObjects(app, objects))
 	{

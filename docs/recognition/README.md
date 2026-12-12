@@ -3700,6 +3700,12 @@ copies the store as it was to `store-<stamp>.store` beside
 `pen-<stamp>.log`, which is what `src/host/demo/penreplay.ns` replays the
 pen over to get the same reading on the desktop.
 
+On Android there is no `run.sh`: "Log handwriting" itself records the pen and
+the traces, in `pen-*.log` and `words-*.log` (`host/HostPenRecord.h`,
+`docs/host-android.md`, "Recording a session of writing").  The pen log's times
+are the host clock's own there, so nothing need be subtracted.  The store is not
+copied.
+
 Level 6 in the table above turned out not to be Rosetta's: nothing
 reachable from `RosettaClassify` calls into it
 (`analysis/callgraph.py build/MP2x00US RosettaClassify --through-done`

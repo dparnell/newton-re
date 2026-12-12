@@ -44,6 +44,8 @@
 
 #include "HostAndroid.h"
 #include "power/host/HostBattery.h"
+#include "hal/host/HostIdleWait.h"
+#include "host/HostPenRecord.h"
 #include "EinkDirect.h"
 
 // the pen and the keyboard: C-linkage shims over hal/host/HostTablet.h
@@ -242,6 +244,29 @@ static std::atomic<bool>		gFingerIsPen(true);		// the Screen panel's "A finger i
 static long long				gFingerDownAt = 0;		// when the finger held back went down; 0: none held
 static std::vector<long>		gFingerHeld;			// its points meanwhile, x8 y8 pairs, the first its down
 
+// the pen given to the Newton, and to the recording when one is being made
+// (HostPenRecord.h: the Developer panel's "Log handwriting")
+static void
+PenGivenDown(long x8, long y8)
+{
+	HostPenRecordDown(x8, y8, gWidth.load(), gHeight.load());
+	HostWindowPenDownFine(x8, y8);
+}
+
+static void
+PenGivenMove(long x8, long y8)
+{
+	HostPenRecordMove(x8, y8);
+	HostWindowPenMoveFine(x8, y8);
+}
+
+static void
+PenGivenUp(void)
+{
+	HostPenRecordUp();
+	HostWindowPenUp();
+}
+
 // the finger held back delivered: its down and the moves since
 static void
 FingerDeliver(void)
@@ -252,9 +277,9 @@ FingerDeliver(void)
 	gPenTool = 2;
 	gPenDown.store(true);
 	WakeRender();
-	HostWindowPenDownFine(gFingerHeld[0], gFingerHeld[1]);
+	PenGivenDown(gFingerHeld[0], gFingerHeld[1]);
 	for (size_t i = 2; i + 1 < gFingerHeld.size(); i += 2)
-		HostWindowPenMoveFine(gFingerHeld[i], gFingerHeld[i + 1]);
+		PenGivenMove(gFingerHeld[i], gFingerHeld[i + 1]);
 	gFingerHeld.clear();
 }
 
@@ -264,7 +289,7 @@ PenLift(void)
 	if (gPenDown.exchange(false))
 	{
 		WakeRender();
-		HostWindowPenUp();
+		PenGivenUp();
 	}
 	gPenTool = 0;
 }
@@ -375,7 +400,7 @@ HostAndroidInput(AInputEvent* event)
 		gPenTool = stylus ? 1 : 2;
 		gPenDown.store(true);
 		WakeRender();
-		HostWindowPenDownFine(x8, y8);
+		PenGivenDown(x8, y8);
 		return 1;
 	case AMOTION_EVENT_ACTION_MOVE:
 		if (!gPenDown.load())
@@ -384,10 +409,10 @@ HostAndroidInput(AInputEvent* event)
 		for (size_t i = 0, n = AMotionEvent_getHistorySize(event); i < n; i++)
 		{
 			PenAt(AMotionEvent_getHistoricalX(event, 0, i), AMotionEvent_getHistoricalY(event, 0, i), &x8, &y8);
-			HostWindowPenMoveFine(x8, y8);
+			PenGivenMove(x8, y8);
 		}
 		PenAt(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0), &x8, &y8);
-		HostWindowPenMoveFine(x8, y8);
+		PenGivenMove(x8, y8);
 		return 1;
 	case AMOTION_EVENT_ACTION_UP:
 	case AMOTION_EVENT_ACTION_CANCEL:
@@ -776,9 +801,18 @@ BatteryThread(void)
 {
 	pthread_setname_np(pthread_self(), "nt-battery");
 	JavaThread attached;			// (for the thread's life, rather than at each asking)
+	unsigned long long suspended = HostSuspendedNanoseconds();
 	std::unique_lock<std::mutex> hold(gBatteryStopLock);
 	while (!gBatteryStopCond.wait_for(hold, std::chrono::seconds(1), [] { return gBatteryStop; }))
 	{
+		// back from a suspend: the idle task's wait was reckoned without it, so
+		// it is woken to look at the time again (an alarm that came due meanwhile)
+		unsigned long long now = HostSuspendedNanoseconds();
+		if (now - suspended >= 1000000000ULL)
+		{
+			suspended = now;
+			HostIdleWake();
+		}
 		HostBatteryReading reading = { 100, kHostBatteryUnknown, kHostBatteryUnknown, kHostBatteryUnknown, -1, kHostBatteryDischarging };
 		bool changed;
 		if (BatteryNow(&reading, std::chrono::milliseconds(0), &changed) && changed)

@@ -9,6 +9,21 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-12: the clock through a suspend; the pen recorded on Android (branch boox_note_c)
+
+The owner wrote three paragraphs on the Boox with "Log handwriting" on.  Only
+the last six minutes of readings were still in logcat, and no strokes: Android
+had no pen log.  The switch now records both in files a computer can copy
+(`host/HostPenRecord.h`, ctest `host.PenRecord`; `docs/host-android.md`,
+"Recording a session of writing").
+
+The screenshots showed the Newton eight minutes slow: the host's clock stands
+still while the tablet is suspended.  The real-time clock now counts the
+suspends (`HostSuspendedNanoseconds`; `os600.kernel.RealTimeClock` has an
+eight-minute one), as the MessagePad's own clock chip ran on through sleep.
+The timers' clock is left as it was: moved on, a suspend would have been idle
+time, and the Newton gone to sleep at the first touch.
+
 ## 2026-12-11: the microphone on Android; a volume slider that holds (branch boox_note_c)
 
 The owner asked for a note with a recording in it on the Boox Note Mini C.
