@@ -202,8 +202,9 @@ main()
 	{
 		// crossings at each point: stretches of nought at 1-2, 4 and
 		// 6-8.  The ROM does not close the one at 4, which loses to 1-2,
-		// so it runs on into 6-8 and the run becomes 4-8 (ROM BUG); the
-		// fix closes it and the run is the longest stretch, 6-8.
+		// so it runs on into 6-8 and the run becomes 4-8.  It is so with
+		// the ROM's bugs fixed too: closed, joined writing read worse
+		// ("the" as "Me").
 		static short values[10] = { 2, 0, 0, 2, 0, 2, 0, 0, 0, 2 };
 		XProjection proj;
 		memset(&proj, 0, sizeof(proj));
@@ -218,10 +219,7 @@ main()
 			ListAppendEntry(runs, r);
 			CheckXProjection(runs, runs->fFirst, nil, &proj);
 			EXPECT(runs->fCount == 1);
-			if (fixed)
-				EXPECT(r->fFirst == 6 && r->fLast == 8);
-			else
-				EXPECT(r->fFirst == 4 && r->fLast == 8);
+			EXPECT(r->fFirst == 4 && r->fLast == 8);
 			ListDestroy(runs, nil);
 			DisposPtr((Ptr) r);
 		}

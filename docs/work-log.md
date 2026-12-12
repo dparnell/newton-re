@@ -9,6 +9,15 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-12: "the" read as "Me": a ROM quirk that was no bug (branch boox_note_c)
+
+The first recording made with the pen log below: the owner's joined "th"
+(the bar of the t and the h in one stroke) read as "Me".  Played through the
+ROM's own engine the same strokes read better than on the host, and the
+difference was one of our fixes of 2026-10-06, in the fragmenter's
+`CheckXProjection`.  The ROM's behaviour is back, as a ROM QUIRK;
+`docs/recognition/README.md`, "Cutting joined-up writing", has the figures.
+
 ## 2026-12-12: the clock through a suspend; the pen recorded on Android (branch boox_note_c)
 
 The owner wrote three paragraphs on the Boox with "Log handwriting" on.  Only
