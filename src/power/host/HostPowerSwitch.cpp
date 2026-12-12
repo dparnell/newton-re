@@ -145,6 +145,7 @@ FHostSetBattery(RefArg /*rcvr*/, RefArg frame)
 			reading.mains = 1;							// (charging, it is on the mains)
 		HostBatteryPin(&reading);
 	}
+	HostBatteryChanged();
 	return NILREF;
 }
 

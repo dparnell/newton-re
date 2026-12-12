@@ -1718,6 +1718,8 @@ TSoundServerHandler::AEHandlerProc(TUMsgToken* token, ULong* /*size*/, TAEvent* 
 		reply.fError = server->CancelNode(request);
 		break;
 	case kSndSetVolume:
+		if (RomBugFixed())
+			server->VolumeChanged(value);
 		reply.fError = server->SetOutputVolume(value);
 		reply.fUnknown10 = gSndDriver->OutputVolume();
 		break;
@@ -2249,6 +2251,60 @@ TSoundServer::SetOutputVolume(long decibels)
 		fVolume = decibels;
 	}
 	return noErr;
+}
+
+
+// ROM BUG (fixed): a sound is scheduled with the volume the user had then (a
+// recording's blocks all at once, as Play is tapped - recorderEngine's
+// DoPlay), and FillDMABuffer gives the hardware the playing block's volume
+// again with every buffer, so a volume slider moved while a recording plays
+// is heard for a tenth of a second and then undone.  The fix has what was
+// scheduled at the user's volume follow it; a sound given a volume of its
+// own (an alarm's) keeps it.  A volume turned down to nothing is kept one
+// step above silence, since a block at silence is dropped as though played
+// (TDMAChannel::Prep) and the rest of the recording would be lost.
+static long	gUserVolume = 0x7fffffff;		// the last the user chose (0x7fffffff: none yet)
+
+static void
+FollowVolume(long* volume, long from, long to)
+{
+	if (*volume == from)
+		*volume = to;
+}
+
+void
+TSoundServer::VolumeChanged(long decibels)
+{
+	long from = gUserVolume;
+	long to = (decibels == (Long32) 0x80000000) ? (long) (Long32) 0x80000001 : decibels;
+	gUserVolume = to;
+	if (from == 0x7fffffff || from == to)
+		return;
+	for (TSoundChannel* c = fOutputChannels; c != nil; c = c->fNext)
+	{
+		TDMAChannel* channel = (TDMAChannel*) c;
+		FollowVolume(&channel->fNodeVolume, from, to);
+		FollowVolume(&channel->fChannelVolume, from, to);
+		for (ChannelNode* node = c->fNodes; node != nil; node = node->fNext)
+		{
+			FollowVolume(&node->fVolume, from, to);
+			FollowVolume(&node->fChannelVolume, from, to);
+		}
+	}
+	// coded sounds: the blocks, and the requests their buffers travel in
+	for (TSoundChannel* c = fDecompressorChannels; c != nil; c = c->fNext)
+		for (ChannelNode* node = c->fNodes; node != nil; node = node->fNext)
+		{
+			FollowVolume(&node->fVolume, from, to);
+			FollowVolume(&node->fChannelVolume, from, to);
+			CodecState* codecState = (CodecState*) node->fCodecState;
+			for (ULong i = 0; codecState != nil && i < codecState->fBufferCount; i++)
+				if (codecState->fNodes[i] != nil)
+				{
+					FollowVolume(&codecState->fNodes[i]->fRequest.fBlock.fVolume, from, to);
+					FollowVolume(&codecState->fNodes[i]->fRequest.fChannelVolume, from, to);
+				}
+		}
 }
 
 

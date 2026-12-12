@@ -30,6 +30,16 @@ void	HostAndroidSetActivity(JavaVM* vm, JNIEnv* env, jobject activity);
 // the activity went to the background (true) or came back
 void	HostAndroidPaused(bool paused);
 
+// the microphone (HostAudio.cpp): whether the tablet has one, whether the user lets newton
+// record (the RECORD_AUDIO permission), and the system's question put to the user
+bool	HostAndroidHasMicrophone(void);
+bool	HostAndroidMayRecord(void);
+void	HostAndroidAskToRecord(void);
+
+// the tablet's battery, as the system tells it: given to power/host/HostBattery.h as its source
+struct HostBatteryReading;
+bool	HostAndroidBattery(HostBatteryReading* reading);
+
 // the display report (Diag.cpp, an APK made with build_apk.py --diag): drawn on the window, shown for 100 s
 void	HostAndroidDiagnose(JavaVM* vm, ANativeWindow* window);
 void	HostAndroidSetDiag(bool on);

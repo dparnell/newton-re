@@ -9,6 +9,30 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-11: the microphone on Android; a volume slider that holds (branch boox_note_c)
+
+The owner asked for a note with a recording in it on the Boox Note Mini C.
+The ROM has it (the Notepad's New, Recording); the Android host had no
+microphone.  `host/android/HostAudio.cpp` now records through AAudio, only
+while the Newton does, and the user is asked for the permission from C++ the
+first time (`docs/host-android.md`, "The microphone").  Tried by the owner over
+four versions:
+
+- The recordings were whole (74 seconds, nothing dropped) but barely heard:
+  `host/AutoLevel.h` brings speech up.  They hissed: `host/NoiseCleaner.h`
+  turns steady noise down.  Its first version did nothing on the tablet,
+  having taken the noughts Android gives as the microphone starts for the
+  noise; `test_AutoLevel` has that case.
+- The volume slider, moved while a recording played, was undone a moment
+  later: a ROM bug (each block is scheduled with the volume of when Play was
+  tapped), fixed in `TSoundServer::VolumeChanged`; `test_PlaySound` pins both.
+- The Newton's "Recording volume" was kept by the host sound driver and never
+  applied; it is now a factor on the samples, by the ROM driver's table.
+- The driver timed each input buffer from when the last one's interrupt was
+  delivered, so a long recording ran late; it is timed from when it was full.
+
+ctest `host.NewtonRecordNote` makes such a note through its own buttons.
+
 ## 2026-12-11: Ink Text's words whole again (branch boox_note_c)
 
 With Ink Text on, every stroke became a word of its own, spaced out along the
@@ -20,6 +44,17 @@ strokes waiting were closed the moment the next one ended.  ctest
 one ink word each for the first three, four for the last (before: four each
 time).  "Log handwriting" now logs ink too (`NEWTON_TRACE_INKWORDS`).
 
+## 2026-12-11: the tablet's battery on Android (branch boox_note_c)
+
+The Newton took the Boox for a machine with no battery: Android closes
+`/sys/class/power_supply` to applications.  `HostAndroidBattery` asks the
+system's battery broadcast instead.  The first version still said "Adapter"
+when the cable was pulled: the gauge looks every ten seconds, and the Boox
+suspends the whole tablet three seconds after the last touch.  The host now
+sends the ROM's own `'pwch` event on a change (`HostBatteryChanged`), from a
+thread that looks once a second; `demo/power.ns` checks that the gauge is told
+(`docs/host-android.md`, "The battery").
+
 ## 2026-12-11: the close box left whole by a scrolled list (branch boox_note_c)
 
 On the Boox the Preferences have more panels than fit, and scrolling them
@@ -29,6 +64,17 @@ children) as in front, so a slide carried the close box along and drew over
 where it was.  Fixed in `TAnimate::PostSetup`, for slides only
 (`docs/views/README.md`).  ctests `host.NewtonPrefsScroll` (each scroll
 compared with the slip drawn afresh) and `host.NewtonPrefsScrollRomBug`.
+
+## 2026-12-11: the Boox Note Mini C (branch boox_note_c)
+
+The Android app's first day on an ONYX Boox, all of it in
+`docs/host-android.md`: sound through AAudio (`host/android/HostAudio.cpp`);
+the Screen panel's sizes, the MessagePad's and 1x to 4x in half steps; a render
+thread that waits to be told the display changed instead of comparing it 250
+times a second (an idle 20 % of a core to 0.2 %); palm rejection, and "A finger
+is the pen" to turn fingers off; the Newton's Rotate drawn sideways, and "Turn
+with the tablet".  On Linux and macOS too, each task's host thread is named after
+the task (`nt-newt`), so `top -H` tells them apart.
 
 ## 2026-12-04: a network printer that is not at its advertised path (branch printer_network)
 

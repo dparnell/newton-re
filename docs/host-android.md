@@ -2,7 +2,7 @@
 
 Status (2026-10-25): **runs on the Viwoods AiPaper Mini and the Supernote Manta**
 (the owner's report: fast on both, the Manta a little faster).  Not yet done:
-keyboard, sound, pressure and the eraser ("Not yet verified").
+keyboard, pressure and the eraser ("Not yet verified").
 
 The target is the Viwoods AiPaper Mini: an 8.2" black-and-white e-ink tablet,
 1920x1440, Android 13, an octa-core 2 GHz SoC, 4 GB, an EMR stylus (specs from
@@ -74,6 +74,138 @@ code), the Android SDK's build-tools and a JDK:
   of the same API (a Bitmap drawn into and `renderWriting`) was tried first:
   unusable, bad ghosting.  `NEWTON_FAST_INK=0` turns it off.
 
+## Sound
+
+`host/android/HostAudio.cpp` plays the Newton's sound through AAudio (added
+2026-12-11, after the owner found the Boox Note Mini C silent: until then the
+Android build used the null backend, so the volume slider moved and nothing
+played).  A shared output stream, 16-bit mono at the Newton's 21600 Hz
+(Android's mixer resamples), driven by its data callback: `HostAudioPlay` (the
+sound server's task, which must not wait) copies each buffer into a ring of a
+fifth of a second, dropping what does not fit as the ALSA backend does, and the
+callback takes from the ring, or plays silence.  The stream stops itself after
+two seconds of silence and the next buffer starts it again.
+
+The first version wrote into the stream instead.  It ran dry between every two
+sounds, and Android's track, disabled by the underrun ("restartIfDisabled ...
+disabled due to previous underrun" in logcat), waited for a start threshold
+before it played again: a tap's click sat in the stream and came out late with
+the next sound, whose middle then overflowed the stream - a "double sound"
+opening the Extras drawer.  The trace showed it, and shows the callback version
+clean (no drops, no underruns; tried by the owner: "sounded great").  The trace:
+`adb shell setprop debug.newton.sound 1` before newton starts logs each buffer
+(`[sound] +ms: samples, taken, peak, #fingerprint, ring, underruns`); `0` turns
+it off.
+
+The tablet's volume buttons are left to the system (the window takes motion
+events only) and set the media volume; the Newton's slider is a gain on the
+samples (`hal/host/HostSoundDriver.cpp`).  Headphones plugged in or out
+disconnect the stream; it is opened again on the next buffer.  logcat shows
+`[host] sound: ... Hz asked, ... Hz on the device` when it opens, or
+`[host] no sound: <reason>`.  Confirmed by the owner on the Boox Note Mini C
+(2026-12-11): sound plays.  It was very quiet at first with the Newton's slider
+at the top: the slider only scales down from full, and the tablet's media
+volume was at 5 of 15.  The Note Mini C has no volume buttons; its media volume
+is set in the Boox control centre (`adb shell dumpsys audio`, "STREAM_MUSIC",
+shows it).
+
+### The microphone
+
+A note with a recording in it is NewtonOS's own: the Notepad's New, then
+Recording (`|SoundPaper:NSG|`), and the Sound Recorder in Extras.  Both record
+through `HostMicrophoneRecord`, an AAudio input stream filling a ring of three
+seconds.  A thread (`nt-mic`), started by the first buffer the Newton asks for,
+opens the stream, and closes it two seconds after the last one, so the tablet's
+microphone is on only while the Newton records.  Samples are handed over once a
+tenth of a second more than was asked for has arrived; until then, and for what
+is late, the recording is silent.
+
+Android asks the user for the microphone (RECORD_AUDIO, a run-time permission)
+the first time the Newton records; what is recorded before the answer is
+silence, so the first recording is best made again.  The question is asked from
+C++ (`HostAndroidAskToRecord`, HostWindow.cpp) and its answer polled for, since
+only Java code of the app's own is told it.  Refused, recordings stay silent;
+the tablet's settings (Apps, Newton, Permissions) change it.
+
+Android hands over the microphone's plain samples, which are quiet: the first
+recordings on the Boox Note Mini C were complete but barely heard, and brought
+up they hissed.  So the steady noise is turned down first (`host/NoiseCleaner.h`,
+spectral suppression, by up to 15 dB) and speech then levelled
+(`host/AutoLevel.h`: brought to about -12 dB, up to 26 dB of gain, pauses left
+alone, peaks bent rather than cut off); the Newton's "Recording volume" comes
+after both.  The hiss is the microphone's: what is above the recording's 4000 Hz
+does not fold back into it, the ROM's resampler filters it out (measured: a tone
+of 4500 Hz and up comes out 45 dB down or more).
+
+logcat shows `[host] microphone: listening, ...` and, when it closes, how many
+samples were heard, dropped (the ring full) and late, the loudest, the level
+before and after, and the noise; with `debug.newton.sound` 1, each buffer.  Tried by the owner
+on the Boox Note Mini C (2026-12-11): the question, then recordings of ten and
+of 74 seconds played back whole, nothing dropped or late; with the cleaner and
+the level, less hiss and a natural voice (a level of 1466 brought to 3288, the
+noise measured at 100).  Android gives noughts while the microphone starts; the
+cleaner first took them for the room's noise and cleaned nothing
+(`NoiseCleaner::kNoSound`).
+
+**How loud it plays** is two settings, one on the other: the tablet's media
+volume and the Newton's slider, which starts at half the amplitude and only
+turns down.  The owner's choice on the Boox: the media volume at its loudest
+(15 of 15, in the control centre), and the Newton's slider for the rest.
+
+## The battery
+
+Linux's `/sys/class/power_supply`, where the other Linux hosts read it, is
+closed to an Android application ("Permission denied"), so the Newton took the
+tablet for a machine with no battery of its own: always full, never plugged
+in.  `HostAndroidBattery` (`host/android/HostWindow.cpp`) asks the system
+instead - the sticky broadcast `ACTION_BATTERY_CHANGED`, through JNI, no
+permission needed - for the level, whether it is plugged in and charging, the
+voltage and the temperature (not the current: its sign and unit differ between
+makers).  `AndroidMain.cpp` gives it to `power/host/HostBattery.h` as the
+source.  logcat has a line `[host] battery: 100%, plugged in, full` at the
+first reading and at each change.  A thread, `nt-battery`, looks once a second
+and tells the Newton of a change (`HostBatteryChanged`: the ROM's own `'pwch`
+event, which the MessagePad's battery driver sent, and which the battery gauge
+listens for).  The gauge by itself looks every ten seconds, which is too late
+on the Boox: off the mains it suspends the whole tablet three seconds after
+the last touch, so the gauge said "Adapter" for as long as it was left alone.
+After the cable is pulled the tablet stays awake about five seconds.
+Measured on the Boox (2026-12-11, `/proc/<pid>/task/*/schedstat` over 64.5 s,
+plugged in, Newton open and left alone): `nt-battery` ran 36 ms, 0.06 % of one
+of the eight cores (`nt-tilt` 22 ms); the system's side of each asking is not
+in that figure.  Suspended, the thread does not run.  The owner saw "Battery"
+come up when the cable was pulled.  Plugged in, the Newton now
+knows it, and as on a MessagePad its idle timer then follows the Sleep
+preference's setting for that.
+
+## Screen size
+
+Prefs has a **Screen** panel (beside Host; `host/HostSettings.ns` puts the
+screen's settings on a page of their own) with "Screen (next start)": the
+MessagePad's 320x480 (the default), or the activity's window over a scale from
+1x to 4x in half steps - on the Boox Note Mini C's 1536x2048, 1536x2048,
+1024x1364, 768x1024, 614x818, 512x682, 438x584, 384x512.  The choice is kept
+beside the store (`Internal.store.host`, `screenHalves=` in halves; the
+reMarkable's whole scales are `screenScale=`) and takes effect when newton next
+starts (Shut down, or close it from Recents).  At a half scale the display's
+pixels are alternately one screen pixel wider and narrower, nearest-neighbour;
+the pen is mapped the same way.  Tried by the owner on the Note Mini C at 3.5x
+(2026-12-11): works.  Fixed sizes drawn sharp with margins are an idea for later.
+
+## CPU
+
+The render thread waits for the Newton to draw (`HostWindowScreenChanged`), for
+the pen to go down or up, a new window or the stop; it looks every 4 ms only
+while the pen writes or a refresh is pending.  Until 2026-12-11 it compared the
+whole display with its copy every 4 ms: on the Note Mini C at 438x584 that was
+about 10% of a core, the app about 20% of a core with nothing happening; since,
+0.2% idle, and writing works as before (the owner, with handwriting logging on).
+
+Threads are named, so `adb shell ps -T -p $(adb shell pidof com.matthiasm.newtonre) -o TID,TIME+,CMD`
+(taken twice, some seconds apart) says which part is busy: `nt-render`,
+`nt-machine` (newton's main), `nt-log`, `nt-watchdog`, and each Newton task as
+`nt-` and its four characters (`nt-inkr`, `nt-newt`, ...: `os600/kernel/host/TaskRuntime.cpp`).
+
 ## Palm rejection
 
 `HostAndroidInput` (HostWindow.cpp): a stylus is the pen; a finger is too unless
@@ -82,6 +214,42 @@ touch is a palm (contact wider than 220 px, about 19 mm, or a second pointer);
 a rejected touch stays rejected until lifted, and a finger writing when the
 stylus comes is lifted from the page.  Checked by the owner on both tablets
 ("seems to be OK"); the size limit is a guess.
+
+**The Boox Note Mini C** (2026-12-11) let a resting hand move the caret: its
+touch panel reports no contact size (`getevent -lp`: no `ABS_MT_TOUCH_MAJOR`;
+`dumpsys input`: "TouchMajor: unknown range", Android's palm rejection off), so
+the size test never fires, and its pen is in range only about 0.1 s before it
+touches and after it lifts, so the 0.7 s rule does not cover a hand put down a
+second later.  A raw recording (`adb shell getevent -lt`, all devices: it takes
+one device or none) showed each palm as a single contact of 18 to 50 ms.  So a
+finger now counts only once it has stayed down 80 ms (`kFingerSettle`; its
+points meanwhile are held and then delivered, and a shorter touch is dropped),
+and the Screen panel has **"A finger is the pen"** (the reMarkable's setting,
+`HostWindowOption("touch")`) to leave the writing to the stylus alone.  Tried
+by the owner: a tap then the hand put down no longer moves the caret.
+
+## Turning
+
+The app stays portrait (the manifest).  The Newton's own **Rotate** (Extras)
+makes its display landscape; the window reads the display's shape each round
+(`HostWindowDisplayShape`) and draws it sideways on the portrait screen, a
+quarter clockwise for the Newton's orientation 1 and anticlockwise for 3, as a
+MessagePad's is drawn - the tablet is turned to read it - and turns the pen's
+points back (`gQuarters`, `DisplayAt`, `TurnRect`, `PenAt`).  The drawing works
+in the picture's pixels, so the e-ink paths (the Manta's direct updates, the
+Viwoods overlay) need nothing of their own.
+
+**"Turn with the tablet"** (Screen panel, off by default,
+`HostWindowOption("followTilt")`): a thread `nt-tilt` reads the accelerometer
+five times a second while it is on and the activity is in front; the tablet
+held on its side for half a second asks the Newton to turn
+(`HostWindowDeviceRotation`, as AppLoad's rotation does on a reMarkable,
+`host/HostOrientation.h`), held upright again to turn back; flat or upside
+down asks nothing.  The system's own auto-rotate should be off: with it on, the
+Boox turns its screen and shows the portrait app on it with a blank strip
+(`adb shell settings put system accelerometer_rotation 0`, or the control
+centre).  Tried by the owner on the Note Mini C (2026-12-11): both sides and
+back upright.
 
 ## Not yet verified / left to do
 
@@ -92,9 +260,8 @@ stylus comes is lifted from the page.  Checked by the owner on both tablets
 - **E-ink refresh**: the window is drawn as an ordinary Android surface.
   Whether the tablet's UI does partial refresh for it, how much it ghosts and
   whether Viwoods has a refresh API or mode for apps are unknown.
-- Keyboard (none), sound (none), pressure and the eraser, palm rejection, the
-  display size (320x480 is small on 1920x1440: `--display` could be larger),
-  landscape (the manifest locks portrait), an app icon, packages by the file
+- Keyboard (none), pressure and the eraser, palm rejection,
+  an app icon, packages by the file
   picker, and suspending the machine when the app is in the background.
 - targetSdk is 30: reports on Viwoods' fast-ink mode say the app must run in
   the `untrusted_app_30` SELinux context to use it.  Fast ink is

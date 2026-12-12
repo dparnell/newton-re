@@ -66,6 +66,12 @@ call walkSetup with (name, func() begin
 	RefreshViews();
 	call waitFor with ("power: the gauge", func() gauge.gauge and gauge.gauge.viewValue, func() begin
 		Print("power: the battery gauge shows " & NumberStr(gauge.gauge.viewValue) & " (" & gauge.batteryLabelForm.text & ")");
+		// a change is told to the gauge at once ('pwch), not found at its next
+		// look, ten seconds on
+		HostSetBattery({percent: 60, charge: 'charging});
+		call waitFor with ("power: the gauge told of the change", func() gauge.gauge.viewValue = 60 and StrEqual(gauge.batteryLabelForm.text, "Charging"), func() begin
+		Print("power: the gauge was told: " & NumberStr(gauge.gauge.viewValue) & " (" & gauge.batteryLabelForm.text & ")");
+		HostSetBattery({percent: 80, millivolts: 5600});
 		ScreenSnapshot("build/power-gauge.pgm");
 		gauge:Close();
 
@@ -87,6 +93,7 @@ call walkSetup with (name, func() begin
 			end);
 			call idleOff with ();
 		end, 10);
+		end, 4);
 	end, 10);
 end);
 Print("power: the script is loaded");

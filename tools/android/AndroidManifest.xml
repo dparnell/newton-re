@@ -8,6 +8,9 @@
     android:versionCode="1"
     android:versionName="0.1">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
+    <!-- the Newton's microphone: asked for the first time the Newton records (host/android/HostAudio.cpp) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application
         android:label="Newton"
         android:hasCode="false"

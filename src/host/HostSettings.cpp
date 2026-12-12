@@ -120,17 +120,46 @@ SetStartupValue(const char* name, long value)
 }
 
 
+// whether the host's screen starts at the MessagePad's 320 x 480 unless a
+// size is chosen, and so offers that among the sizes (Android's window)
+static bool
+MessagePadScreenOffered(void)
+{
+	long offered;
+	return HostWindowOption("messagePadScreen", &offered) && offered != 0;
+}
+
+
+// the steps of the screen's scale the host can show: 1 whole (a reMarkable),
+// 2 halves (Android's window); the scale chosen is kept in those steps, under
+// a name of its own for each, so that 2 in halves is never read as 2x
+static long
+ScaleUnit(void)
+{
+	long unit;
+	return HostWindowOption("scaleUnit", &unit) && unit >= 1 && unit <= 2 ? unit : 1;
+}
+
+static const char*
+ScaleKey(long unit)
+{
+	return unit == 2 ? "screenHalves" : "screenScale";
+}
+
+
 void
 HostSettingsReadStartup(void)
 {
 	long panel;
 	if (!HostWindowOption("panelWidth", &panel))
 		return;							// (a window with no screen size to choose)
-	long scale = StartupValue("screenScale");
-	if (scale >= 1)
+	long unit = ScaleUnit();
+	long scale = StartupValue(ScaleKey(unit));
+	if (scale >= unit && scale <= 4 * unit)
 	{
 		HostWindowSetOption("startScale", scale);
-		fprintf(stderr, "[host] the screen at %ldx (the Host panel's Screen size, %s)\n", scale, gStartupFile);
+		fprintf(stderr, "[host] the screen at %ld%sx (the Screen panel's size, %s)\n", scale / unit,
+				scale % unit != 0 ? ".5" : "", gStartupFile);
 	}
 }
 
@@ -273,22 +302,43 @@ FHostSettingsList(RefArg /*rcvr*/)
 		AddArraySlot(list, RefVar(Item("directPen", "Read the Marker directly", kCheck, value)));
 	if (HostWindowOption("touch", &value))
 		AddArraySlot(list, RefVar(Item("touch", "A finger is the pen", kCheck, value)));
+	if (HostWindowOption("followTilt", &value))
+		AddArraySlot(list, RefVar(Item("followTilt", "Turn with the tablet", kCheck, value)));
 	long scale, panelWidth, panelHeight;
 	if (HostWindowOption("scale", &scale) && HostWindowOption("panelWidth", &panelWidth) && HostWindowOption("panelHeight", &panelHeight)
 	 && gStartupFile[0] != 0)
 	{
-		long chosen = StartupValue("screenScale");
-		if (chosen < 1 || chosen > 4)
-			chosen = scale;
-		RefVar item(Item("screenScale", "Screen (next start)", kChoice, chosen - 1, true));
-		char text[4][40];
-		const char* choices[4];
-		for (int k = 1; k <= 4; k++)
+		// a host whose screen starts at the MessagePad's size unless one
+		// is chosen (Android) offers that size first, kept as scale 0
+		// (choice 0 that size, then the scales from 1x to 4x in the host's
+		// steps: choice i is scale i - offered + unit, in steps)
+		long unit = ScaleUnit();
+		long offered = MessagePadScreenOffered() ? 1 : 0;
+		long chosen = StartupValue(ScaleKey(unit));
+		long index;
+		if (chosen >= unit && chosen <= 4 * unit)
+			index = chosen - unit + offered;
+		else if (offered)
+			index = 0;
+		else
+			index = scale - unit;
+		RefVar item(Item("screenScale", "Screen (next start)", kChoice, index, true));
+		char text[8][40];
+		const char* choices[8];
+		long n = 0;
+		if (offered)
 		{
-			snprintf(text[k - 1], sizeof(text[0]), "%dx: %ld x %ld", k, (panelWidth / k) & ~1L, (panelHeight / k) & ~1L);
-			choices[k - 1] = text[k - 1];
+			snprintf(text[n], sizeof(text[0]), "MessagePad: 320 x 480");
+			choices[n] = text[n];
+			n++;
 		}
-		Choices(item, choices, 4);
+		for (long k = unit; k <= 4 * unit; k++, n++)
+		{
+			snprintf(text[n], sizeof(text[0]), "%ld%sx: %ld x %ld", k / unit, k % unit != 0 ? ".5" : "",
+					 (panelWidth * unit / k) & ~1L, (panelHeight * unit / k) & ~1L);
+			choices[n] = text[n];
+		}
+		Choices(item, choices, n);
 		AddArraySlot(list, item);
 	}
 	long colourChosen = StartupValue("colourScreen");
@@ -424,10 +474,17 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 	if (strcmp(name, "screenScale") == 0)
 	{
 		long scale;
-		if (!ISINT(value) || RINT(value) < 0 || RINT(value) > 3 || !HostWindowOption("scale", &scale))
+		long unit = ScaleUnit();
+		long offered = MessagePadScreenOffered() ? 1 : 0;
+		if (!ISINT(value) || RINT(value) < 0 || RINT(value) > 3 * unit + offered || !HostWindowOption("scale", &scale))
 			return NILREF;
-		bool taken = SetStartupValue("screenScale", RINT(value) + 1);
-		fprintf(stderr, "[host] the screen at %ldx when newton next starts%s\n", (long) RINT(value) + 1, taken ? "" : " - not kept");
+		long chosen = (offered && RINT(value) == 0) ? 0 : RINT(value) - offered + unit;
+		bool taken = SetStartupValue(ScaleKey(unit), chosen);
+		if (chosen == 0)
+			fprintf(stderr, "[host] the screen the MessagePad's when newton next starts%s\n", taken ? "" : " - not kept");
+		else
+			fprintf(stderr, "[host] the screen at %ld%sx when newton next starts%s\n", chosen / unit,
+					chosen % unit != 0 ? ".5" : "", taken ? "" : " - not kept");
 		return MAKEBOOLEAN(taken);
 	}
 	if (strcmp(name, "colourScreen") == 0)
@@ -472,7 +529,7 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 			return NILREF;
 		return MAKEBOOLEAN(HostWindowSetOption(name, values[RINT(value)]));
 	}
-	if (strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "clearGhosts") == 0)
+	if (strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "followTilt") == 0 || strcmp(name, "clearGhosts") == 0)
 	{
 		bool taken = HostWindowSetOption(name, on ? 1 : 0);
 		if (taken && strcmp(name, "clearGhosts") != 0)
