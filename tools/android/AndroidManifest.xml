@@ -11,6 +11,10 @@
     <!-- the Newton's microphone: asked for the first time the Newton records (host/android/HostAudio.cpp) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <!-- the handwriting service of a Boox tablet, where there is one (host/android/HostBooxReader.cpp) -->
+    <queries>
+        <package android:name="com.onyx.android.ksync" />
+    </queries>
     <application
         android:label="Newton"
         android:hasCode="false"

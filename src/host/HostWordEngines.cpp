@@ -8,6 +8,13 @@
 #include <stdio.h>
 #include "HostWordEngines.h"
 #include "WordEngines.h"
+#include "WordReader.h"
+#include "RecogTrace.h"
+#include <stdlib.h>
+#include <string.h>
+#ifdef __ANDROID__
+#include "android/HostBooxReader.h"
+#endif
 #include "NewtWorld.h"
 #include "Frames.h"
 #include "ObjectHeap.h"
@@ -19,9 +26,70 @@
 extern const char gHostWordEnginesSource[];	// HostWordEngines.ns (HostWordEnginesSource.cpp, generated)
 
 
+// The word reader this host has (recognition/WordReader.h): a Boox's, or
+// for the tests one that reads NEWTON_TEST_WORDREADER's word whatever is
+// written.
+static const char*	gTestWord = nil;
+
+static double gTestAsked = 0;
+
+static bool
+TestAsk(const WordReaderPoint*, const long*, long)
+{
+	gTestAsked = RecogTraceMs();
+	return true;
+}
+
+static int
+TestAnswer(WordReaderAnswer* answer)
+{
+	if (RecogTraceMs() - gTestAsked < 100)		// (about what the Boox's takes)
+		return kWordReaderWaiting;
+	answer->fCount = 1;
+	snprintf(answer->fWords[0], kWordReaderMaxLength, "%s", gTestWord);
+	return kWordReaderAnswered;
+}
+
+static const SWordReader kTestReader = { "Test", "Use the test reader", nil, TestAsk, TestAnswer, nil };
+
+
+static void
+FindWordReader(void)
+{
+	gTestWord = getenv("NEWTON_TEST_WORDREADER");
+	if (gTestWord != nil && gTestWord[0] != 0)
+		SetHostWordReader(&kTestReader);
+#ifdef __ANDROID__
+	else if (HostWordReader() == nil)
+		SetHostWordReader(HostBooxReader());
+#endif
+}
+
+
+// HostWordReaderTitle() ==> the checkbox's text, nil for no reader;
+// HostUseWordReader(on)
+static Ref
+FHostWordReaderTitle(RefArg /*rcvr*/)
+{
+	return HostWordReader() != nil ? MakeString(HostWordReader()->fTitle) : NILREF;
+}
+
+static Ref
+FHostUseWordReader(RefArg /*rcvr*/, RefArg on)
+{
+	UseHostWordReader(NOTNIL(on));
+	return NILREF;
+}
+
+
 void
 HostInstallWordEngines(void)
 {
+	FindWordReader();
+	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostWordReaderTitle")),
+				 RefVar(MakeCFunction((void*) FHostWordReaderTitle, 0, nil)));
+	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostUseWordReader")),
+				 RefVar(MakeCFunction((void*) FHostUseWordReader, 1, nil)));
 	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostWordEngines")),
 				 RefVar(MakeCFunction((void*) FHostWordEngines, 0, nil)));
 	newton_try

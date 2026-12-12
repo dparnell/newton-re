@@ -1,0 +1,122 @@
+// The host's word reader (recognition/WordReader.h), switched on and off in
+// the Handwriting Recognition slip: ctest host.NewtonWordReader, with a
+// reader that reads "boox" whatever is written.
+//
+//   NEWTON_TEST_WORDREADER=boox NEWTON_TRACE_ROSETTA=1 build/host/host/newton \
+//       --display 320x480 --headless 200 --script src/host/demo/wordreader.ns
+//
+// After the Setup walk the checkbox is in the slip, not checked, and "to"
+// is read by Rosetta; checked, the next word is the reader's "boox";
+// checked again, the one after is Rosetta's once more.  Each time the slip is
+// open, Cursive and Unistroke grey the checkbox and Printing brings it back.
+//
+// Prints "wordreader: <step>: ok" or "FAILED", and "wordreader: done, N failed".
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// tapCentre, tapPrefsItem
+HostInclude("penhelpers.ns");		// penWriteWord
+
+name := [2, 0, 45, 34, 14, 37];				// "Daniel" in ADB key codes
+wrFailures := 0;
+
+wrCheck := func(what, ok)
+  begin
+    if not ok then wrFailures := wrFailures + 1;
+    Print("wordreader: " & what & (if ok then ": ok" else ": FAILED"));
+  end;
+
+// how many times the word is on the screen's pages
+wrCount := func(v, word)
+  begin
+    local n := 0;
+    if BAnd(v.viewClass, 0xFFFF) = 81 and IsString(v.text) then begin
+      local at := 0;
+      while at do begin
+        at := StrPos(v.text, word, at);
+        if at then begin n := n + 1; at := at + StrLen(word); end;
+      end;
+    end;
+    foreach child in v:ChildViewFrames() do n := n + call wrCount with (child, word);
+    n;
+  end;
+
+wrPrefsIcon := func() if GetRoot().extrasDrawer.viewCObject then
+  call findView with (GetRoot().extrasDrawer, func(v) v.target and v.target.fentry
+    and v.target.fentry.app = 'preferenceRoll);
+
+// the slip's letter-set button of that value
+wrButton := func(value) begin
+  local cluster := call findView with (GetRoot(), func(v) v.preallocatedContext = 'LetterSetCluster and v.viewCObject);
+  if cluster then call findView with (cluster, func(v) v.buttonValue = value and v.viewCObject);
+end;
+
+// "Cursive", "Unistroke" and "Printing" chosen in turn, the checkbox
+// looked at and tapped after the first: grey, and the tap changes nothing
+wrGrey := func(done) begin
+  local box := call wrBox with ();
+  local before := box.viewValue;
+  call tapCentre with (call wrButton with (0));
+  call waitFor with ("wordreader: cursive", func() userConfiguration.letterSetSelection = 0, func() begin
+    call wrCheck with ("grey with Cursive", box.readerGrey);
+    ScreenSnapshot("build/wordreader-grey.pgm");
+    call tapCentre with (box);
+    call tapCentre with (call wrButton with (8));
+    call waitFor with ("wordreader: unistroke", func() userConfiguration.hostWordEngine = 8, func() begin
+      call wrCheck with ("a tap on it does nothing", box.viewValue = before);
+      call wrCheck with ("grey with Unistroke", box.readerGrey);
+      call tapCentre with (call wrButton with (2));
+      call waitFor with ("wordreader: printing", func() userConfiguration.letterSetSelection = 2
+          and not userConfiguration.hostWordEngine, func() begin
+        call wrCheck with ("not grey with Printing", not box.readerGrey);
+        call wrCheck with ("the check as it was", box.viewValue = before);
+        call done with ();
+      end, 30);
+    end, 30);
+  end, 30);
+end;
+
+wrBox := func() call findView with (GetRoot(), func(v) v.wordReaderSwitch and v.viewCObject);
+
+// the slip opened, its checkbox looked at (`was`) and tapped, the slip closed
+wrSwitch := func(was, done) begin
+  call tapAt with (20, 460);				// Extras
+  call waitFor with ("wordreader: the Prefs icon", func() call wrPrefsIcon with (), func() begin
+    call tapCentre with (call wrPrefsIcon with ());
+    call waitFor with ("wordreader: Prefs", func() GetRoot().preferenceRoll.viewCObject, func() begin
+      call tapPrefsItem with ("Handwriting Recognition");
+      call waitFor with ("wordreader: the checkbox", func() call wrBox with (), func() begin
+        local box := call wrBox with ();
+        call wrCheck with ("the checkbox is " & (if was then "checked" else "not checked"), (box.viewValue <> nil) = (was <> nil));
+        if not was then ScreenSnapshot("build/wordreader-slip.pgm");
+        call wrGrey with (func() begin
+        call tapCentre with (box);
+        call waitFor with ("wordreader: switched", func() (userConfiguration.hostWordReader <> nil) = (was = nil), func() begin
+          GetRoot().preferenceRoll:Close();
+          call waitFor with ("wordreader: Prefs closed", func() not GetRoot().preferenceRoll.viewCObject, done, 30);
+        end, 30);
+        end);
+      end, 30);
+    end, 30);
+  end, 30);
+end;
+
+wrWrite := func(y, word, times, what, done) begin
+  call penWriteWord with ("to", 60, y);
+  IdleStrokes();
+  call waitFor with ("wordreader: " & what, func() call wrCount with (GetRoot(), word) >= times, func() begin
+    call wrCheck with (what, call wrCount with (GetRoot(), word) = times);
+    call done with ();
+  end, 30);
+end;
+
+call walkSetup with (name, func() begin
+  call wrWrite with (200, "to", 1, "off, Rosetta reads", func()
+    call wrSwitch with (nil, func()
+      call wrWrite with (260, "boox", 1, "on, the reader reads", func()
+        call wrSwitch with (true, func()
+          call wrWrite with (320, "to", 2, "off again, Rosetta reads", func() begin
+            Print("wordreader: done, " & NumberStr(wrFailures) & " failed");
+            HostQuit();
+          end)))));
+end);

@@ -241,6 +241,11 @@ static const long long			kStylusQuiet = 700000000LL;
 static const float				kPalmSize = 220.0f;		// a touch wider than this (pixels, about 19 mm on these tablets) is a palm, not a finger
 static const long long			kFingerSettle = 80000000LL;	// a finger's touch shorter than this (ns) is a palm's blip, dropped
 static std::atomic<bool>		gFingerIsPen(true);		// the Screen panel's "A finger is the pen"
+// The pen's other tool: its eraser end, or a button on its side that makes it one.
+// The Boox's is easily pressed without noticing, and the strokes written meanwhile
+// were neither drawn nor read (2026-12-12): it writes as the pen does, unless the
+// Screen panel's "The pen's eraser writes too" is off.
+static std::atomic<bool>		gEraserIsPen(true);
 static long long				gFingerDownAt = 0;		// when the finger held back went down; 0: none held
 static std::vector<long>		gFingerHeld;			// its points meanwhile, x8 y8 pairs, the first its down
 
@@ -303,12 +308,15 @@ HostAndroidInput(AInputEvent* event)
 	int32_t action = AMotionEvent_getAction(event) & AMOTION_EVENT_ACTION_MASK;
 	int32_t tool = AMotionEvent_getToolType(event, 0);
 	long long now = AMotionEvent_getEventTime(event);
-	if (tool == AMOTION_EVENT_TOOL_TYPE_ERASER)
+	bool eraser = tool == AMOTION_EVENT_TOOL_TYPE_ERASER;
+	if (eraser && !gEraserIsPen.load())
 	{
 		gStylusSeen.store(now);
-		return 1;				// (the pen's eraser end is not a pen yet)
+		if (gPenTool == 1)
+			PenLift();			// (it was writing: the stroke ends here)
+		return 1;
 	}
-	bool stylus = tool == AMOTION_EVENT_TOOL_TYPE_STYLUS;
+	bool stylus = eraser || tool == AMOTION_EVENT_TOOL_TYPE_STYLUS;
 	if (stylus)
 	{
 		gStylusSeen.store(now);
@@ -613,6 +621,24 @@ HostAndroidSetActivity(JavaVM* vm, JNIEnv* env, jobject activity)
 {
 	gVM = vm;
 	gActivityRef = env->NewGlobalRef(activity);
+}
+
+void
+HostAndroidJava(JavaVM** vm, jobject* activity)
+{
+	*vm = gVM;
+	*activity = gActivityRef;
+}
+
+float
+HostAndroidDisplayScale(long* width, long* height)
+{
+	long halves = gHalvesNow.load();
+	if (halves < 2)
+		halves = 2;
+	*width = gWidth.load() * halves / 2;
+	*height = gHeight.load() * halves / 2;
+	return (float) halves / 2;
 }
 
 struct JavaThread			// the current thread in the VM, for as long as this lives
@@ -1562,6 +1588,8 @@ HostWindowOption(const char* name, long* value)
 		{ *value = gFollowTilt.load() ? 1 : 0; return true; }
 	if (strcmp(name, "touch") == 0 && HostAndroidActive())
 		{ *value = gFingerIsPen.load() ? 1 : 0; return true; }
+	if (strcmp(name, "eraser") == 0 && HostAndroidActive())
+		{ *value = gEraserIsPen.load() ? 1 : 0; return true; }
 	if (strcmp(name, "messagePadScreen") == 0)
 		{ *value = 1; return true; }			// (the size newton starts at unless one is chosen)
 	return false;
@@ -1586,6 +1614,11 @@ HostWindowSetOption(const char* name, long value)
 	if (strcmp(name, "touch") == 0)
 	{
 		gFingerIsPen.store(value != 0);			// (from the Newton's task: the input thread reads it)
+		return true;
+	}
+	if (strcmp(name, "eraser") == 0)
+	{
+		gEraserIsPen.store(value != 0);			// (as above)
 		return true;
 	}
 	return false;

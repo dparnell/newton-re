@@ -9,6 +9,20 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-12: the Boox's handwriting engine as a second opinion (branch boox_myscript)
+
+The tablet's own MyScript service can be asked from C++ with no Java
+(`tools/android/hwrprobe`), off line, and read 140 of the owner's 154 words where
+Rosetta read 128.  It is now a checkbox in Handwriting Recognition: each word
+Rosetta has read is shown to it too and its readings go first; "Log handwriting"
+records both.  `docs/recognition/boox-reader.md`.
+
+A word Rosetta gives up on ("????", left as ink) is now the reader's where it reads
+two letters or more.  `rosettacalls --calls --spacing n` measured what the spacing
+slider does for words cut in two.  The pen's eraser, a button easily pressed
+unnoticed on the Boox, writes as the pen does (Screen preferences; on until turned
+off): its strokes had been dropped.
+
 ## 2026-12-12: "the" read as "Me": a ROM quirk that was no bug (branch boox_note_c)
 
 The first recording made with the pen log below: the owner's joined "th"

@@ -10,7 +10,7 @@
 				side by side (docs/recognition/README.md, "Rosetta against
 				the ROM").
 
-				rosettacalls <calls.txt> [-o words.txt] [--net]
+				rosettacalls <calls.txt> [-o words.txt] [--net] [--calls] [--spacing n]
 
 				--net writes an `N` line for each time the classifier is run
 				- the strokes, the nine numbers of geometry it was given, the
@@ -20,6 +20,14 @@
 				costs - which
 				rosettarom.py --net writes for the ROM's, to find the stage
 				where the two first part (rosettacompare.py --net).
+
+				--calls writes a `c` line before each call to classify - the
+				points of the stroke, 0 for a pause - so that it can be seen
+				whether a word was read while the writing went on or only
+				once the pen had rested (the `W` lines after a `c 0`).
+
+				--spacing n plays it with the writer's spacing slider at n:
+				letterSpaceCursiveOption, 0 (widely spaced) to 9 (closely).
 
 				Run it with NEWTON_ROM_BUGS=1 to compare with the ROM: the
 				engine has a ROM bug the host fixes by default
@@ -43,6 +51,8 @@
 #include <string.h>
 
 static FILE*	gOut = nil;
+static Boolean	gShowCalls = false;		// --calls
+static long		gSpacing = -1;			// --spacing
 
 static void
 Words(char** words, UniChar* scores, ULong strokes, ULong count)
@@ -181,6 +191,8 @@ SetArea(char* fields)
 		else if (f[0] == 'd' && f[1] >= '0' && f[1] <= '4' && f[2] == 0)
 			area.fDicts[f[1] - '0'] = DictHandle(v);
 	}
+	if (gSpacing >= 0)
+		area.fLetterSpace = (UByte) gSpacing;
 	RosettaSetArea(&area);
 }
 
@@ -199,12 +211,16 @@ main(int argc, char** argv)
 		}
 		else if (strcmp(argv[i], "-o") == 0 && i + 1 < argc)
 			gOut = fopen(argv[++i], "w");
+		else if (strcmp(argv[i], "--calls") == 0)
+			gShowCalls = true;
+		else if (strcmp(argv[i], "--spacing") == 0 && i + 1 < argc)
+			gSpacing = strtol(argv[++i], nil, 10);
 		else
 			in = argv[i];
 	}
 	if (in == nil || gOut == nil)
 	{
-		fprintf(stderr, "usage: rosettacalls <calls.txt> [-o words.txt] [--net]\n");
+		fprintf(stderr, "usage: rosettacalls <calls.txt> [-o words.txt] [--net] [--calls] [--spacing 0-9]\n");
 		return 2;
 	}
 	FILE* f = fopen(in, "r");
@@ -271,6 +287,8 @@ main(int argc, char** argv)
 					points[i].y = (Fixed) strtol(p, &p, 10);
 				}
 			}
+			if (gShowCalls)
+				fprintf(gOut, "c %lu\n", count);
 			newton_try
 			{
 				RosettaClassify(count, points, start, end);

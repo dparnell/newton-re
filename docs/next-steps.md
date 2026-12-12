@@ -200,6 +200,18 @@ AppLoad.  Why, what exists, the firmware catch and the steps:
 `docs/host-remarkable.md`, "A Newton icon in xochitl's sidebar".  Waiting
 on the tablet being connected (read-only look first; ask before installing).
 
+### The Boox's handwriting engine (2026-12-12, branch boox_myscript)
+
+Works (`docs/recognition/boox-reader.md`).  Open:
+
+- It leans on a private interface of the tablet's firmware (read from
+  version 32198); an update may break it, and Rosetta then reads alone.
+- A word with one long stroke ("ton" of "new ton") is cut in two at any
+  setting of the spacing slider.
+- `tools.ReplayMetrics` failed once in a full `ctest -j6` by reading one
+  word *better* than it pins (first choices 5, not 4), and passes alone:
+  timing under load, it seems, not looked into.
+
 ### Rosetta against the ROM (2026-12-04, branch hwr_changes)
 
 `docs/recognition/README.md`, "Rosetta against the ROM": record a session's

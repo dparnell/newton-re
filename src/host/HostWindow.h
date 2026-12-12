@@ -52,6 +52,7 @@ void	HostWindowPreferredDisplay(long* width, long* height);
 //                  pen's (qtfb ufast: quicker, ghosts), 2 gray (slowest, clean)
 //   "directPen"    the Marker read from its own device (reMarkable) - 1 or 0
 //   "touch"        a finger is the pen (reMarkable) - 1 or 0
+//   "eraser"       the pen's eraser, or the button that makes it one, writes as the pen does (Android) - 1 or 0
 //   "clearGhosts"  set to 1: the whole panel redrawn once, flashing (reMarkable)
 //   "scale", "panelWidth", "panelHeight"  (to read) the display's scale on
 //                  the panel and the panel's size (reMarkable)

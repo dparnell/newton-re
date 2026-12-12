@@ -139,7 +139,7 @@ if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     set(host_window_source remarkable/HostWindow.cpp remarkable/QTFBPanel.cpp remarkable/Folio.cpp)
     set(host_audio_source win32/HostAudio.cpp)         # its #else: no device (the tablets have no loudspeaker)
 elseif(ANDROID)
-    set(host_window_source android/HostWindow.cpp android/EinkDirect.cpp android/Diag.cpp)     # the activity's window and stylus: docs/host-android.md
+    set(host_window_source android/HostWindow.cpp android/EinkDirect.cpp android/Diag.cpp android/HostBooxReader.cpp)     # the activity's window and stylus: docs/host-android.md
     set(host_audio_source android/HostAudio.cpp)       # AAudio: docs/host-android.md, "Sound"
 elseif(WIN32)
     set(host_window_source win32/HostWindow.cpp)
@@ -1582,6 +1582,14 @@ add_test(NAME host.NewtonDrag COMMAND newton --display 320x480 --headless 90
 set_tests_properties(host.NewtonDrag PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "dragged 80 pixels down: ok.*drag: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "FAILED|waited in vain")
+
+# the host's word reader (recognition/WordReader.h) switched on and off in the same slip
+add_test(NAME host.NewtonWordReader COMMAND newton --display 320x480 --headless 200
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/wordreader.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonWordReader PROPERTIES TIMEOUT 300
+                     ENVIRONMENT "NEWTON_TEST_WORDREADER=boox;NEWTON_TRACE_ROSETTA=1"
+                     PASS_REGULAR_EXPRESSION "Test read [0-9]+ strokes as \"boox\". Rosetta \"to\": Test's taken.*wordreader: done, 0 failed"
+                     FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|!!! Exception")
 
 # "ton" and "to" written with the pen and read by Rosetta, the second at the first's caret (demo/write.ns)
 # the host's handwriting engines chosen in the Handwriting Recognition slip

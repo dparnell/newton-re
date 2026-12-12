@@ -27,6 +27,9 @@ void	HostAndroidDestroyed(void);
 
 // the activity's Java side (the Viwoods fast ink): its VM and the activity, from android_main's thread
 void	HostAndroidSetActivity(JavaVM* vm, JNIEnv* env, jobject activity);
+void	HostAndroidJava(JavaVM** vm, jobject* activity);	// ... and back (a global reference; nil before)
+// how many of the tablet's pixels a display pixel takes, and the display's size in them
+float	HostAndroidDisplayScale(long* width, long* height);
 // the activity went to the background (true) or came back
 void	HostAndroidPaused(bool paused);
 

@@ -100,7 +100,7 @@
 	// - leaving the template's nil, and the view is not made (-8505,
 	// kViewErrNoViewBounds).  The T-Deck Pro's single page, 314 pixels on
 	// a 320-pixel screen, was not opened at all (2026-10-25).
-	kScreenSettings: ['waveform, 'directPen, 'touch, 'followTilt, 'screenScale, 'colourScreen,
+	kScreenSettings: ['waveform, 'directPen, 'touch, 'eraser, 'followTilt, 'screenScale, 'colourScreen,
 		'bigChange, 'cleanCount, 'cleanAfter, 'cleanArea, 'localClean, 'clearGhosts],
 	kRowStep: 22,
 	pages: nil,									// [{symbol, panel}], as registered
