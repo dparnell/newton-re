@@ -1508,6 +1508,14 @@ set_tests_properties(host.NewtonRereadInk PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "in reading order: ok.*rereadink: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "FAILED|waited in vain")
 
+# Ink Text: a word's strokes kept together as one ink word while the pauses
+# between them are short, apart when they are long (demo/inkwords.ns)
+add_test(NAME host.NewtonInkWords COMMAND newton --display 320x480 --headless 90
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/inkwords.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonInkWords PROPERTIES TIMEOUT 150
+                     PASS_REGULAR_EXPRESSION "pauses of 100 ms, ink words: 1.*pauses of 250 ms, ink words: 1.*pauses of 1200 ms, ink words: 4.*inkwords: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+
 # two ink words joined with the pen (demo/joinink.ns): the join caret
 # drawn upside down between them - TParagraphView::CheckAndDoJoin's ink half
 add_test(NAME host.NewtonJoinInk COMMAND newton --display 320x480 --headless 120
@@ -2326,6 +2334,17 @@ set_tests_properties(host.NewtonTXPages PROPERTIES TIMEOUT 120
 add_test(NAME host.NewtonRecorder COMMAND newton --display 320x480 --headless 120 --microphone-tone 1000 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/recorder.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(host.NewtonRecorder PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "test tone makes up (8[0-9]|9[0-9]|100)% of what was played.*recorder: opened: Ready to record.*recorder: recording: Recording.*recorder: stopped: Ready to play or record.*recorder: played: Playing.*recorder: finished: Ready to play or record.*recorder: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# the Preferences list scrolled, longer than its slip: the close box in front
+# of it stays whole - and with the ROM's bugs kept it does not
+add_test(NAME host.NewtonPrefsScroll COMMAND newton --display 320x480 --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/prefsscroll.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonPrefsScroll PROPERTIES TIMEOUT 120
+                     PASS_REGULAR_EXPRESSION "prefsscroll: down, 0 points wrong.*the list moved by [1-9].*prefsscroll: up, 0 points wrong.*prefsscroll: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+add_test(NAME host.NewtonPrefsScrollRomBug COMMAND newton --display 320x480 --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/prefsscroll.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonPrefsScrollRomBug PROPERTIES TIMEOUT 120 ENVIRONMENT "NEWTON_ROM_BUGS=1"
+                     PASS_REGULAR_EXPRESSION "prefsscroll: down, [1-9][0-9]* points wrong.*prefsscroll: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
 
 # a protoBasicEndpoint over TCP (comms/NewScriptEndpoint.h): the NIE's

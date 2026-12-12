@@ -1,0 +1,62 @@
+// The Preferences list scrolled when it has more panels than fit (three are
+// added): the list slides, and the close box, in front of it without a fill,
+// stays whole and in its place.  What is on the screen after each scroll is
+// compared, point by point, with the same slip drawn afresh.
+// build/prefsscroll-down.pgm and -up.pgm are the two.
+//
+//   build/host/host/newton --display 320x480 --headless 60 \
+//       --script src/host/demo/prefsscroll.ns
+//
+// With NEWTON_ROM_BUGS=1 it shows the ROM's bug: the upper half of the close
+// box slides up with the list (views/Animate.cpp, TAnimate::PostSetup).
+
+HostInclude("common.ns");			// waitFor, walkSetup
+
+prefsScrollList := nil;
+
+// the gray of every point of the slip
+prefsScrollLook := func() begin
+	local box := GetRoot().preferenceRoll:GlobalBox();
+	local points := [];
+	for v := box.top to box.bottom - 1 do
+		for h := box.left to box.right - 1 do
+			AddArraySlot(points, ScreenPixel(h, v));
+	points
+end;
+
+prefsScrollCheck := func(name) begin
+	ScreenSnapshot("build/prefsscroll-" & name & ".pgm");
+	local slid := call prefsScrollLook with ();
+	GetRoot().preferenceRoll:Dirty();
+	RefreshViews();
+	local fresh := call prefsScrollLook with ();
+	local wrong := 0;
+	for i := 0 to Length(slid) - 1 do
+		if slid[i] <> fresh[i] then wrong := wrong + 1;
+	Print("prefsscroll:" && name & "," && wrong && "points wrong of" && Length(slid));
+end;
+
+prefsScrollGo := func() begin
+	foreach name in ["One", "Two", "Three"] do
+		RegPrefs(Intern("prefsScroll" & name), {overview: name});
+	GetRoot().preferenceRoll:Open();
+	prefsScrollList := GetRoot().preferenceRoll:ChildViewFrames()[1];
+	AddDelayedCall(func() begin
+		prefsScrollList:viewScrollDownScript();
+		AddDelayedCall(func() begin
+			call prefsScrollCheck with ("down");
+			Print("prefsscroll: the list moved by" && prefsScrollList.cursor.index);
+			prefsScrollList:viewScrollUpScript();
+			AddDelayedCall(func() begin
+				call prefsScrollCheck with ("up");
+				Print("prefsscroll: done");
+				HostQuit();
+			end, nil, 1000);
+		end, nil, 1000);
+	end, nil, 1000);
+end;
+
+call waitFor with ("the Setup or the Notepad", func() (GetRoot().setup and GetRoot().setup.viewCObject) or (GetRoot().paperroll and GetRoot().paperroll.viewCObject), func() begin
+	if GetRoot().setup and GetRoot().setup.viewCObject then call walkSetup with ([2, 0, 45, 34, 14, 37], prefsScrollGo)
+	else AddDelayedCall(prefsScrollGo, nil, 1500);
+end, 60);

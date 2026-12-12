@@ -3668,8 +3668,9 @@ goes down and the ten readings that come back.
 
 ### Tracing a session
 
-The three traces - `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`,
-`NEWTON_TRACE_ARBITER` - can also be switched on and off while newton runs,
+The four traces - `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`,
+`NEWTON_TRACE_ARBITER`, `NEWTON_TRACE_INKWORDS` (writing nobody reads, as with
+Ink Text: each stroke, and each word of ink closed with its strokes) - can also be switched on and off while newton runs,
 all together, by the Developer panel's **Log handwriting**
 (`recognition/RecogTrace.h`; `HostLogHandwriting(true)` from a script),
 so that a writer's session on a tablet can be looked at afterwards.

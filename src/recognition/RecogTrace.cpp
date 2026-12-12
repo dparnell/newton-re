@@ -22,7 +22,8 @@ FromEnvironment(void)
 	if (which < 0)
 		which = (getenv("NEWTON_TRACE_ROSETTA") != nil ? kTraceRosetta : 0)
 			  | (getenv("NEWTON_TRACE_CURSIVE") != nil ? kTraceCursive : 0)
-			  | (getenv("NEWTON_TRACE_ARBITER") != nil ? kTraceArbiter : 0);
+			  | (getenv("NEWTON_TRACE_ARBITER") != nil ? kTraceArbiter : 0)
+			  | (getenv("NEWTON_TRACE_INKWORDS") != nil ? kTraceInk : 0);
 	return which;
 }
 

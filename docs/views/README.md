@@ -1618,6 +1618,11 @@ screen's bottom right), `SetupPoofEffect(view, bounds)` 0x000439fc (a
 scrub: a cloud of at least 89 x 54), `SetupDragEffect` 0x000459e8 (the
 drag's sprite: a hide's setup, every kind enabled).
 
+ROM bug (fixed): the front mask has no views without a fill, so a slide
+took the Preferences' close box along with the list under it. With the bug
+fixed `PostSetup` adds, for a slide, the outer bounds of every visible view
+in front; the update after the effect draws there (`demo/prefsscroll.ns`).
+
 `DoEffect(sound)` 0x00043fac: a disabled kind invalidates the view's
 bounds and updates; no sprite or no memory for the screen bits plays
 the sound only; else, drawing, when there is an area to save the view's

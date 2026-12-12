@@ -21,6 +21,7 @@
 #include "OSErrors.h"
 #include "StrokeBundle.h"
 #include "RecConfig.h"
+#include "RecogTrace.h"
 #include "Commands.h"
 #include "Application.h"
 #include "RootView.h"
@@ -238,7 +239,9 @@ StrokeCentral::StartNewStroke(TStroke* stroke)
 
 // ROM 0x00145f14 DoneCurrentStroke__13StrokeCentralFv
 // The current stroke's times kept as the last, the stroke and its unit
-// let go (the unit's in-progress flag cleared), the time noted.  The
+// let go (the unit's in-progress flag cleared), and the compress time set
+// half a second on, so that the strokes waiting are kept for the one just
+// written, which is not expired yet.  The
 // unit itself is not disposed: the controller has it on its piece list
 // and its clean-up is what takes it away.
 void
@@ -250,7 +253,7 @@ StrokeCentral::DoneCurrentStroke(void)
 	fCurrentStroke = nil;
 	fCurrentUnit->UnsetFlags(kUnitStrokeInProgress);
 	fCurrentUnit = nil;					// (the controller holds it now)
-	fNextCompressTime = GetGlobalTime();
+	fNextCompressTime = TimeFromNow(500 * kMilliseconds);
 }
 
 
@@ -430,7 +433,11 @@ StrokeCentral::IdleCompress(void)
 	{
 		TTime now = GetGlobalTime();
 		if (CompCompare(&now.time, &fNextCompressTime.time) >= 0)
+		{
+			if (fCompressGroup != nil && RecogTracing(kTraceInk))
+				fprintf(stderr, "[ink] %.0f ms: half a second with nothing written: what is waiting is closed\n", RecogTraceMs());
 			ExpireAll();
+		}
 	}
 }
 
@@ -443,6 +450,14 @@ void
 StrokeCentral::AddExpiredStroke(TStrokeUnit* unit)
 {
 	unit->Clone();
+	if (RecogTracing(kTraceInk))
+	{
+		// (the times in ticks, sixtieths of a second)
+		TStroke* stroke = unit->fStroke;
+		fprintf(stderr, "[ink] %.0f ms: a stroke (%ld, %ld)-(%ld, %ld), down %lu ticks, %ld after the one before; waiting to be a word\n", RecogTraceMs(),
+				(long) (stroke->fBBox.left >> 16), (long) (stroke->fBBox.top >> 16), (long) (stroke->fBBox.right >> 16), (long) (stroke->fBBox.bottom >> 16),
+				(unsigned long) (stroke->fUpTime - stroke->fDownTime), (long) (stroke->fDownTime - stroke->fPrevUpTime));
+	}
 	IGGroupAndCompressStrokes((ULong) this, unit, gRecognitionLetterSpacing, false, &fCompressGroup);
 	fNextCompressTime = TimeFromNow(500 * kMilliseconds);
 }
@@ -489,6 +504,8 @@ StrokeCentral::IGCompressGroup(TStrokeUnit** units)
 	for (n = 0; units[n] != nil; n++)
 		fExpiredStrokes->AddUnit(units[n]);
 	fGroupCount = n;
+	if (RecogTracing(kTraceInk))
+		fprintf(stderr, "[ink] %.0f ms: a word closed, strokes: %lu\n", RecogTraceMs(), (unsigned long) n);
 	CompressGroup();
 }
 

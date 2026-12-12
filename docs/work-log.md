@@ -9,6 +9,27 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-11: Ink Text's words whole again (branch boox_note_c)
+
+With Ink Text on, every stroke became a word of its own, spaced out along the
+line and not to be read.  A mis-port, on every host:
+`StrokeCentral::DoneCurrentStroke` (0x00145f14) set the compress time to now,
+where the ROM calls `TimeFromNow` with half a second (0x00145f54-64), so the
+strokes waiting were closed the moment the next one ended.  ctest
+`host.NewtonInkWords` writes "ton" with pauses of 100, 250, 400 and 1200 ms:
+one ink word each for the first three, four for the last (before: four each
+time).  "Log handwriting" now logs ink too (`NEWTON_TRACE_INKWORDS`).
+
+## 2026-12-11: the close box left whole by a scrolled list (branch boox_note_c)
+
+On the Boox the Preferences have more panels than fit, and scrolling them
+down cut the X box in two, its upper half moved up with the list.  A ROM bug:
+`TView::GetFrontMask` counts only views with a fill (or a clipper, or filled
+children) as in front, so a slide carried the close box along and drew over
+where it was.  Fixed in `TAnimate::PostSetup`, for slides only
+(`docs/views/README.md`).  ctests `host.NewtonPrefsScroll` (each scroll
+compared with the slip drawn afresh) and `host.NewtonPrefsScrollRomBug`.
+
 ## 2026-12-04: a network printer that is not at its advertised path (branch printer_network)
 
 The owner's Brother HL-2170W was found on the reMarkable Move (the
