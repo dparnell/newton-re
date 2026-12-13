@@ -696,12 +696,11 @@ Newt's Cape's behaviour, kept as it is:
   `BuildDisplayParams` computes dpCu.left = (appAreaWidth - page width -
   6) div 2 = (320 - 320 - 6) div 2, so the first three columns are off
   the screen, as on a MessagePad.
-- **Return on the location line breaks Load with Images.**  `currentURL`
-  trims the line's own string in place and answers that same string; the
-  ROM's `RealDoCommand` then inserts the return into it (a field with no
-  default button, viewJustify 48), so the page is cached under a URL
-  ending in a return and the later lookup of the trimmed URL misses.
-  `demo/newtscape.ns` uses File > Open Location instead.
+- **Return on the location line opens it.**  The bar's `ViewKeyDownScript`
+  ends in `AddDeferredSend`, which answers true in the ROM (0x000af6f8), so
+  the return is taken and stays out of the address.  Ours answered nil until
+  2026-12-13: the return went into the string `currentURL` had answered, and
+  the host's name was looked up with it on the end.
 
 ## A GPS receiver on the serial port
 

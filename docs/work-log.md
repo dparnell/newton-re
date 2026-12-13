@@ -9,6 +9,19 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-13: Return on Newt's Cape's location line (branch email_transport)
+
+Two slips of the reconstruction's, found by the owner on the Boox.  Return on
+the on-screen keyboard took the machine down: Newt's Cape closes the keyboard in
+its key down, and `TKeyboardView::HandleKeyPress` went on reading the context
+from the view that was gone; the ROM (0x000fc5a8) copies it before the key down,
+and now ours does.  Then the page never came: `AddDeferredSend` and its
+neighbours (AddDelayed/AddDeferred/AddUndo Action, Call and Send, PostCommand,
+PostCommandParam, PostAndDo) answered nil where the ROM answers true, so the key
+was not taken and the return went into the address, whose host was looked up
+with it on the end.  Both pinned in `views.Views`; the "quirk" the docs laid at
+Newt's Cape's door is taken out.
+
 ## 2026-12-13: mail put away as an Email page (branch email_transport)
 
 A message put away from the In Box is a page with From, Date, To, CC and Subject

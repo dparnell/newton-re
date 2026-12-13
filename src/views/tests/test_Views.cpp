@@ -42,6 +42,7 @@
 #include "TabletBuffer.h"
 #include "Commands.h"
 #include "Keyboard.h"
+#include "KeyboardView.h"
 #include "RecConfig.h"
 #include "REPTranslators.h"
 #include "Bits.h"
@@ -1665,6 +1666,12 @@ TestCommands()
 	EXPECT(RINT(Eval("Length(ran)")) == 2);
 	EXPECT(NOTNIL(gApplication->fDelayedActions) && Length(gApplication->fDelayedActions) == 4);
 	gApplication->fDelayedActions = NILREF;
+	// what they answer is true, so a key script that ends in one has taken its key
+	EXPECT(EQRef(Eval("AddDeferredSend(ctxC, 'SetUndone, [9])"), TRUEREF) && EQRef(Eval("AddDeferredCall(func() nil, [])"), TRUEREF) && EQRef(Eval("AddDeferredAction(func() nil, [])"), TRUEREF));
+	EXPECT(EQRef(Eval("AddDelayedSend(ctxC, 'SetUndone, [9], 1)"), TRUEREF) && EQRef(Eval("AddDelayedCall(func() nil, [], 1)"), TRUEREF) && EQRef(Eval("AddDelayedAction(func() nil, [], 1)"), TRUEREF));
+	gApplication->fDelayedActions = NILREF;
+	EXPECT(EQRef(Eval("AddUndoCall(func() nil, [])"), TRUEREF) && EQRef(Eval("AddUndoSend(ctxC, 'SetUndone, [6])"), TRUEREF));
+	Eval("ClearUndoStacks()");
 	// aeAddChild/aeDropChild through the application
 	Eval("PostCommandParam(ctxC, 0x29, {viewClass: 74, viewFlags: 1, viewBounds: {left: 2, top: 2, right: 8, bottom: 8}, viewFormat: 5})");
 	EXPECT(v->fChildren->Count() == 1);
@@ -2289,6 +2296,25 @@ TestKeyboard()
 	Eval("ctxK.keys := []");
 	Eval("PostKeyString(ctxK, \"yo\")");
 	EXPECT(RINT(Eval("Length(ctxK.keys)")) == 1);
+	// a soft keyboard closed by its own key: the view that takes the key
+	// down puts the keyboard away (as Newt's Cape's location line does on
+	// return), and the key up must not be looked for in what is gone
+	{
+		TKeyboardView* kb = (TKeyboardView*) ViewOf("ctxKB := AddView(GetRoot(), {viewClass: 79, viewFlags: 1, viewBounds: {left: 40, top: 10, right: 80, bottom: 30}, viewFormat: 1, "
+			"keyResultsAreKeycodes: true, keyDefinitions: [[8, 8, \"x\", 0x24, 0x10202000 + 0x8]]})");
+		EXPECT(kb != nil && kb->fResultsAreKeycodes);
+		Eval("ctxK.keys := []");
+		Eval("ctxK.viewKeyDownScript := func(char, key) begin AddArraySlot(keys, ['down, char, key]); ctxKB:Close(); true end");
+		if (kb != nil && kb->fResultsAreKeycodes)
+		{
+			Point origin;
+			origin.v = origin.h = 0;
+			TVisKeyIterator iter(kb->fKeyDefinitions, kb->fCell, origin);
+			kb->HandleKeyPress(iter, RefVar(MAKEINT(0x24)));
+		}
+		EXPECT(RINT(Eval("Length(ctxK.keys)")) == 1 && EQRef(Eval("ctxK.keys[0][1]"), MAKECHAR(0x0d)));	// the down, and no up
+		EXPECT(GetView(RefVar(Eval("ctxKB"))) == nil);
+	}
 	gRootView->fCaretView = nil;
 	EXPECT(GetPostingView(false) == gRootView);
 	Eval("ctxK:Close()");
