@@ -135,7 +135,9 @@ Mail Prefs panel and set in the full-screen account slip it opens (incoming IMAP
 POP, outgoing SMTP, each with its own port, security, login and password).
 The slip's Test opens a Test window (`testSlip`) that logs in to both
 servers (`HostMailCheck`, `HostMailCheckIncoming`). A server's certificate is trusted by the system or pinned by
-fingerprint. Tools: `tools/mail/fakemail.py` (SMTP, and a mailbox by POP and IMAP) and `mailcheck.py`. Ctests:
+fingerprint. Passwords are sealed (`comms/host/mail/HostMailKey.h`, the key in
+`<store>.key`), and what a replaced one left in the store's file is blanked
+(`HostWipeInternalStore`, `stores/flash/host/HostWipe.cpp`). Tools: `tools/mail/fakemail.py` (SMTP, and a mailbox by POP and IMAP) and `mailcheck.py`. Ctests:
 `comms.HostMail*`, `comms.MailMessage`, `host.NewtonMail[.check]`,
 `host.NewtonMailPaper[.check]` (the Notepad's Email page, `comms/host/HostMailPaper.ns`).
 

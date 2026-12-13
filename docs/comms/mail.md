@@ -194,12 +194,41 @@ own), the Test window shows its fingerprint and asks whether to trust it
 to the account (`pin` for the outgoing server, `inPin` for the incoming)
 and tries that server again.
 
-**The password.** It is kept as typed in the System soup, on the Newton's
-store, which is not encrypted: anyone with the store file can read it.
-The panel never shows a kept password: its line is left empty, and a new
-one written there replaces it. It is never put on the owner's card. The
-ROM's AOL transport did put the mail password there
-(`emailPassword`), but the card is beamed, printed and synchronised.
+**The password.** It is kept sealed in the System soup: encrypted with
+AES-256-GCM by the host's own library (`print/host/tls/HostSeal.h`: OpenSSL,
+or BCrypt on Windows), with a key made the first time one is needed and kept
+in a file beside the store, `<store>.key`, readable by its user alone
+(`comms/host/mail/HostMailKey.h`).
+
+- In an account, `inPassword` and `password` are strings only while being
+  written. `SaveAccount` seals them into binaries of class `'sealedPassword`
+  (`HostMailSealPassword`), and the natives open them as a connection is
+  made.
+- **What it protects:** a copy of the store file alone (a backup, or the
+  copies the reMarkable's `run.sh` makes) does not give the password. A copy
+  of the store and its key does, and so does the running Newton: Show
+  displays it. There is no passcode.
+- **A store without its key** (copied alone, the key deleted) cannot open its
+  passwords: the account slip, Test, sending and receiving say to write the
+  password again (`PasswordTrouble`). `--erase` removes the key with the store.
+  Back up both files to keep the accounts' logins.
+- **Accounts kept before 2026-12-13** had the password as typed. They are
+  sealed at the next start (`SealAccounts`).
+- **What is left in the file.** The ROM's flash store only marks a replaced
+  or deleted object, and its bytes stay until the block is compacted, so an old
+  password could still be read in the store's file. After each change to the
+  accounts `HostStoreWipeDeleted` blanks deleted objects' bytes
+  (`stores/flash/host/HostWipe.cpp`). Copies of the store made earlier are
+  not touched: they still hold the password as typed.
+
+In the account slip a kept password shows as `*****`, with a **Show** button
+that displays it (then Hide). One being written is seen as it is written: the
+stars go at the first character (`PasswordChanged`, `WithoutMask`), and
+are back once it is saved. An emptied line keeps the old password.
+
+The password is never put on the owner's card. The ROM's AOL transport did
+put it there (`emailPassword`), but the card is beamed, printed and
+synchronised.
 With Gmail, use an **app password** (Google account → Security → 2-Step
 Verification → App passwords): Gmail refuses the account's own password
 over SMTP, and an app password can be revoked alone. Xfinity wants
@@ -291,9 +320,10 @@ unless it is tapped.
 | --- | --- |
 | `comms.HostMail` | `test_HostMail` alone: base64 (RFC 4648 and RFC 4616's AUTH PLAIN example), CRAM-MD5 (RFC 2195's example), quoted-printable, the headers (an encoded Subject and name, the Date in a zone, Bcc never in them, a newline in a Subject not making a header), the providers' servers; Stop while a server that never greets is waited for, sending and receiving |
 | `comms.MailMessage` | `test_MailMessage`: received mail read - everything in "Reading a message" above, and messages badly made: cut short at every byte, parts nested without end, every byte value in headers and HTML |
+| `comms.HostMailKey` | passwords sealed and opened: AES-256-GCM against a published vector, the key's file and its permissions, another key, changed and cut bytes |
 | `comms.HostMailBig` | IMAP messages over 512 KB: only their beginning asked for, and said to be cut |
 | `comms.HostMailTLS`, `.StartTLS`, `.Plain` | `test_HostMail send` against `fakemail.py`: sent with a login, the check alone, CRAM-MD5 right and wrong, the IMAP and POP logins (password, CRAM-MD5, APOP) right and wrong and an unpinned certificate refused, no login refused by a server that wants one, NTLM refused as not made yet, a wrong password refused in the server's words (Gmail's two lines in one), over TLS a certificate not pinned refused with its fingerprint, plain SMTP refused to anywhere but this host; five messages at once over one connection, one refused in the middle, and a second connection when the server takes no more (`--per-connection 3`); a wrong password tried once for two messages; receiving by POP: the newest first time, those after a known one, some left, nothing new, a wrong password, an unpinned certificate; and by IMAP: the same, the last known one deleted since, another `UIDVALIDITY`, CRAM-MD5, other messages' news between the answers |
-| `host.NewtonMail` | `src/host/demo/mail.ns`, which covers: <br>• the transport is the `'mail` group's; <br>• the providers' servers come from an address; <br>• a Note is mailed to a Names card's address, with a Cc, the status slip waiting for the server and then sending (`--greet-delay`, `--take-delay`; snapshot `mail-waiting.pgm`); <br>• a wrong password reopens the slip with the server's words; <br>• the routing slip (snapshot `mail-slip.pgm`); <br>• the panel sums the account up (snapshot `mail-prefs.pgm`); <br>• the account slip fills the screen; its Keyboard button opens a keyboard for the field with the caret; a Gmail account is saved with its servers and one login, the password never shown and kept; POP's server and port, STARTTLS's port, a separate MD5 login for sending; removed (snapshot `mail-account.pgm`); <br>• an account kept in the older shape brought up to date; <br>• Test's window: the outgoing server's certificate trusted when asked (snapshot `mail-trust.pgm`), then both servers' logins taken (fakemail's IMAP side) and summed up (snapshot `mail-test.pgm`), and the right names suggested for ones that cannot be found (snapshot `mail-suggest.pgm`); <br>• the slip's Subject line changed and sent; <br>• receiving by POP from fakemail's mailbox into the In Box, each message once (snapshot `mail-inbox.pgm`), and two put away in the Notepad as pages, one of them passed on (snapshot `mail-putaway.pgm`); the same mailbox by IMAP, each once; <br>• three waiting in the Out Box sent by its Send over one connection, the one refused kept; <br>• Stop tapped while receiving, while waiting for the server (nothing sent), while a message is with the server (that one sent, the next kept), and for one sent Now (its slip again, snapshot `mail-stopped-now.pgm`) |
+| `host.NewtonMail` | `src/host/demo/mail.ns`, which covers: <br>• the transport is the `'mail` group's; <br>• the providers' servers come from an address; <br>• a Note is mailed to a Names card's address, with a Cc, the status slip waiting for the server and then sending (`--greet-delay`, `--take-delay`; snapshot `mail-waiting.pgm`); <br>• a wrong password reopens the slip with the server's words; <br>• the routing slip (snapshot `mail-slip.pgm`); <br>• the panel sums the account up (snapshot `mail-prefs.pgm`); <br>• the account slip fills the screen; its Keyboard button opens a keyboard for the field with the caret; a Gmail account is saved with its servers and one login, the password kept sealed, starred, shown and hidden by its button, a new one typed over the stars, one kept as typed sealed, one sealed with another key refused; POP's server and port, STARTTLS's port, a separate MD5 login for sending; removed (snapshot `mail-account.pgm`); <br>• an account kept in the older shape brought up to date; <br>• Test's window: the outgoing server's certificate trusted when asked (snapshot `mail-trust.pgm`), then both servers' logins taken (fakemail's IMAP side) and summed up (snapshot `mail-test.pgm`), and the right names suggested for ones that cannot be found (snapshot `mail-suggest.pgm`); <br>• the slip's Subject line changed and sent; <br>• receiving by POP from fakemail's mailbox into the In Box, each message once (snapshot `mail-inbox.pgm`), and two put away in the Notepad as pages, one of them passed on (snapshot `mail-putaway.pgm`); the same mailbox by IMAP, each once; <br>• three waiting in the Out Box sent by its Send over one connection, the one refused kept; <br>• Stop tapped while receiving, while waiting for the server (nothing sent), while a message is with the server (that one sent, the next kept), and for one sent Now (its slip again, snapshot `mail-stopped-now.pgm`) |
 | `host.NewtonMail.check` | `mailcheck.py` on the message `host.NewtonMail` sent: headers, addresses, the decoded subject and text |
 
 The TLS tests use `tools/print/testcerts/printer-a.pem` (tests only). No

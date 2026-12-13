@@ -203,7 +203,7 @@ target_link_libraries(comms_ntk PUBLIC comms_dock comms_script packages stores v
 # std::map and std::string reach <locale.h>, which src/intl/Locale.h would
 # shadow.  (The Mail transport over it: host/HostMail.ns, its natives
 # host/HostMailNatives.cpp.)
-add_library(comms_host_mail STATIC host/mail/HostMail.cpp host/mail/MailMessage.cpp)
+add_library(comms_host_mail STATIC host/mail/HostMail.cpp host/mail/HostMailKey.cpp host/mail/MailMessage.cpp)
 target_include_directories(comms_host_mail PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host/mail)
 target_link_libraries(comms_host_mail PUBLIC hal_host_sockets print_host_tls)
 find_package(Threads)

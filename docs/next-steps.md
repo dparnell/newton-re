@@ -85,8 +85,9 @@ Left:
 - **Tried against the owner's real accounts on the Move**, by hand only.
 - **The ESP32 source list** (`src/host/esp32/main/newton_sources.cmake`)
   regenerated with `tools/tdeck/idf_sources.py`, to take in
-  `host/HostMailNatives.cpp`, `comms/host/mail/HostMail.cpp` and
-  `MailMessage.cpp`: until then that build does not link.
+  `host/HostMailNatives.cpp`, `comms/host/mail/HostMail.cpp`,
+  `HostMailKey.cpp` and `MailMessage.cpp`, `print/host/tls/HostSeal.cpp` and
+  `stores/flash/host/HostWipe.cpp`: until then that build does not link.
 - **The release workflow's reMarkable build** (`.github/workflows/release.yml`)
   has no TLS. It wants `tools/remarkable/openssl-arm64.sh` and its options
   (`docs/host-remarkable.md`, "TLS on the tablet").

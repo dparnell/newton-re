@@ -318,18 +318,52 @@ mlSteps := [
 		local gmail := mail:Account("someone@gmail.com");
 		call mlCheck with ("a Gmail account saved", gmail and StrEqual(gmail.smtpHost, "smtp.gmail.com") and gmail.smtpPort = 465
 			and gmail.smtpSecurity = 'tls and StrEqual(gmail.inHost, "imap.gmail.com") and gmail.inPort = 993
-			and gmail.inType = 'imap and StrEqual(gmail.inUser, "someone@gmail.com") and StrEqual(gmail.inPassword, "an app password"),
+			and gmail.inType = 'imap and StrEqual(gmail.inUser, "someone@gmail.com") and StrEqual(HostMailOpenPassword(gmail.inPassword), "an app password"),
 			"it is " & (if gmail then gmail.smtpHost & " " & gmail.inHost));
-		call mlCheck with ("sent with the same login", StrEqual(mail:SendingAccount(gmail).password, "an app password")
+		call mlCheck with ("sent with the same login", StrEqual(HostMailOpenPassword(mail:SendingAccount(gmail).password), "an app password")
 			and StrEqual(mail:SendingAccount(gmail).user, "someone@gmail.com"), "it is not");
 		ScreenSnapshot("mail-account.pgm");
-		// (loaded again: the password not on the screen, and kept when
-		// nothing new is written)
+		call mlCheck with ("the password kept sealed", not IsString(gmail.inPassword)
+			and ClassOf(gmail.inPassword) = 'sealedPassword, "it is a " & SPrintObject(ClassOf(gmail.inPassword)));
+		// (loaded again: the password stars on the screen, shown when the
+		// button asks for it, and kept when nothing new is written)
 		mlSlip:Load("someone@gmail.com");
-		call mlCheck with ("the password not shown", not StrFilled(mlSlip:LineText('inPasswordLine)), "it is");
+		call mlCheck with ("the password not shown", StrEqual(mlSlip:LineText('inPasswordLine), "*****"),
+			"it says " & mlSlip:LineText('inPasswordLine));
+		call mlCheck with ("a button to show it", Visible(mlSlip:Child('inShowButton))
+			and not Visible(mlSlip:Child('outShowButton)), "none, or one for the sending's too");
+		mlSlip:Child('inShowButton):buttonClickScript();
+		call mlCheck with ("the password shown when asked", StrEqual(mlSlip:LineText('inPasswordLine), "an app password")
+			and StrEqual(mlSlip:Child('inShowButton).text, "Hide"), "it says " & mlSlip:LineText('inPasswordLine));
+		ScreenSnapshot("mail-password-shown.pgm");
+		mlSlip:Child('inShowButton):buttonClickScript();
+		call mlCheck with ("and hidden again", StrEqual(mlSlip:LineText('inPasswordLine), "*****")
+			and StrEqual(mlSlip:Child('inShowButton).text, "Show"), "it says " & mlSlip:LineText('inPasswordLine));
+		// (what is written into the stars, without them)
+		call mlCheck with ("the stars taken from what is written", StrEqual(mlSlip:WithoutMask("*****new"), "new")
+			and StrEqual(mlSlip:WithoutMask("**new***"), "new") and StrEqual(mlSlip:WithoutMask("*****a*"), "a*")
+			and StrEqual(mlSlip:WithoutMask("****"), "") and StrEqual(mlSlip:WithoutMask("new"), "new"), "they are not");
 		mlSlip:Save();
 		gmail := mail:Account("someone@gmail.com");
-		call mlCheck with ("the password kept", StrEqual(gmail.inPassword, "an app password"), "it is " & gmail.inPassword);
+		call mlCheck with ("the password kept", StrEqual(HostMailOpenPassword(gmail.inPassword), "an app password"), "it is not");
+		// a new one written into the stars: seen as it is written, saved, starred
+		SetKeyView(mlSlip:Child('inPasswordLine).entryLine, 5);
+		call typeText with ("another one");
+		AddDelayedCall(next, [], 1000);
+	end,
+	func(next) begin
+		local mail := GetGlobalVar('|Mail:host|);
+		call mlCheck with ("a new password seen as it is written", StrEqual(mlSlip:LineText('inPasswordLine), "another one")
+			and not Visible(mlSlip:Child('inShowButton)), "it says " & mlSlip:LineText('inPasswordLine));
+		mlSlip:Save();
+		call mlCheck with ("and starred once saved", StrEqual(mlSlip:LineText('inPasswordLine), "*****")
+			and StrEqual(HostMailOpenPassword(mail:Account("someone@gmail.com").inPassword), "another one"),
+			"it says " & mlSlip:LineText('inPasswordLine));
+		// (back to the first)
+		mlSlip:SetLine('inPasswordLine, "an app password");
+		mlSlip:Save();
+		local gmail := mail:Account("someone@gmail.com");
+		call mlCheck with ("the first again", StrEqual(HostMailOpenPassword(gmail.inPassword), "an app password"), "it is not");
 		// POP: its server and port put in
 		mlSlip:SetPicker('inTypePicker, 'pop);
 		mlSlip:Changed('inTypePicker);
@@ -351,14 +385,29 @@ mlSteps := [
 		local sending := mail:SendingAccount(gmail);
 		call mlCheck with ("saved as written", gmail.inType = 'pop and StrEqual(gmail.inHost, "pop.gmail.com") and gmail.inPort = 995
 			and gmail.smtpSecurity = 'starttls and gmail.smtpPort = 587 and gmail.smtpAuth = 'md5 and not gmail.smtpSameLogin
-			and StrEqual(sending.user, "sender") and StrEqual(sending.password, "a sending password")
-			and StrEqual(gmail.inPassword, "an app password"), "it is not");
+			and StrEqual(sending.user, "sender") and StrEqual(HostMailOpenPassword(sending.password), "a sending password")
+			and StrEqual(HostMailOpenPassword(gmail.inPassword), "an app password"), "it is not");
 		mlSlip:Remove();
 		call mlCheck with ("and removed", not mail:Account("someone@gmail.com"), "it is kept");
 		// an account kept before the incoming settings: in today's shape
 		local old := mail:Account("newton@example.com");
 		call mlCheck with ("an older account brought up to date", old and old.inType = 'imap and old.smtpSameLogin
-			and StrEqual(old.inPassword, "tests-only") and old.smtpAuth = 'password, "it is not");
+			and StrEqual(HostMailOpenPassword(old.inPassword), "tests-only") and old.smtpAuth = 'password, "it is not");
+		// one kept as it was typed, as they were once: sealed at the next
+		// start, and what was in the store's file blanked
+		foreach j, a in mail:Prefs().accounts do
+			if StrEqual(a.address, "newton@example.com") then
+				mail:Prefs().accounts[j].inPassword := "tests-only";
+		EntryChange(mail:Prefs());
+		call mlCheck with ("a password kept as typed sealed", mail:SealAccounts()
+			and not IsString(mail:Account("newton@example.com").inPassword)
+			and StrEqual(HostMailOpenPassword(mail:Account("newton@example.com").inPassword), "tests-only"), "it is not");
+		call mlCheck with ("nothing more to blank", HostStoreWipeDeleted() = 0, "there was");
+		// one sealed with another key says so
+		local odd := HostMailSealPassword("x");
+		StuffByte(odd, 14, BAND(BNOT(ExtractByte(odd, 14)), 255));
+		call mlCheck with ("one that cannot be opened said", mail:PasswordTrouble(odd)
+			and not mail:PasswordTrouble(HostMailSealPassword("x")), "it is not");
 		// the test server's certificate no longer trusted: Test asks
 		local account := Clone(old);
 		account.pin := nil;

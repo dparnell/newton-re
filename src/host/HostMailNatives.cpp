@@ -28,9 +28,16 @@
 													 was sent, or nil), cut}, or nil
 				HostMailFetchEnd(id)				the fetch forgotten
 
+				HostMailSealPassword(text)			the password sealed for the store: a binary
+													of class 'sealedPassword, or nil
+				HostMailOpenPassword(password)		a sealed one's text, or nil when it cannot
+													be opened here; a string is itself
+				HostStoreWipeDeleted()				what deleted entries left in the internal
+													store's file blanked: how many bytes, or nil
+
 				An account is a frame {address, name, user, password,
 				smtpHost, smtpPort, smtpAuth ('password, 'none, 'md5, ...), smtpSecurity ('tls, 'starttls or
-				'plain), pin}; a message {toList, ccList, bccList (arrays
+				'plain), pin}, its password a string or sealed; a message {toList, ccList, bccList (arrays
 				of addresses), subject, text}.
 
 	Host only (DEVIATION, host addition).
@@ -38,9 +45,13 @@
 
 #include "HostMailNatives.h"
 #include "HostMail.h"
+#include "HostMailKey.h"
+#include "HostSeal.h"
 #include "HostTLS.h"
 #include "HostUTF8.h"
 #include "Frames.h"
+#include "FlashStore.h"
+#include "Soups.h"
 #include "ObjectHeap.h"
 #include "Interpreter.h"
 #include "Compiler.h"
@@ -106,6 +117,28 @@ SecuritySymbol(int security)
 }
 
 
+// a password slot - a string, or sealed (HostMailKey.h) - as the engine
+// wants it: whether it could be had ("" is nothing to open)
+static bool
+PasswordOf(RefArg value, char* out, size_t size)
+{
+	out[0] = 0;
+	if (IsBinary(value) && !IsString(value))
+	{
+		// (opened from a copy: the key's reading allocates nothing here, but
+		// a pointer into the heap is not to be trusted)
+		unsigned char sealed[256 + kHostSealExtra];
+		long length = Length(value);
+		if (length > (long) sizeof(sealed))
+			return false;
+		memcpy(sealed, BinaryData(value), length);
+		return HostMailOpenPassword(sealed, length, out, size);
+	}
+	HostUTF8Of(value, out, size);
+	return true;
+}
+
+
 static void
 AccountOf(RefArg frame, HostMailAccount* account)
 {
@@ -113,7 +146,7 @@ AccountOf(RefArg frame, HostMailAccount* account)
 	HostUTF8Of(RefVar(Slot(frame, "address")), account->fAddress, sizeof(account->fAddress));
 	HostUTF8Of(RefVar(Slot(frame, "name")), account->fName, sizeof(account->fName));
 	HostUTF8Of(RefVar(Slot(frame, "user")), account->fUser, sizeof(account->fUser));
-	HostUTF8Of(RefVar(Slot(frame, "password")), account->fPassword, sizeof(account->fPassword));
+	PasswordOf(RefVar(Slot(frame, "password")), account->fPassword, sizeof(account->fPassword));
 	HostUTF8Of(RefVar(Slot(frame, "smtpHost")), account->fSMTP.fHost, sizeof(account->fSMTP.fHost));
 	RefVar port(Slot(frame, "smtpPort"));
 	// (an integer, or a number made from text: StringToNumber's real)
@@ -175,6 +208,44 @@ static Ref
 FHostMailAvailable(RefArg /*rcvr*/)
 {
 	return HostTLSAvailable() ? TRUEREF : NILREF;
+}
+
+
+static Ref
+FHostMailSealPassword(RefArg /*rcvr*/, RefArg password)
+{
+	char text[256];
+	unsigned char sealed[sizeof(text) + kHostSealExtra];
+	HostUTF8Of(password, text, sizeof(text));
+	size_t size = HostMailSealPassword(text, sealed, sizeof(sealed));
+	memset(text, 0, sizeof(text));
+	if (size == 0)
+		return NILREF;
+	RefVar binary(AllocateBinary(RefVar(Intern((char*) "sealedPassword")), (long) size));
+	memcpy(BinaryData(binary), sealed, size);
+	return binary;
+}
+
+
+static Ref
+FHostMailOpenPassword(RefArg /*rcvr*/, RefArg password)
+{
+	if (ISNIL(password) || IsString(password))
+		return password;
+	char text[256];
+	if (!PasswordOf(password, text, sizeof(text)))
+		return NILREF;
+	RefVar string(HostStringOfUTF8(text));
+	memset(text, 0, sizeof(text));
+	return string;
+}
+
+
+static Ref
+FHostStoreWipeDeleted(RefArg /*rcvr*/)
+{
+	long wiped = HostWipeInternalStore(GetInternalStore());
+	return wiped >= 0 ? MAKEINT(wiped) : NILREF;
 }
 
 
@@ -292,7 +363,7 @@ IncomingAccountOf(RefArg frame, HostMailAccount* account)
 	RefVar type(Slot(frame, "inType"));
 	account->fInType = (IsSymbol(type) && strcmp(SymbolName(type), "pop") == 0) ? kHostMailPOP : kHostMailIMAP;
 	HostUTF8Of(RefVar(Slot(frame, "inUser")), account->fUser, sizeof(account->fUser));
-	HostUTF8Of(RefVar(Slot(frame, "inPassword")), account->fPassword, sizeof(account->fPassword));
+	PasswordOf(RefVar(Slot(frame, "inPassword")), account->fPassword, sizeof(account->fPassword));
 	HostUTF8Of(RefVar(Slot(frame, "inPin")), account->fPin, sizeof(account->fPin));
 }
 
@@ -428,6 +499,9 @@ HostRegisterMailFunctions(void)
 	RefVar functions(gFunctionFrame);
 	SetSlot(functions, "HostMailAvailable", RefVar(MakeCFunction((void*) FHostMailAvailable, 0, nil)));
 	SetSlot(functions, "HostMailKnownServers", RefVar(MakeCFunction((void*) FHostMailKnownServers, 1, nil)));
+	SetSlot(functions, "HostMailSealPassword", RefVar(MakeCFunction((void*) FHostMailSealPassword, 1, nil)));
+	SetSlot(functions, "HostMailOpenPassword", RefVar(MakeCFunction((void*) FHostMailOpenPassword, 1, nil)));
+	SetSlot(functions, "HostStoreWipeDeleted", RefVar(MakeCFunction((void*) FHostStoreWipeDeleted, 0, nil)));
 	SetSlot(functions, "HostMailSend", RefVar(MakeCFunction((void*) FHostMailSend, 2, nil)));
 	SetSlot(functions, "HostMailSendState", RefVar(MakeCFunction((void*) FHostMailSendState, 1, nil)));
 	SetSlot(functions, "HostMailSendWaiting", RefVar(MakeCFunction((void*) FHostMailSendWaiting, 1, nil)));

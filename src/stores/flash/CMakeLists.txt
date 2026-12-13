@@ -16,6 +16,7 @@ add_library(flash STATIC
     PSSManager.cpp
     host/HostFlashDriver.cpp
     host/HostCardFlash.cpp
+    host/HostWipe.cpp
 )
 target_link_libraries(flash PUBLIC newton_config protocols memory os600_user os600_kernel hal_host hal_timers hal_host_card packages stores toolbox utility pcmcia)
 target_include_directories(flash PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/hal/host)

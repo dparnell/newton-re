@@ -9,6 +9,17 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-13: mail passwords sealed (branch email_transport)
+
+The accounts' passwords are encrypted in the store, with a key in
+`<store>.key`, and the account slip shows a kept one as stars with a Show button
+(`docs/comms/mail.md`, "The password").  Found on the way: the flash store
+leaves a replaced object's bytes in the file until its block is compacted, so
+passwords since changed or removed could still be read in it;
+`HostWipeDeletedObjects` blanks them (ctest `stores.FlashStore`).  The slip's
+pickers had no `viewLineSpacing`, so their labels sat ten pixels above the
+input lines'; its rows are even now.
+
 ## 2026-12-13: Return on Newt's Cape's location line (branch email_transport)
 
 Two slips of the reconstruction's, found by the owner on the Boox.  Return on

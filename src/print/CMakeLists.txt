@@ -39,10 +39,11 @@ add_custom_command(
 # built without the Newton include paths, a plain C interface.
 add_library(print_host_tls STATIC
     host/tls/HostTLS.cpp
+    host/tls/HostSeal.cpp
 )
 target_include_directories(print_host_tls PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host/tls)
 if(WIN32)
-    target_link_libraries(print_host_tls PUBLIC secur32 crypt32)
+    target_link_libraries(print_host_tls PUBLIC secur32 crypt32 bcrypt)
 else()
     # (a cross build looks only where OPENSSL_ROOT_DIR says: otherwise it
     # finds the build machine's own - an x86-64 OpenSSL for the reMarkable's

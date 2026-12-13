@@ -40,9 +40,10 @@
 // ROM's own) and set in the account slip it opens over the whole screen:
 // the incoming server (IMAP or POP) and the outgoing (SMTP), each with its
 // port, security, login method, user name and password.  The password is
-// kept there as typed: the store is not encrypted (docs/comms/mail.md, "The
-// password").  It is never put on the owner's card, which is beamed and
-// printed.
+// kept there sealed, with a key in a file of its own beside the store
+// (docs/comms/mail.md, "The password"), and opened only as a connection is
+// made or the user asks to see it.  It is never put on the owner's card,
+// which is beamed and printed.
 
 {
 	kAppSymbol: '|Mail:host|,
@@ -78,6 +79,7 @@
 		receiving: nil,							// the accounts still to ask, while receiving
 		fetchAccount: nil,						// the one being asked
 		fetchId: nil,							// its fetch (HostMailFetch's id)
+		fetchTrouble: nil,						// or why it could not start (PasswordTrouble)
 		receivedCount: 0,						// what has come
 		receiveNotes: nil,						// what to say at the end
 
@@ -261,13 +263,17 @@
 			fetchAccount := receiving[0];
 			ArrayRemoveCount(receiving, 0, 1);
 			self:SetStatusDialog('Receiving, 'vStatusTitle, {statusText: "Looking for new mail\u2026\u", titleText: fetchAccount.address});
-			fetchId := HostMailFetch(fetchAccount, GetGlobalVar('|Mail:host|):KnownIds(fetchAccount.address), kFetchMost);
+			local mail := GetGlobalVar('|Mail:host|);
+			fetchTrouble := mail:PasswordTrouble(fetchAccount.inPassword);
+			fetchId := if not fetchTrouble then
+				HostMailFetch(fetchAccount, mail:KnownIds(fetchAccount.address), kFetchMost);
 			AddDelayedSend(self, 'FetchDone, [], kFetchPollMs);
 		end,
 
 		FetchDone: func()
 		begin
-			local state := if fetchId then HostMailFetchState(fetchId) else {count: 0, left: 0, error: "receiving could not start"};
+			local state := if fetchId then HostMailFetchState(fetchId) else {count: 0, left: 0,
+				error: if fetchTrouble then fetchTrouble else "receiving could not start"};
 			if state = 'busy then begin
 				AddDelayedSend(self, 'FetchDone, [], kFetchPollMs);
 				return nil;
@@ -454,7 +460,9 @@
 				bccList: self:ItemAddresses(item, 'bcc), subject: self:ItemSubject(item), text: self:ItemText(item)};
 			if Length(message.toList) + Length(message.ccList) + Length(message.bccList) = 0 then
 				mailError := "it has no one to go to (a name with no e-mail address?)"
-			else begin
+			else
+				mailError := mail:PasswordTrouble(mail:SendingAccount(account).password);
+			if not mailError then begin
 				sendId := HostMailSend(mail:SendingAccount(account), message);
 				if sendId then
 					self:ShowSending(HostMailSendWaiting(sendId))
@@ -622,6 +630,55 @@
 		a;
 	end,
 
+	// whether a password slot has one: a string as written, or sealed
+	HasPassword: func(password)
+		if IsString(password) then StrFilled(password) else password <> nil,
+
+	// why an account's kept password is of no use here, or nil: sealed with
+	// a key that is not beside this store (a store copied without it)
+	PasswordTrouble: func(password)
+		if :HasPassword(password) and not HostMailOpenPassword(password) then
+			"the password kept for it cannot be opened on this Newton: write it again in Prefs, under Mail",
+
+	// an account's passwords sealed, as the store has them: a copy
+	Sealed: func(account)
+	begin
+		local a := Clone(account);
+		foreach slot in ['inPassword, 'password] do
+			if IsString(a.(slot)) and StrFilled(a.(slot)) then begin
+				local sealed := HostMailSealPassword(a.(slot));
+				a.(slot) := if sealed then sealed else "";
+			end;
+		a;
+	end,
+
+	// the accounts written back, and what the entry's older versions left in
+	// the store's file blanked: a password among it
+	AccountsChanged: func(prefs)
+	begin
+		EntryChange(prefs);
+		HostStoreWipeDeleted();
+	end,
+
+	// accounts kept before passwords were sealed (2026-12-13)
+	SealAccounts: func()
+	begin
+		local prefs := :Prefs();
+		local changed := nil;
+		if prefs.accounts then
+			foreach j, a in prefs.accounts do
+				if (IsString(a.inPassword) and StrFilled(a.inPassword))
+						or (IsString(a.password) and StrFilled(a.password)) then begin
+					prefs.accounts[j] := :Sealed(a);
+					changed := true;
+				end;
+		if changed then begin
+			:AccountsChanged(prefs);
+			Print("mail: the passwords kept are sealed now");
+		end;
+		changed;
+	end,
+
 	// the accounts with a server to receive from
 	ReceivingAccounts: func()
 	begin
@@ -718,12 +775,12 @@
 		local kept := nil;
 		foreach j, a in prefs.accounts do
 			if StrEqual(a.address, account.address) then begin
-				prefs.accounts[j] := Clone(account);
+				prefs.accounts[j] := :Sealed(account);
 				kept := true;
 			end;
 		if not kept then
-			AddArraySlot(prefs.accounts, Clone(account));
-		EntryChange(prefs);
+			AddArraySlot(prefs.accounts, :Sealed(account));
+		:AccountsChanged(prefs);
 	end,
 
 	RemoveAccount: func(address)
@@ -735,7 +792,7 @@
 				ArrayRemoveCount(prefs.accounts, i, 1)
 			else
 				i := i + 1;
-		EntryChange(prefs);
+		:AccountsChanged(prefs);
 	end,
 
 	// a new account's servers: a well-known provider's (gmail.com,
@@ -930,6 +987,26 @@
 				viewBounds: {left: 8, top: y, right: -8, bottom: y + 18}, viewJustify: 48});
 			y := y + kLine;
 		end;
+		// a password, with a button to show the one kept (ShowPassword)
+		local PasswordLine := func(role, buttonRole) begin
+			call Add with ({_proto: @189, role: role, label: "Password", indent: kIndent,
+				viewBounds: {left: 8, top: y, right: -56, bottom: y + 18}, viewJustify: 48,
+				passwordLine: true,
+				kept: nil,						// the account's password, as kept
+				state: nil,						// 'masked, 'shown, or nil: what is there is the user's
+				buttonRole: buttonRole,
+				// (sent to the entry line, whose parent this is)
+				textChanged: func() begin
+					local line := self;
+					while line and not line.passwordLine do line := line:Parent();
+					if line then line:Parent():PasswordChanged(line);
+				end});
+			call Add with ({_proto: @226, role: buttonRole, text: "Show",		// protoTextButton
+				viewBounds: {left: -48, top: y + 2, right: -8, bottom: y + 16}, viewJustify: 8388646,
+				lineRole: role,
+				buttonClickScript: func() :Parent():ShowPassword(lineRole)});
+			y := y + kLine;
+		end;
 		// a server and its port, on one row
 		local ServerRow := func(serverRole, portRole) begin
 			call Add with ({_proto: @189, role: serverRole, label: "Server", indent: kIndent,
@@ -942,6 +1019,7 @@
 			call Add with ({_proto: @190, role: role, text: label, indent: kIndent,	// protoLabelPicker
 				viewBounds: {left: 8, top: y, right: -8, bottom: y + 18}, viewJustify: 48,
 				labelCommands: names, values: values, chosen: 0,
+				viewLineSpacing: 20,			// (an input line's: label and choice level with the lines round it)
 				TextSetup: func() labelCommands[chosen],
 				LabelActionScript: func(index) begin
 					chosen := index;
@@ -952,6 +1030,7 @@
 			y := y + kLine;
 		end;
 		local Heading := func(text) begin
+			y := y + 3;
 			call Add with ({_proto: @218, text: text,					// protoStaticText
 				viewBounds: {left: 8, top: y + 2, right: -8, bottom: y + 16}, viewJustify: 48,
 				viewFont: {family: 'espy, face: 1, size: 10}});
@@ -975,7 +1054,7 @@
 		call Picker with ('inSecurityPicker, "Security", kSecurityNames, kSecurityValues);
 		call Picker with ('inAuthPicker, "Login", kInAuthNames, kInAuthValues);
 		call Line with ('inUserLine, "User name");
-		call Line with ('inPasswordLine, "Password");
+		call PasswordLine with ('inPasswordLine, 'inShowButton);
 
 		call Heading with ("Outgoing mail (SMTP)");
 		call ServerRow with ('outServerLine, 'outPortLine);
@@ -983,13 +1062,13 @@
 		call Picker with ('outAuthPicker, "Login", kOutAuthNames, kOutAuthValues);
 		call Add with ({_proto: @164, role: 'sameLoginBox,			// protoCheckbox
 			text: "Same user name and password as incoming",
-			viewBounds: {left: 8, top: y, right: -8, bottom: y + 16}, viewJustify: 48,
+			viewBounds: {left: 8, top: y + 4, right: -8, bottom: y + 20}, viewJustify: 48,
 			valueChanged: func() :Parent():Changed('sameLoginBox)});
 		y := y + kLine;
 		call Line with ('outUserLine, "User name");
-		call Line with ('outPasswordLine, "Password");
+		call PasswordLine with ('outPasswordLine, 'outShowButton);
 
-		y := y + 2;
+		y := y + 5;
 		foreach b in [["Save", 'Save, 40], ["Test", 'Test, 36], ["Remove", 'Remove, 52],
 					  ["Keyboard", 'OpenKeyboard, 62], ["Close", 'CloseSlip, 44]] do begin
 			call Add with ({_proto: @226, text: b[0], action: b[1],		// protoTextButton
@@ -1004,7 +1083,7 @@
 				kid.viewBounds := {left: x, top: kid.viewBounds.top, right: x + w, bottom: kid.viewBounds.bottom};
 				x := x + w + 6;
 			end;
-		y := y + kLine;
+		y := y + 19;
 		call Add with ({_proto: @218, role: 'statusLine, text: "",
 			viewBounds: {left: 8, top: y, right: -8, bottom: y + 26}, viewJustify: 48,
 			viewFont: {family: 'espy, face: 0, size: 9}});
@@ -1049,6 +1128,81 @@
 				SetValue(line.entryLine, 'text, if IsString(text) then Clone(text)
 					else if text then NumberStr(text) else "");
 		end,
+		// a password line: one kept shows as kMask, with a button to show it;
+		// one being written is seen as it is written
+		kMask: "*****",
+		SetPassword: func(role, kept) begin
+			local line := :Child(role);
+			if not line then return;
+			local mail := GetGlobalVar('|Mail:host|);
+			line.kept := if mail:HasPassword(kept) and not mail:PasswordTrouble(kept) then kept;
+			line.state := nil;							// (while the text is changed)
+			:SetLine(role, if line.kept then kMask else "");
+			line.state := if line.kept then 'masked;
+			:ShowPasswordButton(line);
+		end,
+		ShowPasswordButton: func(line) begin
+			local button := :Child(line.buttonRole);
+			if not button then return;
+			if line.state and not (line.role = 'outPasswordLine and :SameLogin()) then begin
+				SetValue(button, 'text, if line.state = 'shown then "Hide" else "Show");
+				button:Show();
+			end else
+				button:Hide();
+		end,
+		// the button: the kept password shown, or masked again
+		ShowPassword: func(role) begin
+			local line := :Child(role);
+			if not line or not line.state then return;
+			local shown := line.state = 'shown;
+			line.state := nil;
+			:SetLine(role, if shown then kMask else HostMailOpenPassword(line.kept));
+			line.state := if shown then 'masked else 'shown;
+			:ShowPasswordButton(line);
+		end,
+		// the user wrote in it: what is there is theirs now, without the mask
+		// they wrote into
+		PasswordChanged: func(line) begin
+			if not line.state then return;
+			local text := line.entryLine.text;
+			if not IsString(text) then text := "";
+			local masked := line.state = 'masked;
+			if StrEqual(text, if masked then kMask else HostMailOpenPassword(line.kept)) then return;
+			line.state := nil;
+			:ShowPasswordButton(line);
+			if masked then
+				AddDeferredSend(self, 'Unmask, [line]);
+		end,
+		Unmask: func(line) begin
+			if not line.viewCObject or line.state then return;
+			local text := :WithoutMask(line.entryLine.text);
+			SetValue(line.entryLine, 'text, text);
+			SetKeyView(line.entryLine, StrLen(text));
+		end,
+		// what was written into the mask: its stars before and after it gone
+		WithoutMask: func(text) begin
+			local stars := StrLen(kMask);
+			local first := 0, last := if IsString(text) then StrLen(text) else 0;
+			while stars > 0 and first < last and text[first] = $* do begin
+				first := first + 1;
+				stars := stars - 1;
+			end;
+			while stars > 0 and last > first and text[last - 1] = $* do begin
+				last := last - 1;
+				stars := stars - 1;
+			end;
+			if last > first then SubStr(text, first, last - first) else "";
+		end,
+		// the password the line says: a new one written, else the one kept
+		PasswordOf: func(role) begin
+			local line := :Child(role);
+			local text := :LineText(role);
+			if not line then ""
+			else if line.state then line.kept
+			else if StrFilled(text) then text
+			else if line.kept then line.kept
+			else "";
+		end,
 		SetStatus: func(text) begin
 			local status := :Child('statusLine);
 			if status then SetValue(status, 'text, text);
@@ -1083,9 +1237,7 @@
 			:SetPicker('inSecurityPicker, if a then a.inSecurity else 'tls);
 			:SetPicker('inAuthPicker, if a then a.inAuth else 'password);
 			:SetLine('inUserLine, if a then a.inUser else "");
-			// (a kept password never shown: its line left empty, a new one
-			// written there replacing it)
-			:SetLine('inPasswordLine, "");
+			:SetPassword('inPasswordLine, if a then a.inPassword);
 			:SetLine('outServerLine, if a then a.smtpHost else "");
 			:SetLine('outPortLine, if a then a.smtpPort else "");
 			:SetPicker('outSecurityPicker, if a then a.smtpSecurity else 'tls);
@@ -1093,10 +1245,12 @@
 			local box := :Child('sameLoginBox);
 			if box then box:SetCheck(if a then a.smtpSameLogin else true);
 			:SetLine('outUserLine, if a then a.user else "");
-			:SetLine('outPasswordLine, "");
+			:SetPassword('outPasswordLine, if a then a.password);
 			:ShowLoginLines();
 			:SetStatus(if a then
-				(if StrFilled(a.inPassword) then "Passwords kept: write one only to change it." else "No password kept yet.")
+				(if not mail:HasPassword(a.inPassword) then "No password kept yet."
+				 else if mail:PasswordTrouble(a.inPassword) then "The password kept cannot be opened on this Newton: write it again."
+				 else "The password is kept. To change it, write a new one over the stars.")
 				& (if a.pin then " Its certificate is trusted." else "")
 			else "Write your e-mail address and tap Save or Test: the servers are filled in for Gmail, Xfinity (comcast.net), Yahoo, iCloud and Fastmail.");
 		end,
@@ -1109,6 +1263,8 @@
 				if line then
 					if :SameLogin() then line:Hide() else line:Show();
 			end;
+			local line := :Child('outPasswordLine);
+			if line then :ShowPasswordButton(line);
 		end,
 
 		// a picker or the checkbox changed: a security's usual port put in
@@ -1163,8 +1319,7 @@
 			a.inAuth := :PickerValue('inAuthPicker);
 			call Text with ('inUserLine, 'inUser);
 			if not StrFilled(a.inUser) then a.inUser := Clone(address);
-			local password := :LineText('inPasswordLine);
-			if StrFilled(password) or not a.inPassword then a.inPassword := password;
+			a.inPassword := :PasswordOf('inPasswordLine);
 			local host := :LineText('outServerLine);
 			if StrFilled(host) and not StrEqual(host, a.smtpHost) then
 				a.pin := nil;
@@ -1179,8 +1334,7 @@
 			a.smtpSameLogin := :SameLogin();
 			call Text with ('outUserLine, 'user);
 			if not StrFilled(a.user) then a.user := Clone(address);
-			password := :LineText('outPasswordLine);
-			if StrFilled(password) or not a.password then a.password := password;
+			a.password := :PasswordOf('outPasswordLine);
 			a;
 		end,
 
@@ -1370,9 +1524,11 @@
 		TryOut: func() begin
 			outDone := nil;
 			:Say('outResult, "Connecting and logging in\u2026\u");
-			outId := HostMailCheck(GetGlobalVar('|Mail:host|):SendingAccount(account));
+			local mail := GetGlobalVar('|Mail:host|);
+			local trouble := mail:PasswordTrouble(mail:SendingAccount(account).password);
+			outId := if not trouble then HostMailCheck(mail:SendingAccount(account));
 			if not outId then begin
-				:Say('outResult, "Not working: the test could not start.");
+				:Say('outResult, "Not working: " & (if trouble then trouble else "the test could not start."));
 				outDone := 'failed;
 			end;
 		end,
@@ -1380,9 +1536,10 @@
 		TryIn: func() begin
 			inDone := nil;
 			:Say('inResult, "Connecting and logging in\u2026\u");
-			inId := HostMailCheckIncoming(account);
+			local trouble := GetGlobalVar('|Mail:host|):PasswordTrouble(account.inPassword);
+			inId := if not trouble then HostMailCheckIncoming(account);
 			if not inId then begin
-				:Say('inResult, "Not working: the test could not start.");
+				:Say('inResult, "Not working: " & (if trouble then trouble else "the test could not start."));
 				inDone := 'failed;
 			end;
 		end,
@@ -1502,6 +1659,7 @@
 
 	Start: func()
 	begin
+		:SealAccounts();
 		RegTransport(transport.appSymbol, transport);
 		// (the 'mail group's current transport this one, the first time:
 		// the AOL transport has nothing to dial)
