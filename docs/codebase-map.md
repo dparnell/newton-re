@@ -118,6 +118,47 @@ See also `docs/comms/README.md`.
 
 The NIE is built into the ROM extension of the default boot (no `--package`; ctests `host.NewtonNIEBuiltIn`, `host.NewtonNIEOverBuiltIn` - a stored copy is kept but not activated, as the ROM does for a name in use; `--rom <image>` has no NIE); the NIE's link is the host's own: `comms/host/HostLink.ns` (compiled in by `src/cmake/EmbedText.cmake`, started from newton's PreMain hook) registers a Host network physical and link service in the NIE's `InetServices:NIE` and a Host network setup once the NIE is installed, and the `ictl` service (`HostLinkTool.h`) answers the NIE's connection-control endpoint - `src/host/demo/inet.ns` (ctest `host.NewtonInet`) grabs the link, resolves localhost and echoes over TCP through the NIE's own API; Internet Setup lists, opens and offers it through a `HostNetwork:host` data definition made from Ethernet's (`demo/inetsetup.ns`, ctest `host.NewtonInetSetup`), and the NIE's protoEndpointFSM (from its 'Inet Protos:NIE unit) runs as a TCP client over it (`demo/inetfsm.ns`, ctest `host.NewtonInetFSM`); `comms/host/HostDNSTool.h` is the host's `dnst` service (the NIE's `dnsq`/`rrcd` requests answered by the host's resolver, `src/host/demo/dns.ns`); `comms/StreamingEndpoint.h` is protoStreamingEndpoint (a whole object sent and received as NSOF through `comms/EndpointPipe.h`'s `TEndpointPipe`, `src/host/demo/stream.ns`); `comms/Translators.h` also has the flatteners (`PFlattenPtr`/`PUnFlattenPtr`/`PFlattenRef`/`PUnFlattenRef`, over `utility/Pipes.h`'s `CPtrPipe` and `stores/RefPipe.h`'s `CRefPipe`) and the stream translators;
 
+### Internet mail (host addition)
+
+`docs/comms/mail.md`. The host's "Mail" transport (`comms/host/HostMail.ns`,
+global `Mail:host`) joins the ROM's `'mail` transport group beside the AOL
+transport and is made its current one. It sends anything routed as
+`'text` over SMTP through the engine `comms/host/mail/HostMail.h`:
+- library `comms_host_mail`: no Newton headers, a thread per account sending
+  (one connection for its messages, until `HostMailSendEnd`), over
+  `HostSockets.h` and `HostTLS.h`;
+- its natives are `HostMail*` in `host/HostMailNatives.cpp`, and
+  `HostMailStart` runs at boot.
+
+Accounts are kept in `GetAppPrefs('|Mail:host|)`. They are chosen in the
+Mail Prefs panel and set in the full-screen account slip it opens (incoming IMAP or
+POP, outgoing SMTP, each with its own port, security, login and password).
+The slip's Test opens a Test window (`testSlip`) that logs in to both
+servers (`HostMailCheck`, `HostMailCheckIncoming`). A server's certificate is trusted by the system or pinned by
+fingerprint. Tools: `tools/mail/fakemail.py` (SMTP, and a mailbox by POP and IMAP) and `mailcheck.py`. Ctests:
+`comms.HostMail*`, `comms.MailMessage`, `host.NewtonMail[.check]`,
+`host.NewtonMailPaper[.check]` (the Notepad's Email page, `comms/host/HostMailPaper.ns`).
+
+The In Box's Receive fetches what is new by IMAP or POP (`HostMailFetch`), each
+message read by `comms/host/mail/MailMessage.h` (no network in it) and put
+in the In Box as a Note. Nothing is deleted on the server.
+
+`comms/host/HostMailPaper.ns` (global `MailPaper:host`) is the Notepad's Email
+page, in its New menu: a data definition, `'|Email:host|`, whose To, From, CC
+and Subject lines Mail fills its routing slip from. A message put away from the
+In Box becomes a page of `'|EmailReceived:host|` (`ItemPutAway`).
+
+Pitfalls:
+- protoTransport's own `lastError` is the error code;
+- `to` is reserved in NewtonScript;
+- `OpenPrefsTo` answers the Prefs slip;
+- `in` is reserved too (the Test window says `'incoming`/`'outgoing`);
+- names are alike whatever their case: a local `Line` hides a slot `line`;
+- the Notepad files a copy of what is put away, not the item's body itself;
+- the Notepad takes a received Note out of the In Box at once, unless the
+  transport's config says `dontAutoPutAway: 'never`;
+- a string from the host needs `\r` line ends: NewtonScript's `\n` is 13.
+
 ## Packages' native code: re-expressions and armcpu
 
 See also `docs/armcpu/README.md`.

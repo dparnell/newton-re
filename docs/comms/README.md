@@ -5,6 +5,9 @@ manager and the comm tools - and how the host reaches its own network
 through it.  Reconstructed in `src/comms/`; the host's side of the seam is
 `hal/host/HostSockets.h` and `comms/host/`.
 
+Internet mail from the In/Out Box, a host addition over the host's own
+TCP/IP and TLS, is [mail.md](mail.md).
+
 ## The owner's decision: the host's TCP/IP, not a TCP/IP stack
 
 Apple's Newton Internet Enabler (NIE 2.0, `fixtures/packages/apple/NIE2/`)

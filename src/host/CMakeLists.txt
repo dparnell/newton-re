@@ -5,12 +5,14 @@
 # the host boots with (HostStores.cpp).
 # the view system on the host (HostViews.h), for newtonscript and the newt
 # world's boot
-add_library(host_views STATIC HostViews.cpp HostNatives.cpp HostStores.cpp HostCards.cpp HostInterconnect.cpp HostWifi.cpp HostCellularNatives.cpp HostMeshNatives.cpp HostGPSNatives.cpp HostUTF8.cpp FactorySoups.cpp HostObjectsFile.cpp)
+add_library(host_views STATIC HostViews.cpp HostNatives.cpp HostStores.cpp HostCards.cpp HostInterconnect.cpp HostWifi.cpp HostCellularNatives.cpp HostMailNatives.cpp HostMeshNatives.cpp HostGPSNatives.cpp HostUTF8.cpp FactorySoups.cpp HostObjectsFile.cpp)
 target_link_libraries(host_views PUBLIC flash frames comms_script comms_dock comms_fax thirdparty_nie views recognition pcmcia sound system stores packages intl intl_meetings assist hal_host_display hal_host_tablet)
 target_include_directories(host_views PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # the cellular modem engine (hal/host/HostCellular.h), under the natives
 target_link_libraries(host_views PUBLIC hal_host_cellular)
+# ... and the email engine's (comms/host/mail/HostMail.h)
+target_link_libraries(host_views PUBLIC comms_host_mail)
 # ... and the LoRa mesh engine's (hal/host/HostMesh.h)
 target_link_libraries(host_views PUBLIC hal_host_mesh)
 # ... and the GPS receiver's (hal/host/HostGPS.h), on serial port 2 or the external one
@@ -702,6 +704,56 @@ if(Python3_FOUND AND EXISTS ${CMAKE_SOURCE_DIR}/../fixtures/packages/fonts/monac
     set_tests_properties(host.NewtonTextMessage PROPERTIES TIMEOUT 240
                          PASS_REGULAR_EXPRESSION "fakecell: text to 0400000002: See you at eight.*textmessage: done, 0 failed"
                          FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|Traceback")
+    # Internet mail (comms/host/HostMail.ns): an account kept, the 'mail
+    # group's transport, a Note mailed to a Names card's address with a copy
+    # through tools/mail/fakemail.py over TLS (its test certificate pinned),
+    # a wrong password refused in the server's words and the item's slip
+    # opened again, and the routing slip (snapshot mail-slip.pgm); the
+    # message received then checked by tools/mail/mailcheck.py -
+    # docs/comms/mail.md
+    if(NEWTON_HOST_TLS)
+        set(mail_dir ${CMAKE_CURRENT_BINARY_DIR}/mail-out)
+        add_test(NAME host.NewtonMail.clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${mail_dir})
+        set_tests_properties(host.NewtonMail.clean PROPERTIES FIXTURES_SETUP mailclean)
+        add_test(NAME host.NewtonMail
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/fakemail.py --port 0
+                         --tls ${CMAKE_SOURCE_DIR}/../tools/print/testcerts/printer-a.pem
+                         --imap --pop --mailbox ${CMAKE_SOURCE_DIR}/../tools/mail/samples
+                         --user newton@example.com --password tests-only
+                         --refuse-rcpt nobody@example.com --greet-delay 2 --take-delay 1.5 --out ${mail_dir}
+                         -- $<TARGET_FILE:newton> --serial-port none --display 320x480 --erase
+                         --store ${CMAKE_CURRENT_BINARY_DIR}/mail.store --headless 150
+                         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/mail.ns
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(host.NewtonMail PROPERTIES TIMEOUT 240 FIXTURES_REQUIRED mailclean FIXTURES_SETUP mailsent
+                             PASS_REGULAR_EXPRESSION "received mail-1 from newton@example.com for alice@example.com, bob@example.org.*refused the login.*for waiting1@example.com [^\n]*message 1 on.*for waiting3@example.com [^\n]*message 2 on.*for stopped1@example.com [^\n]*message 1 on.*mail: done, 0 failed"
+                             FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|Traceback|!!! Exception|for stopped2@example.com")
+        add_test(NAME host.NewtonMail.check
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/mailcheck.py ${mail_dir}/mail-1.eml
+                         --from newton@example.com --to alice@example.com --cc bob@example.org
+                         --subject Lunch --text "Meet at noon. Caf\\u00e9?")
+        set_tests_properties(host.NewtonMail.check PROPERTIES FIXTURES_REQUIRED mailsent PASS_REGULAR_EXPRESSION "mailcheck: .*passed")
+        # the Notepad's Email page (comms/host/HostMailPaper.ns), written and mailed
+        set(paper_dir ${CMAKE_CURRENT_BINARY_DIR}/mailpaper-out)
+        add_test(NAME host.NewtonMailPaper.clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${paper_dir})
+        set_tests_properties(host.NewtonMailPaper.clean PROPERTIES FIXTURES_SETUP mailpaperclean)
+        add_test(NAME host.NewtonMailPaper
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/fakemail.py --port 0
+                         --tls ${CMAKE_SOURCE_DIR}/../tools/print/testcerts/printer-a.pem
+                         --user newton@example.com --password tests-only --out ${paper_dir}
+                         -- $<TARGET_FILE:newton> --serial-port none --display 320x480 --erase
+                         --store ${CMAKE_CURRENT_BINARY_DIR}/mailpaper.store --headless 120
+                         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/mailpaper.ns
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        set_tests_properties(host.NewtonMailPaper PROPERTIES TIMEOUT 240 FIXTURES_REQUIRED mailpaperclean FIXTURES_SETUP mailpapersent
+                             PASS_REGULAR_EXPRESSION "mailpaper: done, 0 failed"
+                             FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|Traceback|!!! Exception")
+        add_test(NAME host.NewtonMailPaper.check
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/mailcheck.py ${paper_dir}/mail-1.eml
+                         --from newton@example.com --to alice@example.com --cc carol@example.net
+                         --subject photographs --text "the harbour at noon")
+        set_tests_properties(host.NewtonMailPaper.check PROPERTIES FIXTURES_REQUIRED mailpapersent PASS_REGULAR_EXPRESSION "mailcheck: .*passed")
+    endif()
     # the Messages application (comms/host/HostMessages.ns) at each kind of
     # screen a host gives it - the T-Deck Pro's, a MessagePad's, the T-Deck
     # turned, the reMarkable's: texts filed into conversations, a reply and a

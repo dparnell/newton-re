@@ -1,0 +1,220 @@
+// The Notepad's Email page (comms/host/HostMailPaper.ns): made as the New
+// button makes it, its To, CC and Subject lines and its message typed on
+// the keyboard, Tab and Shift-Tab going from one to the next, a name picked
+// from the Names file, then Mail in the Action
+// button's menu: the routing slip filled in from the page's lines, and the
+// message sent.  The server is tools/mail/fakemail.py, as for demo/mail.ns
+// (ctest host.NewtonMailPaper; its message checked by tools/mail/mailcheck.py,
+// ctest host.NewtonMailPaper.check):
+//
+//   python tools/mail/fakemail.py --tls tools/print/testcerts/printer-a.pem \
+//       --user newton@example.com --password tests-only --out mailpaper-out \
+//       -- build/host/host/newton --display 320x480 --erase \
+//       --store mailpaper.store --headless 120 --script src/host/demo/mailpaper.ns
+
+HostInclude("common.ns");
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// typeText, tapCentre
+mpFailures := 0;
+mpPin := "8D:85:C4:67:83:4A:B8:F0:41:34:79:B6:12:DC:EF:96:8D:2C:C6:FC:4D:C0:F4:31:F8:50:17:CA:95:7B:D1:56";
+mpPage := nil;
+mpSlip := nil;
+
+mpCheck := func(what, ok, why) begin
+	if ok then
+		Print("mailpaper: " & what & " ok")
+	else begin
+		Print("mailpaper: " & what & " FAILED - " & why);
+		mpFailures := mpFailures + 1;
+	end;
+end;
+
+// the page's view of that role (toLine, ccLine, subjectLine, message)
+mpView := func(role) call findView with (GetRoot().paperroll, func(v) v.role = role);
+
+// text typed after the label of a line, then done()
+mpTypeOn := func(role, text, done) begin
+	local field := (call mpView with (role)).entryLine;
+	SetKeyView(field, 0);
+	call waitFor with ("mailpaper: the caret on " & role, func() (call mpCaretRole with ()) = role, func() begin
+		call typeText with (text);
+		call waitFor with ("mailpaper: typed on " & role, func() StrCompare(field.text, text) = 0, done, 30);
+	end, 20);
+end;
+
+// the role of the page's view the caret is in
+mpCaretRole := func() begin
+	local view := GetKeyView();
+	while view and view <> GetRoot() do begin
+		if view.role then
+			return view.role;
+		view := view:Parent();
+	end;
+	nil;
+end;
+
+// Tab (or Shift-Tab) pressed once for each of `roles`, the caret to be
+// there; then done()
+mpTabTo := func(roles, back, done) begin
+	if Length(roles) = 0 then
+		return call done with ();
+	if back then KeyEvent(56, true);
+	KeyEvent(48, true);
+	KeyEvent(48, nil);
+	if back then KeyEvent(56, nil);
+	call waitFor with ("mailpaper: the caret moved", func() (call mpCaretRole with ()) = roles[0], func() begin
+		local role := call mpCaretRole with ();
+		call mpCheck with ((if back then "Shift-Tab to " else "Tab to ") & roles[0], role = roles[0], "it is in " & SPrintObject(role));
+		if roles[0] = 'fromLine and not back then begin
+			RefreshViews();
+			ScreenSnapshot("mailpaper-tabfrom.pgm");
+		end;
+		call mpTabTo with (ArrayMunger(Clone(roles), 0, 1, nil, 0, nil), back, done);
+	end, 10);
+end;
+
+mpAddCard := func(first, last, email)
+	GetUnionSoup("Names"):AddToDefaultStoreXmit({class: 'person, cardType: 0,
+		name: {class: 'person, first: first, last: last}, sorton: last & " " & first,
+		email: if email then SetClass(Clone(email), '|string.email|)}, nil);
+
+mpFindSlip := func() begin
+	foreach v in GetRoot():ChildViewFrames() do
+		if v.fields and v.sendButton and v.viewCObject then
+			return v;
+	nil;
+end;
+
+mpIdle := func() begin
+	local transport := GetRoot().|Mail:host|;
+	local entry := Query(GetUnionSoup("OutBox"), {type: 'index}):Entry();
+	not entry and not transport.sending and transport.servedRequest = nil;
+end;
+
+mpEmails := func(refs)
+	if IsArray(refs) then foreach r in refs collect GetDataDefs('|nameRef.email|):Get(r, 'email, nil) else [];
+
+mpSteps := [
+	func(next) call waitFor with ("mailpaper: the page's source", func() GetGlobalVar('|MailPaper:host|) and GetRoot().|Mail:host|, next, 60),
+	func(next) begin
+		local server := HostGetEnv("NEWTON_MAIL_SERVER");
+		local colon := StrPos(server, ":", 0);
+		local mail := GetGlobalVar('|Mail:host|);
+		mail:SaveAccount({address: "newton@example.com", name: "Test Newton", user: "newton@example.com", password: "tests-only",
+			smtpHost: SubStr(server, 0, colon), smtpPort: mail:ParsePort(SubStr(server, colon + 1, StrLen(server) - colon - 1)),
+			smtpSecurity: Intern(HostGetEnv("NEWTON_MAIL_SECURITY")), pin: mpPin});
+		call mpAddCard with ("Alice", "Ng", "alice@example.com");
+		call mpAddCard with ("Carol", "Diaz", "carol@example.net");
+		call mpAddCard with ("Dan", "Nomail", nil);
+		// the New button's list has it
+		local there := nil;
+		foreach d in GetDefs('dataDef, ['notes], nil) do
+			if d.symbol = '|Email:host| and StrEqual(d.name, "Email") then
+				there := true;
+		call mpCheck with ("Email in the New button's list", there, "not there");
+		GetRoot().paperroll:Open();
+		call waitFor with ("mailpaper: the Notepad", func() GetRoot().paperroll.viewCObject, func() begin
+			AddDelayedCall(func() begin
+				call tapButtonText with (GetRoot().paperroll, "New");
+				call waitFor with ("mailpaper: the New menu", pickerUp, func() begin
+					ScreenSnapshot("mailpaper-menu.pgm");
+					call mpCheck with ("Email picked from it", call pickItem with ("Email"), "not in it");
+					call waitFor with ("mailpaper: the page", func() call mpView with ('toLine), next, 20);
+				end, 20);
+			end, nil, 2000);
+		end, 20);
+	end,
+	func(next) begin
+		mpPage := Query(GetUnionSoup("Notes"), {type: 'index, validTest: func(e) e.class = '|Email:host|}):Entry();
+		call mpCheck with ("the account on the From line", StrEqual((call mpView with ('fromLine)).entryLine.text, "newton@example.com"), "it is not");
+		RefreshViews();
+		ScreenSnapshot("mailpaper-new.pgm");
+		call mpTypeOn with ('toLine, "alice ng, bob@example.org", next);
+	end,
+	// the Names file's people, opened by a tap on the CC label; Carol picked
+	func(next) begin
+		local line := call mpView with ('ccLine);
+		local box := line:GlobalBox();
+		call tapAt with (box.left + 30, box.top + 14);
+		call waitFor with ("mailpaper: the people picker", func() line.pickerSlip and line.pickerSlip.viewCObject, func()
+			AddDelayedCall(func() begin
+				ScreenSnapshot("mailpaper-people.pgm");
+				local soup := GetUnionSoup("Names");
+				local cursor := Query(soup, {type: 'index, validTest: func(e) e.name and StrEqual(e.name.last, "Diaz")});
+				line.pickerSlip.list.selected := [GetDataDefs('|nameRef.email|):MakeNameRef(cursor:Entry(), '|nameRef.email|)];
+				line.pickerSlip:Close();
+				call waitFor with ("mailpaper: the name picked on the line", func()
+					StrEqual(line.entryLine.text, "Carol Diaz"), next, 20);
+			end, nil, 1500), 20);
+	end,
+	// Tab down the page: To, From, CC, Subject, the message; Shift-Tab back
+	func(next) begin
+		SetKeyView((call mpView with ('toLine)).entryLine, 0);
+		call waitFor with ("mailpaper: the caret on To", func() (call mpCaretRole with ()) = 'toLine, func()
+			call mpTabTo with (['fromLine, 'ccLine, 'subjectLine, 'message], nil, next), 20);
+	end,
+	func(next) call mpTabTo with (['subjectLine, 'ccLine, 'fromLine, 'toLine], true, next),
+	func(next) call mpTabTo with (['fromLine, 'ccLine, 'subjectLine], nil, next),
+	func(next) begin
+		call typeText with ("photographs");
+		local field := (call mpView with ('subjectLine)).entryLine;
+		call waitFor with ("mailpaper: typed on the subject", func() StrCompare(field.text, "photographs") = 0, func()
+			call mpTabTo with (['message], nil, next), 30);
+	end,
+	func(next) begin
+		call typeText with ("the harbour at noon");
+		call waitFor with ("mailpaper: the message typed", func()
+			mpPage.data and Length(mpPage.data) > 0 and StrPos(mpPage.data[0].text, "harbour at noon", 0), func()
+			AddDelayedCall(next, nil, 1500), 30);
+	end,
+	func(next) begin
+		RefreshViews();
+		ScreenSnapshot("mailpaper-written.pgm");
+		local lines := mpPage.|Email:host|;
+		Print(lines);
+		call mpCheck with ("the lines kept in the note", lines and StrCompare(lines.toLine, "alice ng, bob@example.org") = 0
+			and StrEqual(lines.ccLine, "Carol Diaz") and StrCompare(lines.subject, "photographs") = 0, "they are not");
+		Print("mailpaper: overview: " & GetDataDefs('|Email:host|):StringExtract(mpPage, 1));
+		// any other way out has the lines in its text; Mail has only the message
+		call mpCheck with ("the lines in a copy's text", StrPos(GetDataDefs('|Email:host|):TextScript(nil, mpPage), "Subject: photographs", 0), "not there");
+		// a name with no address is told of, not sent to
+		local unknown := [];
+		local refs := GetGlobalVar('|MailPaper:host|):NameRefs("Dan Nomail; Alice Ng, Eve <eve@example.com>", nil, unknown);
+		local emails := call mpEmails with (refs);
+		call mpCheck with ("names and addresses told apart", Length(unknown) = 1 and StrEqual(unknown[0], "Dan Nomail")
+			and Length(emails) = 2 and StrEqual(emails[0], "alice@example.com") and StrEqual(emails[1], "eve@example.com"), SPrintObject(emails));
+		// Mail from the Action button's menu (the envelope at the note's
+		// right, on the bar over the lines)
+		local box := (call mpView with ('toLine)):GlobalBox();
+		call tapAt with (box.right - 10, box.top - 8);
+		call waitFor with ("mailpaper: the Action menu", pickerUp, func() begin
+			ScreenSnapshot("mailpaper-action.pgm");
+			call mpCheck with ("Mail picked from it", call pickItem with ("Mail"), "not in it");
+		end, 20);
+		call waitFor with ("mailpaper: the routing slip", mpFindSlip, func() AddDelayedCall(next, nil, 2500), 30);
+	end,
+	func(next) begin
+		mpSlip := call mpFindSlip with ();
+		RefreshViews();
+		ScreenSnapshot("mailpaper-slip.pgm");
+		local to_ := call mpEmails with (mpSlip.fields.toRef);
+		local cc := call mpEmails with (mpSlip.fields.cc);
+		call mpCheck with ("To filled in", Length(to_) = 2 and StrEqual(to_[0], "alice@example.com") and StrEqual(to_[1], "bob@example.org"), SPrintObject(to_));
+		call mpCheck with ("Cc filled in", Length(cc) = 1 and StrEqual(cc[0], "carol@example.net"), SPrintObject(cc));
+		call mpCheck with ("From filled in", StrEqual(mpSlip.fields.mailAccount, "newton@example.com"), "not");
+		call mpCheck with ("Subject filled in", StrCompare(mpSlip.subjectLine.entryLine.text, "photographs") = 0, "not");
+		mpSlip.sendButton:pickActionScript(0);
+		call waitFor with ("mailpaper: sent", func() not mpSlip.viewCObject and call mpIdle with (), next, 60);
+	end,
+	func(next) begin
+		Print("mailpaper: done, " & mpFailures & " failed");
+		HostQuit();
+	end
+];
+
+mpRun := func(n)
+	if n < Length(mpSteps) then begin
+		mpStep := n;
+		call mpSteps[n] with (func() AddDelayedCall(mpRun, [n + 1], 300));
+	end;
+call mpRun with (0);

@@ -9,6 +9,120 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-13: mail put away as an Email page (branch email_transport)
+
+A message put away from the In Box is a page with From, Date, To, CC and Subject
+on lines of their own (`docs/comms/mail.md`, "A message put away").
+
+## 2026-12-13: the Notepad's Email page (branch email_transport)
+
+Email in the Notepad's New menu: To, From, CC and Subject lines over a ruled
+page, which Mail fills its routing slip from (`comms/host/HostMailPaper.ns`;
+`docs/comms/mail.md`, "The Notepad's Email page"; ctest
+`host.NewtonMailPaper`). Found on the way: NewtonScript's variables are alike
+whatever their case, so a local `Line` hides the slot `line`.
+
+## 2026-12-13: receiving mail by IMAP (branch email_transport)
+
+The In Box's Receive now takes an account's new mail by IMAP as well as POP,
+for Gmail: the Inbox alone, opened to look only, so that nothing there is
+marked read or deleted (`docs/comms/mail.md`, "Receiving"). `fakemail.py` has
+an IMAP Inbox for the tests.
+
+## 2026-12-13: the waiting mail over one connection (branch email_transport)
+
+Send in the Out Box opened a connection for each message, and Comcast's
+server takes 5 to 10 seconds to greet. An account's messages now go over
+one (`HostMail.cpp`'s `Outgoing`; `docs/comms/mail.md`, "Several messages").
+ctests `comms.HostMail*` send five at once, `host.NewtonMail` three from the
+Out Box, `fakemail.py` saying which connection each came on.
+
+The status slip says "Waiting for the mail server…" until the server has
+greeted and taken the login, and only then "Sending…".
+
+Its Stop button did nothing: the transport had only protoTransport's
+`CancelRequest`, which shows "Canceling" and leaves the rest to the
+transport. It now stops sending and receiving (`docs/comms/mail.md`,
+"Stop").
+
+## 2026-12-12: receiving mail by POP, and a Subject line (branch email_transport)
+
+The owner's first real mail went out from the desktop build and arrived,
+with no subject: a note without a title has none to give. The slip now has
+a Subject line (`docs/comms/mail.md`), and one left blank is taken from the
+note's first line, as Apple's mail did.
+
+The In Box's Receive now fetches new mail by POP, each message once, and
+deletes nothing on the server. ctests `comms.MailMessage`, `comms.HostMail*`
+and `host.NewtonMail`, against `fakemail.py`'s new mailbox
+(`tools/mail/samples`, made up).
+
+Found on the way:
+
+- The Notepad (`autoPutawayEnabled`) takes a received Note out of the In Box
+  as it arrives; a transport's `dontAutoPutAway: 'never` keeps it there.
+- NewtonScript's `\n` is character 13: text from the host wants `\r`.
+- A routing slip's `PrepareToSend` runs with the Send button as `self`, and
+  `self.slot` does not look in parents: the slip is `base`. The first test
+  called the slip itself and missed it; it now types and uses the button.
+
+## 2026-12-04: sending mail from the In/Out Box (branch email_transport)
+
+The owner asked for e-mail from the Newton, for a Comcast/Xfinity and a
+Gmail account. It is an In/Out Box transport, not a change to the In/Out
+Box: the ROM already has the `'mail` transport group, the Mail action,
+e-mail addresses in Names and the address picker, all around its AOL
+transport. The host's "Mail" transport (first called "Internet Mail") joins that group
+(`comms/host/HostMail.ns`, made current the first time it starts). A
+new engine (`comms/host/mail/HostMail.h`) speaks SMTP with TLS or
+STARTTLS through the host's sockets and TLS, each sending on a thread.
+
+- **Accounts** are kept in the transport's System soup entry and set in a
+  Mail Prefs panel. A provider's servers are filled in from the address;
+  Test checks the certificate and the login, and offers to trust a
+  certificate the system does not know.
+- **The password** is never shown again once saved. It is never put on
+  the owner's card, which is beamed and printed; the ROM's AOL transport
+  put it there.
+- **Tools.** `tools/mail/fakemail.py` (SMTP, TLS or STARTTLS, a login, a
+  Gmail-style refusal) and `tools/mail/mailcheck.py` (the message checked
+  by Python's own parser).
+- **Tests.** ctests `comms.HostMail`, `comms.HostMailTLS`/`StartTLS`/`Plain`,
+  `host.NewtonMail` and `host.NewtonMail.check`.
+
+Found on the way:
+
+- protoTransport keeps its own `lastError` (the error code, set by
+  `HandleError` just before `TranslateError`), which overwrote the
+  transport's server message (now `mailError`).
+- `to` is a reserved word in NewtonScript, so it cannot be a frame slot
+  (the message's slots are `toList`, `ccList` and `bccList`).
+- A `protoLabelPicker` in a routing slip needs `viewJustify` for a
+  right-relative bound, or it has no width and is not drawn.
+- `OpenPrefsTo` answers the Prefs slip, not the panel.
+- A demo's source is read as Mac Roman: write `\u00E9\u`, never the
+  character itself.
+- Mail now shows in a note's Action menu, one row above Duplicate, so
+  `walkthrough2.ns` taps Duplicate a row lower.
+- The Prefs list showed only 12 rows at 320x480, which pushed Network
+  Printers out of sight; `tapPrefsItem` now scrolls the list.
+- The owner found the Mail panel too small and asked for every setting a
+  mail program has. The settings are now in an account slip over the
+  whole screen, with incoming (IMAP/POP) and outgoing (SMTP) servers. Each
+  has a port, security (TLS/SSL, STARTTLS, none), a login method and its
+  own user name and password. MD5 challenge-response (CRAM-MD5) is made;
+  Kerberos, NTLM and client certificates are offered but NOT YET made.
+  "Address" confused: it is now "Email address", with an example.
+- Test now opens a window of its own that tries both servers, says what
+  it is doing and how each ended, and stays until closed (the owner's
+  idea). The incoming check logs in to IMAP or POP and out again;
+  fakemail.py answers IMAP and POP logins for the tests.
+
+**The reMarkable build has TLS now.** It is linked against the tablet's own
+OpenSSL 3 (`tools/remarkable/openssl-arm64.sh`; `docs/host-remarkable.md`,
+"TLS on the tablet"), which also gives the tablet ipps:// printers.
+Receiving (IMAP) is next (`docs/next-steps.md`).
+
 ## 2026-12-04: a network printer that is not at its advertised path (branch printer_network)
 
 The owner's Brother HL-2170W was found on the reMarkable Move (the

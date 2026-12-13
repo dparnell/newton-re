@@ -99,6 +99,22 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/host/HostMessages.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
+# host/HostMail.ns, the Mail transport (SMTP), likewise
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostMailSource.cpp
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/host/HostMail.ns
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/HostMailSource.cpp -DNAME=gHostMailSource
+            -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/host/HostMail.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    VERBATIM)
+# host/HostMailPaper.ns, the Notepad's Email stationery, likewise
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostMailPaperSource.cpp
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/host/HostMailPaper.ns
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/HostMailPaperSource.cpp -DNAME=gHostMailPaperSource
+            -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/host/HostMailPaper.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    VERBATIM)
 # host/HostPhone.ns, the Phone application, likewise
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostPhoneSource.cpp
@@ -132,6 +148,8 @@ add_library(comms_script STATIC
     ${CMAKE_CURRENT_BINARY_DIR}/HostTextSource.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/HostMessagesSource.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/HostPhoneSource.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/HostMailSource.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/HostMailPaperSource.cpp
     host/HostMeshApp.cpp
     host/HostAppIcon.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/HostMeshSource.cpp
@@ -178,5 +196,19 @@ add_library(comms_ntk STATIC
     NTKNub.cpp
 )
 target_link_libraries(comms_ntk PUBLIC comms_dock comms_script packages stores views newt frames utility)
+
+# The host's email engine (host/mail/HostMail.h): the message made (RFC 5322,
+# MIME) and SMTP spoken over the host's sockets and TLS, each sending on a
+# thread of its own.  Built without the Newton include paths: std::thread,
+# std::map and std::string reach <locale.h>, which src/intl/Locale.h would
+# shadow.  (The Mail transport over it: host/HostMail.ns, its natives
+# host/HostMailNatives.cpp.)
+add_library(comms_host_mail STATIC host/mail/HostMail.cpp host/mail/MailMessage.cpp)
+target_include_directories(comms_host_mail PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host/mail)
+target_link_libraries(comms_host_mail PUBLIC hal_host_sockets print_host_tls)
+find_package(Threads)
+if(Threads_FOUND)
+    target_link_libraries(comms_host_mail PUBLIC Threads::Threads)
+endif()
 
 add_subdirectory(tests)

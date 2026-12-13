@@ -1,0 +1,645 @@
+// Internet mail through the In/Out Box (comms/host/HostMail.ns): an
+// account kept as the Mail preferences panel keeps one, the transport the
+// 'mail group's current one, a Note mailed to a Names card's e-mail
+// address with a copy to another - submitted as the routing slip's Send
+// does (the format's SetupItem, Send), the Out Box handing it to the
+// transport, the host's engine sending it over SMTP - then a wrong
+// password refused in the server's own words, the item's routing slip
+// opened again, and the routing slip as the Action button opens it; then
+// the accounts' settings, and mail received by POP and IMAP, put away in the
+// Notepad, waiting in the Out Box and stopped.  The server is tools/mail/fakemail.py, which says where it is in
+// NEWTON_MAIL_SERVER and NEWTON_MAIL_SECURITY (ctest host.NewtonMail; its
+// message checked by tools/mail/mailcheck.py, ctest host.NewtonMail.check):
+//
+//   python tools/mail/fakemail.py --tls tools/print/testcerts/printer-a.pem \
+//       --user newton@example.com --password tests-only --out mail-out \
+//       -- build/host/host/newton --display 320x480 --erase \
+//       --store mail.store --headless 150 --script src/host/demo/mail.ns
+
+HostInclude("common.ns");
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// typeText
+mlFailures := 0;
+mlCard := nil;
+mlPin := "8D:85:C4:67:83:4A:B8:F0:41:34:79:B6:12:DC:EF:96:8D:2C:C6:FC:4D:C0:F4:31:F8:50:17:CA:95:7B:D1:56";
+
+mlCheck := func(what, ok, why) begin
+	if ok then
+		Print("mail: " & what & " ok")
+	else begin
+		Print("mail: " & what & " FAILED - " & why);
+		mlFailures := mlFailures + 1;
+	end;
+end;
+
+mlOutBoxCount := func() begin
+	local soup := GetUnionSoup("OutBox");
+	local n := 0;
+	if soup then begin
+		local cursor := Query(soup, {type: 'index});
+		while cursor:Entry() do begin
+			n := n + 1;
+			cursor:Next();
+		end;
+	end;
+	n;
+end;
+
+mlInBefore := 0;
+mlOutBefore := 0;
+
+mlInBox := func() begin
+	local soup := GetUnionSoup("InBox");
+	local all := [];
+	if soup then begin
+		local cursor := Query(soup, {type: 'index});
+		while cursor:Entry() do begin
+			AddArraySlot(all, cursor:Entry());
+			cursor:Next();
+		end;
+	end;
+	all;
+end;
+
+mlItemCalled := func(items, title) begin
+	foreach item in items do
+		if IsString(item.title) and StrEqual(item.title, title) then
+			return item;
+	nil;
+end;
+
+// the account fakemail.py wants (its address and port from the
+// environment; its test certificate pinned)
+mlAccount := func(password) begin
+	local server := HostGetEnv("NEWTON_MAIL_SERVER");
+	local security := HostGetEnv("NEWTON_MAIL_SECURITY");
+	local colon := StrPos(server, ":", 0);
+	local imap := HostGetEnv("NEWTON_MAIL_IMAP");
+	local imapColon := if imap then StrPos(imap, ":", 0);
+	{address: "newton@example.com", name: "Test Newton", user: "newton@example.com", password: password,
+	 // (the incoming server fakemail.py's IMAP side, its certificate the same)
+	 imapHost: if imap then SubStr(imap, 0, imapColon),
+	 imapPort: if imap then GetGlobalVar('|Mail:host|):ParsePort(SubStr(imap, imapColon + 1, StrLen(imap) - imapColon - 1)),
+	 inPin: mlPin,
+	 smtpHost: SubStr(server, 0, colon),
+	 smtpPort: GetGlobalVar('|Mail:host|):ParsePort(SubStr(server, colon + 1, StrLen(server) - colon - 1)),
+	 smtpSecurity: Intern(security), pin: mlPin};
+end;
+
+// a Note sent as the routing slip's Send submits it
+// whether the status slip says it (the slip is drawn with its values' text)
+mlStatusSays := func(what) begin
+	local dialog := GetRoot().|Mail:host|.statusDialog;
+	if dialog and dialog.viewCObject then
+		foreach child in dialog:ChildViewFrames() do
+			if IsString(child.text) and StrPos(child.text, what, 0) then
+				return true;
+	nil;
+end;
+
+// the status slip's Stop button, tapped
+mlTapStop := func() begin
+	foreach child in GetRoot().|Mail:host|.statusDialog:ChildViewFrames() do
+		if IsString(child.text) and StrEqual(child.text, "Stop") and Visible(child) then begin
+			local box := child:GlobalBox();
+			call tapAt with ((box.left + box.right) div 2, (box.top + box.bottom) div 2);
+			return true;
+		end;
+	nil;
+end;
+
+// `names` left waiting in the Out Box, a message to each
+mlLeaveWaiting := func(names) begin
+	mlLater := true;
+	foreach who in names do
+		call mlSendNote with ("Waiting", "To " & who,
+			[GetDataDefs('|nameRef.email|):MakeNameRef({name: {first: who}, email: who & "@example.com"}, '|nameRef.email|)], []);
+	mlLater := nil;
+end;
+
+mlSendWaiting := func() GetRoot().ioBox:StartSend(GetRoot().|Mail:host|, 'user, nil, nil);
+mlSendIdle := func() not GetRoot().|Mail:host|.sending and not GetRoot().|Mail:host|.servedRequest;
+
+mlLater := nil;			// submitted to wait in the Out Box, as the slip's Later
+
+mlSendNote := func(text, title, toRefs, ccRefs) begin
+	local note := GetDataDefs('paperroll):MakeNewEntry();
+	note.data := [{viewStationery: 'para, viewBounds: SetBounds(0, 0, 230, 24), text: text}];
+	local item := GetRoot().|Mail:host|:NewItem(nil);
+	local format;
+	foreach f in GetRouteFormats(note) do
+		if not format and f.dataTypes and SetContains(f.dataTypes, 'text) then
+			format := f;
+	call mlCheck with ("a text format for Notes", format, "none");
+	item.appSymbol := 'paperroll;
+	item.currentFormat := format.symbol;
+	format:SetupItem(item, {target: note, targetView: nil});
+	item.toRef := toRefs;
+	item.cc := ccRefs;
+	item.title := title;
+	item.mailAccount := "newton@example.com";
+	item.Connect := not mlLater;
+	Send('|Mail:host|, item);
+end;
+
+mlPanel := nil;
+mlSlip := nil;
+mlPrefs := nil;
+
+mlFindPanel := func(view) begin
+	if view.OpenSettings and view.viewCObject then
+		return view;
+	foreach child in view:ChildViewFrames() do begin
+		local found := call mlFindPanel with (child);
+		if found then
+			return found;
+	end;
+	nil;
+end;
+
+mlTestSlip := func() begin
+	foreach v in GetRoot():ChildViewFrames() do
+		if v.mailTestSlip then
+			return v;
+	nil;
+end;
+
+mlTrustSlip := func() begin
+	foreach v in GetRoot():ChildViewFrames() do
+		if v.mailTrustSlip then
+			return v;
+	nil;
+end;
+
+mlSlipFor := func(title) begin
+	foreach v in GetRoot():ChildViewFrames() do
+		if v.fields and IsString(v.fields.title) and StrEqual(v.fields.title, title) then
+			return v;
+	nil;
+end;
+
+mlIdle := func() begin
+	local transport := GetRoot().|Mail:host|;
+	(call mlOutBoxCount with ()) = 0 and not transport.sending and transport.servedRequest = nil;
+end;
+
+mlSteps := [
+	func(next) call waitFor with ("mail: the transport", func() GetRoot().|Mail:host|, next, 60),
+	func(next) begin
+		local mail := GetGlobalVar('|Mail:host|);
+		call mlCheck with ("TLS on this host", HostMailAvailable() or HostGetEnv("NEWTON_MAIL_SECURITY") = "plain", "none");
+		call mlCheck with ("the Mail group's transport", GetGroupTransport('mail) = '|Mail:host|,
+			"it is " & GetGroupTransport('mail));
+		// a provider's servers from the address alone
+		local gmail := mail:NewAccount("someone@gmail.com");
+		call mlCheck with ("Gmail's servers", StrEqual(gmail.smtpHost, "smtp.gmail.com") and gmail.smtpPort = 465
+			and StrEqual(gmail.inHost, "imap.gmail.com"), "they are " & gmail.smtpHost);
+		local comcast := mail:NewAccount("someone@comcast.net");
+		call mlCheck with ("Xfinity's servers", StrEqual(comcast.smtpHost, "smtp.comcast.net")
+			and StrEqual(comcast.inHost, "imap.comcast.net"), "they are " & comcast.smtpHost);
+		mail:SaveAccount(call mlAccount with ("tests-only"));
+		call mlCheck with ("the account kept", mail:Account("newton@example.com") and StrEqual(mail:DefaultAddress(), "newton@example.com"), "not");
+		mlCard := GetUnionSoup("Names"):AddToDefaultStoreXmit({class: 'person, cardType: 0,
+			name: {class: 'person, first: "Alice", last: "Ng"}, sorton: "Ng Alice",
+			email: SetClass(Clone("alice@example.com"), '|string.email|)}, nil);
+		local alice := GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|);
+		call mlCheck with ("Alice's address from her card", StrEqual(GetDataDefs('|nameRef.email|):Get(alice, 'email, nil), "alice@example.com"),
+			"it is " & GetDataDefs('|nameRef.email|):Get(alice, 'email, nil));
+		local bob := GetDataDefs('|nameRef.email|):MakeNameRef({name: {first: "Bob"}, email: "bob@example.org"}, '|nameRef.email|);
+		call mlSendNote with ("Meet at noon. Caf\u00E9\u?", "Lunch", [alice], [bob]);
+		// (fakemail.py --greet-delay 2 --take-delay 1.5)
+		call waitFor with ("mail: waiting for the server", func() call mlStatusSays with ("Waiting for the mail server"), func() begin
+			RefreshViews();
+			ScreenSnapshot("mail-waiting.pgm");
+			call waitFor with ("mail: the status slip says Sending", func() call mlStatusSays with ("Sending\u2026\u"),
+				func() call waitFor with ("mail: sent", mlIdle, next, 60), 30);
+		end, 30);
+	end,
+	func(next) begin
+		call mlCheck with ("the Out Box empty", (call mlOutBoxCount with ()) = 0, (call mlOutBoxCount with ()) & " left");
+		// no title: the subject is the start of the first line
+		call mlCheck with ("a subject from the text", StrEqual(GetRoot().|Mail:host|:ItemSubject({body: "\nShort line\nand more"}), "Short line"),
+			"it is " & GetRoot().|Mail:host|:ItemSubject({body: "\nShort line\nand more"}));
+		// a wrong password: the server's words, and the item's slip again
+		GetGlobalVar('|Mail:host|):SaveAccount(call mlAccount with ("not the password"));
+		local alice := GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|);
+		call mlSendNote with ("Nobody home", "Refused", [alice], []);
+		call waitFor with ("mail: refused", func() call mlSlipFor with ("Refused"), func() begin
+			AddDelayedCall(next, nil, 3000);
+		end, 60);
+	end,
+	func(next) begin
+		local slip := call mlSlipFor with ("Refused");
+		call mlCheck with ("the refused mail's slip open again", slip, "none");
+		local why := GetRoot().|Mail:host|:TranslateError(GetRoot().|Mail:host|.kSendFailed);
+		Print("mail: refused: " & why);
+		call mlCheck with ("explained in the server's words", StrPos(why, "535", 0), "it is " & why);
+		ScreenSnapshot("mail-refused.pgm");
+		if slip then
+			slip:Close();
+		call tapAt with (244, 275);
+		GetGlobalVar('|Mail:host|):SaveAccount(call mlAccount with ("tests-only"));
+		AddDelayedCall(next, nil, 1000);
+	end,
+	func(next) begin
+		// the routing slip as the Action button opens it, for a Note to Alice
+		local note := GetDataDefs('paperroll):MakeNewEntry();
+		note.data := [{viewStationery: 'para, viewBounds: SetBounds(0, 0, 230, 24), text: "On my way"}];
+		local item := GetRoot().|Mail:host|:NewItem(nil);
+		foreach f in GetRouteFormats(note) do
+			if not item.currentFormat and f.dataTypes and SetContains(f.dataTypes, 'text) then begin
+				item.currentFormat := f.symbol;
+				f:SetupItem(item, {target: note, targetView: nil});
+			end;
+		item.appSymbol := 'paperroll;
+		item.title := "On my way";
+		item.toRef := [GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|)];
+		OpenRoutingSlip(item, {target: note, targetView: nil, appSymbol: 'paperroll});
+		call waitFor with ("mail: the routing slip", func() call mlSlipFor with ("On my way"), func() begin
+			AddDelayedCall(func() begin
+				ScreenSnapshot("mail-slip.pgm");
+				local slip := call mlSlipFor with ("On my way");
+				call mlCheck with ("a routing slip", slip, "none");
+				call mlCheck with ("its account", slip and StrEqual(slip.fields.mailAccount, "newton@example.com"), "none");
+				// the Subject line: the title, written over, and sent so
+				call mlCheck with ("the subject is the title", slip.subjectLine and StrEqual(slip.subjectLine.entryLine.text, "On my way"), "it is not");
+				// (room for a long one, on two lines)
+				SetValue(slip.subjectLine.entryLine, 'text, "The photographs of the harbour, and Friday's lunch");
+				RefreshViews();
+				ScreenSnapshot("mail-subject.pgm");
+				// and one typed there, sent with the Send button's Now
+				SetValue(slip.subjectLine.entryLine, 'text, "");
+				local box := slip.subjectLine.entryLine:GlobalBox();
+				call tapAt with (box.left + 10, box.top + 14);
+				AddDelayedCall(func() begin
+					call typeText with ("running late for the photographs of the harbour");
+					call waitFor with ("mail: the subject typed", func()
+						StrEqual(slip.subjectLine.entryLine.text, "running late for the photographs of the harbour"), func() begin
+						slip.sendButton:pickActionScript(0);
+						call waitFor with ("mail: sent from the slip", func() not slip.viewCObject and call mlIdle with (), next, 60);
+					end, 20);
+				end, nil, 1500);
+			end, nil, 3000);
+		end, 30);
+	end,
+	func(next) begin
+		// the Mail preferences panel, as the Prefs roll opens it
+		mlPrefs := nil;
+		try
+			mlPrefs := OpenPrefsTo(GetGlobalVar('|Mail:host|).panel)
+		onexception |evt.ex| do
+			mlPrefs := nil;
+		// (the Prefs slip answered; the panel is in it)
+		mlPanel := if mlPrefs and mlPrefs.viewCObject then call mlFindPanel with (mlPrefs);
+		call mlCheck with ("the Mail panel opens", mlPanel, "it did not");
+		local mail := GetGlobalVar('|Mail:host|);
+		call mlCheck with ("the panel sums the account up", mlPanel and StrPos(mlPanel:Child('summaryText).text, "Sending: ", 0),
+			"it says " & (if mlPanel then mlPanel:Child('summaryText).text));
+		ScreenSnapshot("mail-prefs.pgm");
+		// Settings: the account slip, over the whole screen
+		mlSlip := mlPanel:OpenSettings(nil);
+		local box := mlSlip:GlobalBox();
+		local app := GetAppParams();
+		call mlCheck with ("the account slip fills the screen", box.bottom - box.top = app.appAreaHeight
+			and box.right - box.left = app.appAreaWidth, "it is " & (box.right - box.left) & "x" & (box.bottom - box.top));
+		// the Keyboard button: a keyboard for the field with the caret
+		mlSlip:SetLine('nameLine, "Test Newton");
+		SetKeyView(mlSlip:Child('nameLine).entryLine, 0);
+		mlSlip:OpenKeyboard();
+		call mlCheck with ("a keyboard opened", GetRoot().alphaKeyboard and GetRoot().alphaKeyboard.viewCObject, "none");
+		call mlCheck with ("for the name", GetKeyView() = mlSlip:Child('nameLine).entryLine, "the caret is elsewhere");
+		if GetRoot().alphaKeyboard.viewCObject then GetRoot().alphaKeyboard:Close();
+		// a Gmail account written in: its servers from the address, one
+		// password for both
+		mlSlip:Load(nil);
+		mlSlip:SetLine('addressLine, "someone@gmail.com");
+		mlSlip:SetLine('inPasswordLine, "an app password");
+		mlSlip:Save();
+		local gmail := mail:Account("someone@gmail.com");
+		call mlCheck with ("a Gmail account saved", gmail and StrEqual(gmail.smtpHost, "smtp.gmail.com") and gmail.smtpPort = 465
+			and gmail.smtpSecurity = 'tls and StrEqual(gmail.inHost, "imap.gmail.com") and gmail.inPort = 993
+			and gmail.inType = 'imap and StrEqual(gmail.inUser, "someone@gmail.com") and StrEqual(gmail.inPassword, "an app password"),
+			"it is " & (if gmail then gmail.smtpHost & " " & gmail.inHost));
+		call mlCheck with ("sent with the same login", StrEqual(mail:SendingAccount(gmail).password, "an app password")
+			and StrEqual(mail:SendingAccount(gmail).user, "someone@gmail.com"), "it is not");
+		ScreenSnapshot("mail-account.pgm");
+		// (loaded again: the password not on the screen, and kept when
+		// nothing new is written)
+		mlSlip:Load("someone@gmail.com");
+		call mlCheck with ("the password not shown", not StrFilled(mlSlip:LineText('inPasswordLine)), "it is");
+		mlSlip:Save();
+		gmail := mail:Account("someone@gmail.com");
+		call mlCheck with ("the password kept", StrEqual(gmail.inPassword, "an app password"), "it is " & gmail.inPassword);
+		// POP: its server and port put in
+		mlSlip:SetPicker('inTypePicker, 'pop);
+		mlSlip:Changed('inTypePicker);
+		call mlCheck with ("POP's server", StrEqual(mlSlip:LineText('inServerLine), "pop.gmail.com")
+			and StrEqual(mlSlip:LineText('inPortLine), "995"), "it is " & mlSlip:LineText('inServerLine) & ":" & mlSlip:LineText('inPortLine));
+		// STARTTLS sending: its port put in
+		mlSlip:SetPicker('outSecurityPicker, 'starttls);
+		mlSlip:Changed('outSecurityPicker);
+		call mlCheck with ("STARTTLS's port", StrEqual(mlSlip:LineText('outPortLine), "587"), "it is " & mlSlip:LineText('outPortLine));
+		// a login of its own for sending, and MD5 challenge-response
+		mlSlip:Child('sameLoginBox):SetCheck(nil);
+		mlSlip:Changed('sameLoginBox);
+		call mlCheck with ("the sending login's lines shown", Visible(mlSlip:Child('outUserLine)), "they are hidden");
+		mlSlip:SetLine('outUserLine, "sender");
+		mlSlip:SetLine('outPasswordLine, "a sending password");
+		mlSlip:SetPicker('outAuthPicker, 'md5);
+		mlSlip:Save();
+		gmail := mail:Account("someone@gmail.com");
+		local sending := mail:SendingAccount(gmail);
+		call mlCheck with ("saved as written", gmail.inType = 'pop and StrEqual(gmail.inHost, "pop.gmail.com") and gmail.inPort = 995
+			and gmail.smtpSecurity = 'starttls and gmail.smtpPort = 587 and gmail.smtpAuth = 'md5 and not gmail.smtpSameLogin
+			and StrEqual(sending.user, "sender") and StrEqual(sending.password, "a sending password")
+			and StrEqual(gmail.inPassword, "an app password"), "it is not");
+		mlSlip:Remove();
+		call mlCheck with ("and removed", not mail:Account("someone@gmail.com"), "it is kept");
+		// an account kept before the incoming settings: in today's shape
+		local old := mail:Account("newton@example.com");
+		call mlCheck with ("an older account brought up to date", old and old.inType = 'imap and old.smtpSameLogin
+			and StrEqual(old.inPassword, "tests-only") and old.smtpAuth = 'password, "it is not");
+		// the test server's certificate no longer trusted: Test asks
+		local account := Clone(old);
+		account.pin := nil;
+		mail:SaveAccount(account);
+		mlSlip:Load("newton@example.com");
+		mlSlip:Test();
+		call waitFor with ("mail: asked to trust", func() call mlTrustSlip with (), next, 30);
+	end,
+	func(next) begin
+		local slip := call mlTrustSlip with ();
+		call mlCheck with ("asked to trust the certificate", slip and StrPos(slip.message, mlPin, 0), "not asked");
+		ScreenSnapshot("mail-trust.pgm");
+		if slip then slip:Reply('trust);
+		call waitFor with ("mail: tested", func() begin
+			local test := call mlTestSlip with ();
+			test and StrFilled(test:Child('summary).text);
+		end, next, 30);
+	end,
+	func(next) begin
+		local account := GetGlobalVar('|Mail:host|):Account("newton@example.com");
+		call mlCheck with ("the certificate pinned", account and StrEqual(account.pin, mlPin), "it is " & account.pin);
+		local test := call mlTestSlip with ();
+		call mlCheck with ("the sending login taken", StrPos(test:Child('outResult).text, "Works", 0),
+			"it says " & test:Child('outResult).text);
+		call mlCheck with ("the receiving login taken", StrPos(test:Child('inResult).text, "Works", 0),
+			"it says " & test:Child('inResult).text);
+		call mlCheck with ("both said to work", StrPos(test:Child('summary).text, "Both servers work", 0),
+			"it says " & test:Child('summary).text);
+		call mlCheck with ("incoming above outgoing, as in the account slip",
+			test:Child('inHeading):GlobalBox().top < test:Child('outHeading):GlobalBox().top, "it is not");
+		ScreenSnapshot("mail-test.pgm");
+		test:Close();
+		// servers' names written wrong: the right ones suggested (names
+		// that can never be there, RFC 6761)
+		local gmail := GetGlobalVar('|Mail:host|):NewAccount("someone@gmail.com");
+		gmail.inHost := "imap.google.invalid";
+		gmail.smtpHost := "smtp.google.invalid";
+		BuildContext({_proto: GetGlobalVar('|Mail:host|).testSlip, account: gmail, accountSlip: mlSlip}):Open();
+		call waitFor with ("mail: names not found", func() begin
+			local test := call mlTestSlip with ();
+			test and StrFilled(test:Child('summary).text);
+		end, next, 60);
+	end,
+	func(next) begin
+		local test := call mlTestSlip with ();
+		ScreenSnapshot("mail-suggest.pgm");
+		call mlCheck with ("the incoming server suggested", StrPos(test:Child('inResult).text, "Did you mean imap.gmail.com?", 0),
+			"it says " & test:Child('inResult).text);
+		call mlCheck with ("the outgoing server suggested", StrPos(test:Child('outResult).text, "Did you mean smtp.gmail.com?", 0),
+			"it says " & test:Child('outResult).text);
+		test:Close();
+		mlSlip:Close();
+		mlPrefs:Close();
+		call next with ();
+	end,
+	func(next) begin
+		// receiving: fakemail.py's mailbox by POP (tools/mail/samples, then
+		// what was sent above), as the In Box's Receive asks for it
+		local pop := HostGetEnv("NEWTON_MAIL_POP");
+		local colon := StrPos(pop, ":", 0);
+		local mail := GetGlobalVar('|Mail:host|);
+		local account := Clone(mail:Account("newton@example.com"));
+		account.inType := 'pop;
+		account.inHost := SubStr(pop, 0, colon);
+		account.inPort := mail:ParsePort(SubStr(pop, colon + 1, StrLen(pop) - colon - 1));
+		account.inPin := mlPin;
+		mail:SaveAccount(account);
+		mlInBefore := Length(call mlInBox with ());
+		// stopped first, before the server has greeted: nothing has come
+		GetRoot().|Mail:host|:ReceiveRequest({cause: 'user});
+		call waitFor with ("mail: receiving, to be stopped", func() call mlStatusSays with ("Looking for new mail"), func() begin
+			call mlCheck with ("a Stop button while receiving", call mlTapStop with (), "none");
+			call waitFor with ("mail: receiving stopped", func() not GetRoot().|Mail:host|.receiving, next, 1);
+		end, 10);
+	end,
+	func(next) begin
+		call mlCheck with ("nothing came", Length(call mlInBox with ()) = mlInBefore, "something did");
+		GetRoot().|Mail:host|:ReceiveRequest({cause: 'user});
+		call mlCheck with ("receiving started", GetRoot().|Mail:host|.receiving, "it did not");
+		call waitFor with ("mail: received", func() not GetRoot().|Mail:host|.receiving, next, 60);
+	end,
+	func(next) begin
+		local items := call mlInBox with ();
+		call mlCheck with ("six messages in the In Box", Length(items) - mlInBefore = 6, "there are " & Length(items));
+		local plain := call mlItemCalled with (items, "Caf\u00E9\u on Friday");
+		call mlCheck with ("the first one's subject", plain, "not there");
+		local text := if plain then plain.body.data[0].text else "";
+		call mlCheck with ("who it is from", StrPos(text, "From: Ng, Alice <alice@example.com>", 0) = 0, "it says " & text);
+		call mlCheck with ("its text", StrPos(text, "at the caf\u00E9\u at noon? I will", 0)
+			and StrPos(text, "\n.a line that begins with a dot", 0), "it says " & text);
+		call mlCheck with ("from Alice's card", plain and StrEqual(GetDataDefs('|nameRef.email|):Get(plain.fromRef, 'email, nil), "alice@example.com"), "it is not");
+		local parts := call mlItemCalled with (items, "The photographs");
+		text := if parts then parts.body.data[0].text else "";
+		// From, Date, To, Cc and Subject above the text, and nothing else
+		local blank := StrPos(text, "\n\n", 0);
+		local header := if blank then SubStr(text, 0, blank) else "";
+		call mlCheck with ("a short header", StrPos(header, "From: ", 0) = 0 and StrPos(header, "\nTo: ", 0)
+			and StrPos(header, "\nSubject: The photographs", 0) and StrPos(header, "\nDate: ", 0)
+			and StrPos(header, "\nCc: alice@example.com", 0), "it is " & header);
+		call mlCheck with ("its attachment named", StrPos(text, "left on the server: harbour.jpg]", 0) and not StrPos(text, "HTML SIDE", 0), "it says " & text);
+		local long := call mlItemCalled with (items, "A long one");
+		text := if long then long.body.data[0].text else "";
+		call mlCheck with ("a long one cut, and said so", StrPos(text, "The message goes on.", 0), "it does not");
+		call mlCheck with ("what was sent has come back", call mlItemCalled with (items, "Lunch"), "not there");
+		call mlCheck with ("with the subject written in the slip", call mlItemCalled with (items, "running late for the photographs of the harbour"), "not there");
+		// the long one put away, as the In Box does: a page of the Notepad
+		// with its lines apart from its text, and gone from the In Box
+		local length := StrLen(text) - StrPos(text, "\n\n", 0) - 2;
+		local box := GetRoot().ioBox;
+		box.deleteAfterPutaway := true;
+		// (PutOneAway: what its Put Away window's button comes to, with the
+		// In Box closed)
+		call tapAt with (244, 275);
+		box:PutOneAway('paperroll, long, nil);
+		local cursor := Query(GetUnionSoup("Notes"), {type: 'index});
+		local note;
+		while cursor:Entry() and not note do begin
+			if IsString(cursor:Entry().title) and StrEqual(cursor:Entry().title, "A long one") then
+				note := cursor:Entry();
+			cursor:Next();
+		end;
+		call mlCheck with ("put away in the Notepad", note and StrLen(note.data[0].text) = length, "it is not");
+		call mlCheck with ("as a received Email page", note and note.class = '|EmailReceived:host|
+			and StrEqual(note.|Email:host|.subject, "A long one") and StrPos(note.|Email:host|.fromLine, "@", 0), "it is not");
+		call mlCheck with ("gone from the In Box", not call mlItemCalled with (call mlInBox with (), "A long one"), "still there");
+		ScreenSnapshot("mail-received.pgm");
+		// again: nothing new
+		mlInBefore := Length(call mlInBox with ());
+		GetRoot().|Mail:host|:ReceiveRequest({cause: 'user});
+		call waitFor with ("mail: received again", func() not GetRoot().|Mail:host|.receiving, next, 60);
+	end,
+	func(next) begin
+		call mlCheck with ("each comes once", Length(call mlInBox with ()) = mlInBefore, "there were " & mlInBefore & ", now " & Length(call mlInBox with ()));
+		// the In Box, with them in it
+		local box := GetRoot().ioBox;
+		// (the notice that there is nothing new is over it)
+		call tapAt with (244, 275);
+		if box then begin
+			box:Open();
+			AddDelayedCall(func() begin
+				ScreenSnapshot("mail-inbox.pgm");
+				// one opened, then the list again
+				box:ShowItem(call mlItemCalled with (call mlInBox with (), "The photographs"), 'itemLayout);
+				AddDelayedCall(func() begin
+					ScreenSnapshot("mail-read.pgm");
+					box:ShowLayout('overview);
+					call next with ();
+				end, nil, 3000);
+			end, nil, 3000);
+		end else
+			call next with ();
+	end,
+	func(next) begin
+		// one more put away, with the Notepad open to show it: its page
+		local pad := GetRoot().paperroll;
+		GetRoot().ioBox:Close();
+		pad:Open();
+		call waitFor with ("mail: the Notepad", func() pad.viewCObject, func() AddDelayedCall(func() begin
+			GetRoot().ioBox:PutOneAway('paperroll, call mlItemCalled with (call mlInBox with (), "The photographs"), nil);
+			local mine := func(v) v.role = 'dateLine;
+			call waitFor with ("mail: the page of one put away", func() call findView with (pad, mine), func() AddDelayedCall(func() begin
+				// (the notice that there is nothing new is over it)
+				call tapAt with (244, 275);
+				local page := call findView with (pad, mine);
+				RefreshViews();
+				ScreenSnapshot("mail-putaway.pgm");
+				call mlCheck with ("its Date line", page and StrFilled(page.entryLine.text), "empty");
+				local note := Query(GetUnionSoup("Notes"), {type: 'index, validTest: func(e)
+					IsString(e.title) and StrEqual(e.title, "The photographs")}):Entry();
+				// Mail from its Action button's menu passes it on
+				local item := GetRoot().|Mail:host|:NewItem(nil);
+				item.appSymbol := 'paperroll;
+				OpenRoutingSlip(item, {target: note, targetView: page, appSymbol: 'paperroll});
+				call waitFor with ("mail: the slip of one passed on", func() call mlSlipFor with ("The photographs"), func() begin
+					local slip := call mlSlipFor with ("The photographs");
+					call mlCheck with ("passed on to nobody yet", slip and (not slip.fields.toRef or Length(slip.fields.toRef) = 0), "it has a To");
+					local text := GetDataDefs(note.class):TextScript(slip.fields, note);
+					call mlCheck with ("with whose it was", StrPos(text, "From: ", 0) = 0 and StrPos(text, "\nDate: ", 0), "it says " & text);
+					if slip then slip:Close();
+					pad:Close();
+					AddDelayedCall(next, nil, 1000);
+				end, 20);
+			end, nil, 2000), 20);
+		end, nil, 2000), 20);
+	end,
+	func(next) begin
+		// the same mailbox by IMAP: other ids, so all of it comes, and then
+		// nothing more
+		local imap := HostGetEnv("NEWTON_MAIL_IMAP");
+		local colon := StrPos(imap, ":", 0);
+		local mail := GetGlobalVar('|Mail:host|);
+		local account := Clone(mail:Account("newton@example.com"));
+		account.inType := 'imap;
+		account.inHost := SubStr(imap, 0, colon);
+		account.inPort := mail:ParsePort(SubStr(imap, colon + 1, StrLen(imap) - colon - 1));
+		mail:SaveAccount(account);
+		mlInBefore := Length(call mlInBox with ());
+		GetRoot().|Mail:host|:ReceiveRequest({cause: 'user});
+		call waitFor with ("mail: received by IMAP", func() not GetRoot().|Mail:host|.receiving, func() begin
+			call mlCheck with ("six messages by IMAP", Length(call mlInBox with ()) - mlInBefore = 6,
+				"there are " & (Length(call mlInBox with ()) - mlInBefore));
+			GetRoot().|Mail:host|:ReceiveRequest({cause: 'user});
+			call waitFor with ("mail: received by IMAP again", func() not GetRoot().|Mail:host|.receiving, next, 60);
+		end, 60);
+	end,
+	func(next) begin
+		call mlCheck with ("each comes once by IMAP", Length(call mlInBox with ()) = mlInBefore + 6,
+			"there are " & (Length(call mlInBox with ()) - mlInBefore));
+		call tapAt with (244, 275);
+		call next with ();
+	end,
+	func(next) begin
+		// three waiting in the Out Box, sent by its Send button: over one
+		// connection (fakemail.py's log says so), the middle one refused
+		// (--refuse-rcpt) and kept
+		mlOutBefore := call mlOutBoxCount with ();
+		call mlLeaveWaiting with (["waiting1", "nobody", "waiting3"]);
+		call waitFor with ("mail: three waiting", func() (call mlOutBoxCount with ()) = mlOutBefore + 3, func() begin
+			call mlCheck with ("they wait", not GetRoot().|Mail:host|.sending, "one is being sent");
+			call mlSendWaiting with ();
+			call waitFor with ("mail: the waiting ones sent", func() (call mlOutBoxCount with ()) < mlOutBefore + 3
+				and call mlSendIdle with (), next, 60);
+		end, 30);
+	end,
+	func(next) begin
+		call mlCheck with ("the refused one kept, the others gone", (call mlOutBoxCount with ()) = mlOutBefore + 1,
+			"there were " & mlOutBefore & ", now " & (call mlOutBoxCount with ()));
+		// (its notice is over the status slip)
+		call tapAt with (244, 275);
+		// Stop, while the server is waited for: nothing goes
+		local cursor := Query(GetUnionSoup("OutBox"), {type: 'index});
+		while cursor:Entry() do begin
+			EntryRemoveFromSoup(cursor:Entry());
+			cursor:Next();
+		end;
+		call mlLeaveWaiting with (["stopped1", "stopped2"]);
+		call waitFor with ("mail: two waiting", func() (call mlOutBoxCount with ()) = 2, func() begin
+			call mlSendWaiting with ();
+			call waitFor with ("mail: waiting, to be stopped", func() call mlStatusSays with ("Waiting for the mail server"), func() begin
+				call mlCheck with ("a Stop button", call mlTapStop with (), "none");
+				call waitFor with ("mail: stopped", mlSendIdle, next, 5);
+			end, 30);
+		end, 30);
+	end,
+	func(next) begin
+		call mlCheck with ("stopped, both kept", (call mlOutBoxCount with ()) = 2, "there are " & (call mlOutBoxCount with ()));
+		call mlCheck with ("and idle", GetRoot().|Mail:host|.status = 'idle, "it is " & GetRoot().|Mail:host|.status);
+		// sent again, and stopped with the first handed over: that one has
+		// gone, the second has not
+		call mlSendWaiting with ();
+		call waitFor with ("mail: sending, to be stopped", func() call mlStatusSays with ("Sending\u2026\u"), func() begin
+			call mlCheck with ("a Stop button while sending", call mlTapStop with (), "none");
+			ScreenSnapshot("mail-stopping.pgm");
+			call waitFor with ("mail: stopped again", mlSendIdle, next, 10);
+		end, 30);
+	end,
+	func(next) begin
+		call mlCheck with ("the one handed over gone, the other kept", (call mlOutBoxCount with ()) = 1, "there are " & (call mlOutBoxCount with ()));
+		// one sent Now, and stopped: its routing slip again, with no alert
+		call mlSendNote with ("Not yet", "Second thoughts",
+			[GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|)], []);
+		call waitFor with ("mail: waiting, sent Now", func() call mlStatusSays with ("Waiting for the mail server"), func() begin
+			call mlTapStop with ();
+			call waitFor with ("mail: the slip again", func() call mlSlipFor with ("Second thoughts"), func()
+				AddDelayedCall(next, nil, 2000), 10);
+		end, 30);
+	end,
+	func(next) begin
+		ScreenSnapshot("mail-stopped-now.pgm");
+		local slip := call mlSlipFor with ("Second thoughts");
+		call mlCheck with ("no error on it", slip and not slip.fields.error, "there is");
+		if slip then slip:Close();
+		Print("mail: done, " & mlFailures & " failed");
+		HostQuit();
+	end];
+
+mlStep := 0;
+mlNext := func() begin
+	local step := mlSteps[mlStep];
+	mlStep := mlStep + 1;
+	call step with (mlNext);
+end;
+
+call mlNext with ();
