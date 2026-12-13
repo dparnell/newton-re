@@ -15,6 +15,7 @@
 #include "ReplayMetrics.h"	// TWordReplayUnit
 #include "Unicode.h"			// Ustrlen
 #include "host/RomBugs.h"
+#include "RecogTrace.h"
 #include <string.h>
 
 #include <stdio.h>
@@ -721,7 +722,8 @@ TArbiter::ArbitrateGraphicsWords(TArray* gathered)
 }
 
 
-// HOST ONLY: with NEWTON_TRACE_ARBITER set in the environment, each
+// HOST ONLY: with NEWTON_TRACE_ARBITER set in the environment (or "Log
+// handwriting" on), each
 // arbitration prints the area's case (GetRecognitionCase), the types of
 // the units gathered over the same strokes (each with its best
 // interpretation's score, nought best) and those that won - which is
@@ -731,13 +733,10 @@ TArbiter::ArbitrateGraphicsWords(TArray* gathered)
 static void
 TraceArbitration(long recCase, TArray* gathered, TArray* winners)
 {
-	static int tracing = -1;
-	if (tracing < 0)
-		tracing = getenv("NEWTON_TRACE_ARBITER") != nil ? 1 : 0;
-	if (!tracing)
+	if (!RecogTracing(kTraceArbiter))			// (or "Log handwriting": RecogTrace.h)
 		return;
 	TArray* lists[2] = { gathered, winners };
-	fprintf(stderr, "[arbiter] case %ld:", recCase);
+	fprintf(stderr, "[arbiter] %.0f ms: case %ld:", RecogTraceMs(), recCase);
 	for (long l = 0; l < 2; l++)
 	{
 		fprintf(stderr, l == 0 ? " gathered" : "; won");

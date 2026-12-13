@@ -804,7 +804,7 @@ ApproxFixATan2Cycles(Fixed y, Fixed x)
 		Fixed t = -FixedDivide(x, y);
 		Fixed cube = FixedMultiply(FixedMultiply(t, t), t);
 		Fixed angle = FixedMultiply(0x28be, t - cube) + (cube >> 3);
-		return angle + ((x < 0) ? -0x4000 : 0x4000);
+		return angle + ((y < 0) ? -0x4000 : 0x4000);
 	}
 
 	Fixed t = FixedDivide(y, x);

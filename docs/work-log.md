@@ -9,6 +9,117 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+
+## 2026-12-04: Rosetta against the ROM; SegmentWordXGap's size scaling (branch hwr_changes)
+
+A way to compare the printing recogniser with the ROM's own code on the
+same strokes: the host records the engine's calls (`NEWTON_ROSETTA_CALLS`,
+`recognition/RosettaCalls.h`), `rosettacalls` plays them through the
+reconstruction and `tools/newton-rom/analysis/rosettarom.py` through the ROM
+in the Unicorn emulator, and `rosettacompare.py` sets the words side by
+side (`--net`: the first stage that differs).  Getting the ROM to run
+needed the FPA in `SegmentSetWordSpacing` emulated, ARMv4's rotating
+unaligned `LDR` (the search's free list is read with one;
+`docs/curiosities.md`) and `HLock` answering the block's address.
+
+On the reMarkable "quick brown fox" session (28 words) it found
+`SegmentWordXGap` missing the step that scales the pixel-gap statistics by
+how big the writing has turned out (ROM 0x001d40d0-0x001d41cc): word-break
+probabilities a little off, a column cost one point out, and "brown" read
+as "brawn".  Fixed; all 28 words now match the ROM in every candidate and
+score.  ctest `tools.RosettaCalls`.
+
+## 2026-12-04: "the" read as "tke" - auto-add (branch hwr_changes)
+
+The first session logged with "Log handwriting": "the" read as "tke" four
+times in three sentences.  Replayed on the desktop over the session's
+store copy it read the same.  A trace of each reading's kind of word
+(`rosetta: ... kinds:`, new) showed "tke" as a personal-word-list word
+after the first sentence: the uncorrected "Tke" had been auto-added, as the
+ROM does by default (its `AddWordInfo` calls `AutoAdd`).  Not a
+reconstruction fault.
+
+## 2026-12-04: "Log handwriting" and a store per session (branch hwr_changes)
+
+Looking into the user's recognition tests had wanted three things: the
+store as it was before a session (to replay its pen exactly), what each
+word was read as besides the text that went in, and which strokes made it.
+The recognisers' three environment traces can now be switched together as
+newton runs - the Developer panel's "Log handwriting" (`RecogTrace.h`,
+`HostLogHandwriting`), ctest `host.NewtonDeveloperPanel` - and their word
+lines carry the host's steady clock, which the reMarkable window logs at
+the pen log's zero.  `tools/remarkable/package.py`'s `run.sh` copies the
+store at each start beside the pen log (the last ten), and takes
+`--scale`.
+
+## 2026-12-04: Palm rejection on the reMarkable (branch hwr_changes)
+
+The user's printing on the Move sometimes landed halfway down the note, and
+the caret moved by itself.  Their sessions of 30 November and 4 December
+were read off the tablet (notes, log, pen logs; a printed "The quick brown
+Rx Jumped over the lazy dog", 8 of 9) and three minutes of the raw Marker
+and touch devices were captured while they wrote.  Matched by time and
+length to the pen log, two strokes were palm contacts taken for finger taps
+while the Marker hovered: the old touch rule only waited for 800 ms without
+a Marker contact.  `PalmGuard.h` adds the Marker's range and the contacts'
+sizes and palm tool type (`docs/host-remarkable.md`, "Palm rejection");
+`tools/host/rmtouch.py` judges both rules on a capture (old: 8 palm contacts
+as the pen; new: none, and all 14 finger taps).  `host.PalmGuard` passes;
+the reMarkable cross build links.
+
+The same session's last run learnt the pen's map badly again (points 25
+to 36 pixels out).  With the framebuffer the panel's own size, as on the
+Move, the map is now the identity and kept (`PenFit.h`, `host.PenFit`):
+the good maps learnt there were within a pixel of it.
+
+On the tablet the palms were better, but no finger tap was the pen after
+the first sentence, as already in the morning's session: the window's
+count of AppLoad's touches never came back to zero (a release AppLoad did
+not send).  It is now corrected from the touch device's contacts, and on
+the tablet finger taps moved the caret before and after writing, with the
+palm still kept out.
+
+## 2026-11-29: Rosetta's pen directions (branch hwr_changes)
+
+A user's printing on a reMarkable Paper Pro Move (v0.0.5) was read badly:
+"raining" as "xaiaisg", "screen" as "rsrees", `s` and `n` the usual losers.
+The recorded pen (`NEWTON_RM_PENLOG`) replayed on the desktop read as badly.
+Every candidate for "raining" was a non-word, and the picture the net was
+shown of an `n` was a good `n`.
+
+The ROM's own code was run on the same strokes in an ARM emulator (Unicorn
+over rom.bin), a stage at a time: `BPNetEvaluate` gave the host's outputs on
+all 53 pieces of the sentence, `NetPatternizerCreateFromBP` and
+`WordRecogNetSetInputs` the host's picture, aspect and stroke count - and
+another `StrokePUD` on 45 of them.  `ApproxFixATan2Cycles` (0x001337d8)
+took the sign of x where the ROM takes y's (0x001338b0, `cmp r4,#0`) in its
+steep half, so a near-vertical step leaning the other way was read as going
+backwards.  One line; all 53 pieces are then the ROM's.
+
+Replayed, Printing, before and after: five of the user's sentences 16 and
+26 of 29 words (two replays each); a sixth 5-6 and 10-11 of 16.  On the
+tablet, different sentences each time: 10 of 18 words before, then 21 of 29
+and 15 of 18.  What is left is mostly joined letters ("the", "work").
+
+`test_NetPattern` has the four quadrants with the ROM's own values (it fails
+on the old code).  Five tests had the misreadings as their expectations:
+`recognition.WordRecog` and `recognition.CharBox` (a crossed upright is now
+`+` 0xf400 and `t` 0xec00 and nothing else; the ROM's code says the same),
+`host.NewtonJournal` ("ton tor", now "ton ton"), `host.NewtonReplayMetrics`
+and `tools.ReplayMetrics` (Rosetta 4 of 5 first, was 3).  A partial ctest
+run (433 tests, without the slowest and those that failed before): 426
+passed, and the seven others are those five, updated and passing, and
+`armcpu.NewtHack` and `host.NewtonWindowDrop`, which passed run again.
+`tools.ReplayMetrics` failed once run beside `host.NewtonReplayMetrics` and
+passed three times alone.
+
+Also established, with nothing changed for it: a reMarkable build of this
+branch made on Linux (zig 0.16.0) runs on a Move, at `--display 318x564
+--scale 3` (954 x 1692: AppLoad shows it 1:1), and the Host page's Shut
+down ends it (`docs/host-remarkable.md`, "The Paper Pro Move").  What the logs found wrong
+and is still to do is in `docs/next-steps.md`, "The reMarkable's pen and
+scroll arrows".
+
 ## 2026-12-11: every ctest passes on Linux, unseen and unheard (branch test_fixes)
 
 The owner asked for the whole ctest to pass every time, and saw a test sit

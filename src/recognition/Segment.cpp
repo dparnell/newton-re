@@ -1779,7 +1779,7 @@ SegGapLikelihood(Fixed measured, Fixed withinMean, Fixed withinSigma,
 // `gSegOnlyThreshold` when the engine has been told only to group the
 // writing - a new word begins.
 Boolean
-SegmentWordXGap(const SegWordInk* ink, const SegWordRef* ref, Fixed /*startSize*/,
+SegmentWordXGap(const SegWordInk* ink, const SegWordRef* ref, Fixed startSize,
 				Fixed /*wordSize*/, const Fixed* run, Fixed* strength)
 {
 	// the standard deviations.  (The ROM works the first one out - the
@@ -1856,6 +1856,28 @@ SegmentWordXGap(const SegWordInk* ink, const SegWordRef* ref, Fixed /*startSize*
 						partnerMean, crossMean[0], crossMean[1], share, useNominal);
 		pooledSigma[i] = SegGapPool(sigma[i], kSegGapNominal[i][1], sizeFactor,
 						partnerSigma, crossSigma[0], crossSigma[1], share, useNominal);
+	}
+
+	// the pixel group scaled by how big this writing has turned out
+	// (ROM 0x001d40d0-0x001d41cc): linearly for writing under half or over
+	// twice the running size, not at all in between, and averaged with
+	// the square root.  The stroke-size group is in the writer's units
+	// already.  (Missed until rosettarom.py set the two engines side by
+	// side: without it the word-break probabilities came out a little off
+	// whenever the writing's size drifted - "brown" read as "brawn".)
+	Fixed ratio = SegWordSizeRatio(ink->fSizeMax, ref->fInk.fSizeMax, startSize, run);
+	Fixed linear;
+	if (ratio < 0x00008000)
+		linear = FixedDivide(ratio, 0x00008000);
+	else if (ratio <= 0x00020000)
+		linear = 0x00010000;
+	else
+		linear = ratio - 0x00010000;
+	Fixed scale = (linear + FixedSqrt(ratio)) >> 1;
+	for (long i = 0; i < 4; i++)
+	{
+		pooledMean[i] = FixedMultiply(scale, pooledMean[i]);
+		pooledSigma[i] = FixedMultiply(scale, pooledSigma[i]);
 	}
 
 	// the four questions

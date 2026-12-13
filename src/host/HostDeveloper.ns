@@ -10,6 +10,10 @@
 //     counts cleared, and its report written - to the file
 //     HostDeveloperReportPath() names (beside the store, on a desktop), or
 //     to the console where there is none (the T-Deck Pro's).
+//   - "Log handwriting": the recognisers' traces (recognition/RecogTrace.h)
+//     on the standard error - each word read, its alternatives and scores,
+//     the arbitration, stamped on the clock the reMarkable's pen log is
+//     reckoned from (docs/recognition/README.md, "Tracing a session").
 // Nothing here is kept: each tool starts off at every boot.
 {
 	kAppSymbol: '|HostDeveloper:host|,
@@ -53,8 +57,8 @@
 		_proto: @385,								// protoPrefsRollItem
 		overview: "Developer",
 		icon: nil,
-		height: 112,
-		viewBounds: {left: 0, top: 0, right: 0, bottom: 112},
+		height: 136,
+		viewBounds: {left: 0, top: 0, right: 0, bottom: 136},
 		stepChildren: [
 			{_proto: @218, viewBounds: {left: 10, top: 20, right: -10, bottom: 36},		// protoStaticText
 			 viewJustify: 48, text: "Looking into the OS as it runs:"},
@@ -80,6 +84,18 @@
 			 viewBounds: {left: 148, top: 64, right: 220, bottom: 80},
 			 text: "Clear",
 			 buttonClickScript: func() HostNSProfileReset()},
+			{_proto: @164,												// protoCheckbox
+			 viewBounds: {left: 10, top: 90, right: -10, bottom: 108},
+			 viewJustify: 48,
+			 text: "Log handwriting",
+			 buttonValue: true,
+			 viewValue: nil,
+			 handwritingSwitch: true,
+			 viewSetupFormScript: func() begin
+				viewValue := HostLoggingHandwriting();
+				inherited:?viewSetupFormScript();
+			 end,
+			 valueChanged: func() HostLogHandwriting(viewValue)},
 		],
 	},
 

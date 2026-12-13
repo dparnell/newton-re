@@ -198,7 +198,8 @@ MessagePad's resistive glass; `NEWTON_RM_TOUCH=off` ignores it), with palm
 rejection: a touch counts only with the Marker away - not down, and not
 within `NEWTON_RM_TOUCH_HOLDOFF` ms (800) of its last event - and a second
 finger ends the first one's stroke and nothing is the pen again until
-every finger is off the glass.  The Marker arriving while a finger is the
+every finger is off the glass.  Since 2026-12-04 the devices are asked too
+(see "Palm rejection" below).  The Marker arriving while a finger is the
 pen takes over.  **Keys**: the type
 folio and AppLoad's on-screen keyboard arrive as Qt key codes, the button
 device (rmkit) as Linux key codes; both are turned into the Windows virtual
@@ -577,7 +578,10 @@ before the session, same calibration:
   reconstruction needs the real ROM as an oracle - the same pen log fed to
   Einstein running the MP2x00 ROM - and the tablet's sample rate checked
   against the ROM's TResistiveTablet (the host samples at 0xb400 ticks, 80
-  a second).
+  a second).  *(2026-11-29: a difference in the reconstruction -
+  `ApproxFixATan2Cycles`, found by running the ROM's code on recorded
+  strokes; `docs/work-log.md`.  Eighths are also not what the driver keeps
+  at 810 x 1080: `RawPerPixel` is two readings to the pixel there.)*
 - The long rising line no longer crashes (the shape recogniser fix; the
   session's 70 strokes ended normally).
 
@@ -659,7 +663,11 @@ original is kept at `/home/root/newton-data/xochitl.conf.before-sleep-change`.
 To undo: copy it back over `xochitl.conf` and run `/home/root/xovi/start`
 again (or reboot; the setting is the file's).
 
-**Pen logs.**  Each app's `run.sh` records the pen the Newton is given to
+**Pen logs.**  (From 2026-12-04 `run.sh` also copies the store as it was
+at the start to `store-<stamp>.store`, the pen log's stamp, the last ten
+kept; with the Developer panel's "Log handwriting" each word read is in
+the log on the same clock: `docs/recognition/README.md`, "Tracing a
+session".)  Each app's `run.sh` records the pen the Newton is given to
 `/home/root/newton-data/<app>/pen-<date>-<time>.log` (`NEWTON_RM_PENLOG`;
 "milliseconds what x y", x and y in display pixels to an eighth); on the
 desktop `src/host/demo/penreplay.ns` (`HostPenReplay`) plays one back
@@ -678,6 +686,145 @@ back over `/home/root/xovi/exthome/appload/newton` to undo.  The tablet has no
 
 To remove everything: `rm -r /home/root/xovi/exthome/appload/{newton,newton-rmkit,rmprobe-app}
 /home/root/newton /home/root/newton-data /home/root/rmprobe-qtfb.log`.
+
+## The Paper Pro Move (2026-11-29)
+
+A user's Move ("reMarkable Chiappa", i.MX 93, software 3.29.1.0, xovi and
+AppLoad) has run v0.0.5 and a build of the branch hwr_changes.
+
+- **The screen**: `--display 318x564 --scale 3` is 954 x 1692 of its 954 x
+  1696, two blank rows at the top and the bottom, shown 1:1 - what the Screen
+  picker's 3x works out to there.  Nothing was seen cut off, though it is two
+  pixels narrower than a MessagePad.  320 x 480 at 3x is 960 wide, and
+  330 x 568 at 3x is 990 x 1704: AppLoad shrinks both, the latter by 4%.
+  477 x 848 at 2x would be 954 x 1696 exactly and was not tried.
+- **The pen**: `Elan marker input`, 6760 x 11960, `/dev/input/event2`.
+- **Built on Linux**: "The build" above with the system's python and zig
+  0.16.0 (about 4 minutes, less again); the native `newtonscript` first.
+  Installed beside the user's own app as `newton-test` (`package.py -o
+  .../newton-test --name "Newton Test"`), which gives it a store and a log of
+  its own in `/home/root/newton-data/newton-test`; `--scale 3` was added to
+  its `run.sh` by hand.  Booted headless there first: 2.2 s to Setup.
+- **xovi** is not running after a restart of the tablet (no `/tmp/qtfb.sock`):
+  `/home/root/xovi/start`, which restarts xochitl.
+- **Closing**: Prefs' Host page, Shut down - the first time it was tried on a
+  reMarkable; the log ends "[host] shut down".  AppLoad's drag down from the
+  top did nothing.
+
+What was found wrong and is not fixed is in `docs/next-steps.md`, "The
+reMarkable's pen and scroll arrows".
+
+## A Newton icon in xochitl's sidebar (planned, 2026-12-04)
+
+**Why AppLoad at all.**  xochitl, the reMarkable's own UI, is one closed
+program that owns the panel (DRM, with the e-ink waveforms worked out in its
+own user space - "Running third-party programs" above).  reMarkable offers
+no app store, no third-party app API and no setting to add a launcher icon,
+so another program has nothing to draw on unless xochitl lends it a
+framebuffer.  AppLoad, a xovi extension, is what does that: its one entry,
+"AppLoad", sits in the sidebar of My files, and each app (a folder in
+`/home/root/xovi/exthome/appload/` with `external.manifest.json` and
+`icon.png`) is started from that launcher.  The alternative - stopping
+xochitl and driving the panel ourselves - means rewriting the waveform
+engine and losing the reMarkable UI while newton runs.
+
+**What exists (looked for 2026-12-04).**  Nothing published pins a single
+AppLoad app as its own icon, starts one directly or gives it a shortcut:
+not AppLoad's README (no wiki), not the author's
+[rm-xovi-extensions](https://github.com/asivery/rm-xovi-extensions).
+AppLoad's README does describe starting an app from QML,
+`AppLoadLauncher.launchApplication(id, args, env, isWindowed)`, and the
+manifest's fields (`name`, `application`, `workingDirectory`,
+`environment`, `args`, `qtfb`, `disablesWindowedMode`, `aspectRatio`).  The
+author says not to make xovi start at boot, so the triple press after a
+restart stays whatever is done here.
+
+**The plan.**  AppLoad puts its own sidebar entry there with a QMLDiff
+patch (`.qmd`) read by **qt-resource-rebuilder** (already on the tablet)
+from `/home/root/xovi/exthome/qt-resource-rebuilder/` when xovi starts.  A
+`.qmd` of our own can do the same for one app: a "Newton" item in that
+sidebar, with the Newton icon, whose tap calls
+`AppLoadLauncher.launchApplication("newton-test", ...)` - the screen, pen
+and keyboard then work exactly as from the launcher.  It would live in
+`tools/remarkable/` (documented, installed by `package.py` beside the app);
+removing the file removes the icon, nothing of reMarkable's is changed on
+disk, and it applies only while xovi is loaded.
+
+**The catch.**  `.qmd` files are tied to the firmware: they are hashed
+against a version-specific hash table (`$XOVI_EXTHOME/rebuild_hashtable`
+after installing or updating qt-resource-rebuilder or the OS), and
+xochitl's QML changes between releases, so a patch may need redoing after
+an update (it then simply does not apply).  Model ours on AppLoad's own
+sidebar patch for the same firmware, and write the firmware version it was
+made for into the file.
+
+**Steps, when the tablet is connected** (read-only first; ask before
+installing - installing restarts xochitl, as the triple press does, so
+close any open notebook):
+1. Read the firmware version, the contents of
+   `/home/root/xovi/exthome/qt-resource-rebuilder/` (AppLoad's own `.qmd`
+   in particular) and the parts of xochitl's QML the sidebar is made of.
+2. Write the `.qmd` (QMLDiff: [asivery/qmldiff](https://github.com/asivery/qmldiff))
+   in `tools/remarkable/`, and let `package.py` install it.
+3. Install, restart xochitl, check the icon and that a tap starts
+   `newton-test`; record the firmware it was checked on here.
+
+Sources: [rm-appload](https://github.com/asivery/rm-appload),
+[rm-xovi-extensions](https://github.com/asivery/rm-xovi-extensions)
+(qt-resource-rebuilder's README),
+[Installing AppLoad](https://xovi.bearblog.dev/appload),
+[rm-appload issue #40](https://github.com/asivery/rm-appload/issues/40).
+
+## Palm rejection (2026-12-04)
+
+On the Paper Pro Move the hand resting on the glass while writing moved the
+caret: a palm landing between words was taken for a tap with a finger, and
+the next words recognised were typed there, halfway down the note.  The
+old rule only knew the Marker's contacts - a touch counted once the Marker
+had been off the glass for 800 ms, which a pause between words is.
+
+Three minutes of the raw devices, captured while writing with the hand
+resting, the Marker held above the glass, the palm put down before the pen,
+and one-finger taps (`tools/host/rmtouch.py`, which also judges the rules
+on a capture):
+
+- The Marker ("Elan marker input") holds `BTN_TOOL_PEN` while it hovers in
+  range, and between words and lines it hovers: every palm contact but one
+  began with it in range.
+- The touch screen ("Elan touch input", multitouch protocol B) gives each
+  contact's `ABS_MT_TOUCH_MAJOR` and now and then `ABS_MT_TOOL_TYPE` 2
+  (`MT_TOOL_PALM`).  Palms reported 16 to 33 - often 16 first, then 21 or
+  more tens of milliseconds later; finger taps 12 and 8 (one reached 16).
+- Two of the session's palm contacts were matched to the pen log's strokes
+  by time and length: each was taken as a tap in the middle of the note.
+
+`src/host/remarkable/PalmGuard.h` (ctest `host.PalmGuard`) now refuses a
+touch while the Marker is in range and for the hold-off after it leaves,
+and while a contact of major 21 or more (`NEWTON_RM_PALM_MAJOR`), or one
+the device calls a palm, is on the glass and for the hold-off after it
+lifts.  `QTFBPanel` reads the Marker's range where it reads the Marker
+directly (the Host page's "Read the Marker directly"; AppLoad's own pen
+events carry no hover), and the touch device beside AppLoad's touches,
+not grabbed (`NEWTON_RM_PALM=off` leaves it closed).  On the capture: the
+old rule took 8 palm contacts for the pen, the new one none, and all 14
+finger taps.  With `NEWTON_RM_TRACE` each refused touch is logged
+("[rm] touch refused: ...", "[rm] touch not the pen: ...") and the minute's
+report counts them.
+
+Tried on the Move the same day: palms no longer moved the caret, but
+after the first sentence no finger was the pen again - 4 touches were,
+then 296 were refused by the window's own rule.  It had been so before the
+change too (the morning's fourteen finger taps never reached the Newton):
+the window counts AppLoad's touch presses and releases and lets a finger
+be the pen only when the count is one, and AppLoad does not always send a
+release (seemingly not for a contact cancelled while the Marker writes),
+so the count stayed above zero.  The count is now put right from the
+touch device's own contacts (`PalmGuard::Contacts`, logged as "[rm]
+touches: N counted, M on the glass").  Tried again: taps moved the caret
+before and after a written sentence; the log shows the count corrected 15
+times in 114 s (3 counted where 2 or 1 were on the glass, 1 where none
+was), 12 touches the pen, 2 refused for the Marker's range or a palm and 34
+by the window's own rule (the Marker just up, a second finger).
 
 ## Drawing speed on the tablet (2026-10-03)
 

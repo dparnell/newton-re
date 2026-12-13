@@ -120,6 +120,132 @@ Nothing at present.
 
 ## Open
 
+
+### The reMarkable's pen and scroll arrows (2026-11-29, branch hwr_changes)
+
+Found in a user's logs and pen recordings from a Paper Pro Move
+(`docs/host-remarkable.md`, "The Paper Pro Move"; the fix the branch does
+hold is in `docs/work-log.md`, 2026-11-29).  None of these is fixed:
+
+- **The pen's map is lost and goes wrong** (`remarkable/PenFit.h`).
+  `Solve`'s determinant test is relative to the distance from the top left
+  corner, so small writing low on the page cannot be fitted: the map is
+  dropped without a word in the log and AppLoad's bunched points are the pen
+  (67% of simulated strokes of 24-pixel letters near the bottom of a Paper
+  Pro).  Late AppLoad points within the 24-pixel tolerance bend it:
+  one map learnt on the Move put points 100 pixels out on average.  In one
+  session of 894 strokes it was learnt 47 times and logged as dropped 3.
+  To do: the identity when the framebuffer is the panel's own size (AppLoad
+  then shows it 1:1); otherwise sums taken about the points' centre, the last
+  good map kept when a fit fails, a sheared map refused.
+- **Stalls in the pen**: 41% to 62% of the moving strokes, a session, have a
+  gap of 45 ms or more, often with a bunch of points after it.  Suspected,
+  not proven: the pen overlay sends AppLoad an update for nearly every pen
+  event (14,400 in 131 s) with a blocking `send`.  To do: join the overlay's rectangles, then measure; the
+  device's own timestamps after that.  (Smoothed by hand the same strokes
+  read no better in Printing: this is for the feel of the ink, which the user
+  finds sluggish.)  Positions are also rounded to a panel pixel
+  (`QTFBPanel::ReadPen`), and at 1024 pixels and more the tablet driver
+  reads half a pixel (`RawPerPixel`).
+- **Palm rejection** (2026-12-04): `PalmGuard.h` and the finger count
+  corrected from the touch device - tried on the Move and working (palms
+  kept out, finger taps move the caret; `docs/host-remarkable.md`, "Palm
+  rejection").  Only on the Move so far: the Paper Pro's touch sizes are
+  not measured (`tools/host/rmtouch.py` would show them).  In
+  the same day's last session the map was learnt badly again (x = 1.1841 u
+  ... - 25.4, then dropped and relearnt 36 pixels out in x) - the item
+  above, now seen on the Move with the framebuffer the panel's own size
+  (954 x 1696).  Done the same day, also untried on the tablet: there the
+  map is now the identity from the start and kept (`PenFit::SetIdentity`;
+  three pairs in a row off by more than 24 pixels go back to learning;
+  `NEWTON_RM_PEN_LEARN=1` learns it anyway).  The Paper Pro at its own
+  1620 x 2160 gets the same; other framebuffer sizes still learn, with the
+  faults listed above.
+- **The button bar's scroll arrows run on**: a tap on them held 130 ms scrolls
+  two pages, 250 ms three, 500 ms five (30 and 70 ms one), so a new note's
+  top goes past the top of the screen.  At 320 x 480 and on the ROM image
+  too: the ROM's loop has no pacing of its own (`upButton`, `downButton`,
+  `romsrc/objects/shared/frames.ns`), as `abstractArrow`'s had not (paced
+  2026-10-25).  To do: the same pacing, a DEVIATION, and a ctest.
+- **An image larger than the panel** (330 x 568 at 3x on 954 x 1696) is shrunk
+  by AppLoad, blurred, with blank rows at the top and bottom.  newton only
+  logs it.
+- **AppLoad's drag down from the top centre** did not close newton on the
+  Move, with the Marker or a finger (software 3.29.1.0); the cause is not
+  known.
+- **"the machine has not run a task for 10 seconds"** is logged while newton
+  is merely idle.
+
+### Four ctests that fail on main under Linux (seen 2026-12-04)
+
+Run alone, on main (758d4e62) as on hwr_changes, with the same Linux
+build: `packages.PackageManager` (a segfault before any output),
+`host.NewtonPhoneCall`, `host.NewtonHostPrinter` (so `.check` does not
+run) and `host.NewtonROMFreeFidelity` ("every difference accounted for"
+not printed).  Not yet looked into.  Under `-j16`, `host.ROMSourceRoundTrip`
+and `tools.ReplayMetrics` can also time out; alone they pass.
+
+### A Newton icon in the reMarkable's sidebar (planned, 2026-12-04)
+
+Owner asked for it: a QMLDiff patch for qt-resource-rebuilder that puts a
+"Newton" item in xochitl's sidebar and starts `newton-test` through
+AppLoad.  Why, what exists, the firmware catch and the steps:
+`docs/host-remarkable.md`, "A Newton icon in xochitl's sidebar".  Waiting
+on the tablet being connected (read-only look first; ask before installing).
+
+### Rosetta against the ROM (2026-12-04, branch hwr_changes)
+
+`docs/recognition/README.md`, "Rosetta against the ROM": record a session's
+engine calls, play them through both engines, compare.  The first session
+now matches the ROM word for word after the `SegmentWordXGap` fix.  Next:
+run every recorded session through it (the reMarkable pen logs in
+`newton-re_data/move-20261204/`) and chase each difference the same way;
+then the cursive engine (ParaGraph) wants the same treatment.  Without
+root, `tools/newton-rom/analysis/unicorn-local.sh` provides `unicorn`; with
+`-DNEWTON_UNICORN_PYTHON` ctest `tools.RosettaCalls` runs the ROM side.
+
+### "the" read as "tke" (2026-12-04, branch hwr_changes) - explained
+
+The first session logged with "Log handwriting" on the Move: "The quick
+brown fox jumped over the lazy fox." printed three times, read "Tke quick
+brown fox Jumped over tke lazy Ox", "The quick brown fox Jumped over tke
+lazy fox.", "The QUICK bown fox Jumped over tke lazy fox." (20 of 27 words
+exactly).  The desktop replay over the session's own store copy reads the
+same.  The trace's kinds of word (`rosetta: ... kinds:`) say why "tke" kept
+winning: the first "Tke" was a `wordlike` reading (any letters), was left
+uncorrected, and **auto-add** put it in the personal word list in memory
+(`AddWordInfo` -> `AutoAdd` -> `AddAutoAdd`; the ROM's own `AddWordInfo`
+calls `AutoAdd` at 0x00079804); from then on "tke" was a `~user` word,
+level with or ahead of "the" (`SharedAttrCommon`).  That is the ROM's
+behaviour with its default (`doAutoAdd: true`, Prefs > Text Editing
+Settings, "Add new words to Personal Word List"); correcting a word takes
+it back out (`AutoRemove`).  Nothing to fix; what is left is the first
+misreading, the writer's "h" read as "k" by the classifier, which belongs
+with the item below.
+
+### The rest of Rosetta against the ROM's code (2026-11-29)
+
+The net and its inputs are now checked against the ROM's own code for one
+sentence (`docs/recognition/README.md`, "The patternizers").  Around them -
+the cutting into letters (`Segment`, `Fragment`), `CharModifyProbs`, the
+search - nothing has been run against it, and joined letters are most of
+what is still misread.  To do first: the emulator harness
+made a documented tool in `tools/newton-rom/analysis/` (it is scratch work
+now, against the project rule).  Where a
+written word must be kept for a test, it is not the user's own.
+
+### Tests that fail on main (2026-11-29, Linux, clang 18)
+
+- `host.NewtonHostPrinter` ("card: the Names file: waited in vain") and
+  `host.NewtonROMFreeFidelity` (Names: 12270 pixels not explained) fail on
+  758d4e62 (the card items), which is suspected: the printer test passes on
+  its parent; the fidelity test was not run there.  Nothing was traced.
+- `host.NewtonPhoneCall`: the second call never becomes active, on 758d4e62
+  and its parent.
+- `packages.PackageManager` crashes in `TestPackagePipe` on 758d4e62 and passes on
+  its parent (Release builds; see below).
+- `host.ROMSourceRoundTrip` took 278 s of its 300 alone, and timed out beside others.
+
 ### Faster ctests (proposed 2026-12-11, for a branch of its own)
 
 A full `ctest -j6` on Linux is about 30 minutes (70 of test time); the
@@ -361,7 +487,7 @@ cases and tests on a store (no Apple test suites, no `'tstp` parts),
   Einstein build (an image it wrote, one of ours opened in it).
 - How well the recognisers read synthetic writing: the ROM's accuracy
   harness now measures it (`tools/recognition/replaymetrics.py compare`:
-  on "ton to on no it" ParaGraph has all five right first, Rosetta three);
+  on "ton to on no it" ParaGraph has all five right first, Rosetta four);
   a perfectly round "c" ties every reading in Rosetta.  Left: recording
   real ink with its labels (the tool's writer makes synthetic lower-case
   a-z only), and the shapes and field control strings untested.  An

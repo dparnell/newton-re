@@ -5,7 +5,10 @@
 // scaled into the middle of the landscape screen) and for the plain one
 // (the framebuffer square on the panel); a pair that disagrees - the tablet
 // turned - drops it, and it is learnt again for the new geometry; noise of
-// a few pixels is taken.
+// a few pixels is taken.  The identity set for a framebuffer the panel's
+// size is ready at once, kept through late points of up to the tolerance
+// and single far ones, and given up for learning after three far pairs in a
+// row.
 #include "../PenFit.h"
 
 #include <stdio.h>
@@ -114,6 +117,28 @@ main()
 		Learn(fit, Square, 0);
 	EXPECT(fit.Ready());
 	EXPECT(Maps(fit, Square, 0.01));
+	// the identity (the framebuffer the panel's size): ready before any pair
+	PenFit fixed;
+	fixed.SetIdentity();
+	EXPECT(fixed.Ready() && fixed.Fixed());
+	EXPECT(Maps(fixed, Square, 0));
+	// late AppLoad points, within the tolerance, do not bend it
+	EXPECT(fixed.Add(300, 900, 320, 910));
+	EXPECT(fixed.Add(1200, 1000, 1185, 990));
+	EXPECT(fixed.Add(700, 1500, 715, 1515));
+	EXPECT(fixed.Fixed() && Maps(fixed, Square, 0));
+	// nor do two far ones in a row, a near one between them and the next
+	EXPECT(fixed.Add(800, 1100, 900, 1100));
+	EXPECT(fixed.Add(800, 1100, 900, 1100));
+	EXPECT(fixed.Add(800, 1100, 805, 1100));
+	EXPECT(fixed.Add(800, 1100, 900, 1100));
+	EXPECT(fixed.Fixed() && Maps(fixed, Square, 0));
+	// three in a row: AppLoad shows it otherwise after all - learnt
+	EXPECT(fixed.Add(800, 1100, 900, 1100));
+	EXPECT(!fixed.Add(800, 1100, 900, 1100));
+	EXPECT(!fixed.Fixed() && !fixed.Ready());
+	Learn(fixed, Turned, 0);
+	EXPECT(fixed.Ready() && Maps(fixed, Turned, 0.01));
 	if (failures == 0)
 		printf("test_PenFit: all passed\n");
 	return failures != 0;

@@ -58,6 +58,20 @@ tools/newton-rom/
     romdisasm.py          a range of rom.bin disassembled with capstone, calls and literals named from
                           symbols.txt - no Ghidra (for when the project is locked or not built);
                           build/venv/Scripts/python tools/newton-rom/analysis/romdisasm.py build/MP2x00US START END
+    rosettarom.py         the Rosetta engine's recorded calls (NEWTON_ROSETTA_CALLS) played through the
+                          ROM's own code in the Unicorn ARM emulator, its words written as W lines
+                          (--net: the classifier's and the search's stages as well); needs `unicorn`;
+                          python tools/newton-rom/analysis/rosettarom.py build/MP2x00US calls.txt -o rom.txt
+    rosettacompare.py     the reconstruction's words (src/recognition/tools/rosettacalls) beside the ROM's,
+                          word by word (--net: the first stage where they part);
+                          python tools/newton-rom/analysis/rosettacompare.py host.txt rom.txt [--net]
+                          (docs/recognition/README.md, "Rosetta against the ROM")
+    unicorn-local.sh      `unicorn` and `capstone` for the tools above without root or pip: fetches the
+                          distribution's .deb packages (apt-get download) into tmp/uc and runs Python with
+                          them; tools/newton-rom/analysis/unicorn-local.sh setup, then
+                          tools/newton-rom/analysis/unicorn-local.sh python <script> ...; configure with
+                          -DNEWTON_UNICORN_PYTHON="<repo>/tools/newton-rom/analysis/unicorn-local.sh;python"
+                          for ctest tools.RosettaCalls to run its ROM side (otherwise it says it skipped it)
     framewalk.py          a function's stack slots followed along one path as frame offsets (sp counted
                           through every sub/add/push/pop and sp-indexed load and store - capstone shows
                           `ldr rX,[sp],#-4` as `pop`, which it is not); framewalk.py build/MP2x00US START STOP
@@ -175,6 +189,7 @@ Tests (the oracle test needs the US ROM and the mpdumper output present):
 python tools/newton-rom/tests/test_demangle.py
 python tools/newton-rom/tests/test_rom.py
 build/venv/Scripts/python tools/newton-rom/tests/test_headers.py     # needs libclang
+python tools/newton-rom/tests/test_rosettacalls.py <test_Reading> <rosettacalls> [build/MP2x00US]   # ctest tools.RosettaCalls; the ROM side needs unicorn
 ```
 
 ## What the debug ROM contains

@@ -22,6 +22,7 @@
 #include "Locale.h"		// GetCurrentLocale
 #include "Frames.h"
 #include "Interpreter.h"	// GetVariable
+#include "RecogTrace.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -83,17 +84,15 @@ void	RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 TRosRecognizer*	gRosRecognizer = nil;
 
 
-// HOST ONLY: with NEWTON_TRACE_ROSETTA set in the environment, what
-// goes down to the engine and what comes back is written on the
-// standard error - which is how to see why a piece of writing was
-// read as it was, or was not read at all.
+// HOST ONLY: with NEWTON_TRACE_ROSETTA set in the environment (or the
+// Developer panel's "Log handwriting" on: RecogTrace.h), what goes down
+// to the engine and what comes back is written on the standard error -
+// which is how to see why a piece of writing was read as it was, or was
+// not read at all.
 static Boolean
 RosTracing(void)
 {
-	static int tracing = -1;
-	if (tracing < 0)
-		tracing = getenv("NEWTON_TRACE_ROSETTA") != nil ? 1 : 0;
-	return tracing != 0;
+	return RecogTracing(kTraceRosetta);
 }
 
 
@@ -441,7 +440,7 @@ RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 		group = self->fUnit;
 	if (RosTracing())
 	{
-		fprintf(stderr, "rosetta: read %lu strokes as", (unsigned long) strokes);
+		fprintf(stderr, "rosetta: %.0f ms: read %lu strokes as", RecogTraceMs(), (unsigned long) strokes);
 		for (ULong i = 0; i < count; i++)
 			fprintf(stderr, " \"%s\"/%d", words[i], (int) scores[i]);
 		fprintf(stderr, "\n");

@@ -182,14 +182,14 @@ main()
 
 		// **And this is the engine reading.**  An upright stroke crossed
 		// by a level one is a plus sign or a lower-case t, and those are
-		// the only two the trained net will have at all; a capital T
-		// comes a distant third because the cross-stroke is halfway down
-		// rather than at the top.  Everything else scores nothing.
-		EXPECT(sure == 3);
-		EXPECT(probs['+'] == 0xf100);		// 0xf1 out of 0xff: near enough certain
-		EXPECT(probs['t'] == 0xe500);
-		EXPECT(probs['T'] == 0x0100);
-		EXPECT(probs['+'] > probs['t'] && probs['t'] > probs['T']);
+		// the only two the trained net will have at all; everything else,
+		// the capital T included, scores nothing.  (The numbers are the
+		// ROM's own, its code run on an ARM emulator.)
+		EXPECT(sure == 2);
+		EXPECT(probs['+'] == 0xf400);		// 0xf4 out of 0xff: near enough certain
+		EXPECT(probs['t'] == 0xec00);
+		EXPECT(probs['T'] == 0);
+		EXPECT(probs['+'] > probs['t']);
 		EXPECT(probs['x'] == 0 && probs['o'] == 0 && probs['1'] == 0);
 
 		// the inputs really were written: the picture patternizer's
@@ -229,13 +229,13 @@ main()
 		CharBoxGetChars(cross, out, &count);
 		for (long i = 0; i < count; i++)
 			printf("  '%c' %d\n", out[i].fCode, out[i].fScore);
-		// the three the classifier believed in and nothing else - but
+		// the two the classifier believed in and nothing else - but
 		// in a new order.  The net liked the plus sign best; in a box
 		// the geometry decides, and a stroke that runs the whole height
-		// of the box is a t's or a T's, not a plus sign's, which sits
+		// of the box is a t's, not a plus sign's, which sits
 		// on the middle of the line.  (Scores: lower is better.)
-		EXPECT(count == 3);
-		EXPECT(out[0].fCode == 't' && out[1].fCode == 'T' && out[2].fCode == '+');
+		EXPECT(count == 2);
+		EXPECT(out[0].fCode == 't' && out[1].fCode == '+');
 		for (long i = 1; i < count; i++)
 			EXPECT(out[i - 1].fScore <= out[i].fScore);
 		// what it did not answer is cleared

@@ -42,6 +42,7 @@
 #include "NewtonMemory.h"
 #include "Fragment.h"
 #include "OSErrors.h"
+#include "RosettaCalls.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -83,11 +84,15 @@ RosettaCheckWordsProc	gRosCallBack = nil;
 NewtonErr
 RosettaInitialize(long xScale, long yScale, RosettaCheckWordsProc proc)
 {
+	RosettaCallsQuiet(-1000);	// host: (a throw out of an earlier call can have left it quiet)
+	RosettaCallsLine("I %ld %ld", (long) xScale, (long) yScale);	// host: the call written down (RosettaCalls.h)
 	gWordRecog = nil;
 	gRosResX = xScale;
 	gRosResY = yScale;
 	gRosCallBack = proc;
+	RosettaCallsQuiet(1);
 	RosettaAwaken();
+	RosettaCallsQuiet(-1);
 	return noErr;
 }
 
@@ -106,6 +111,7 @@ RosettaAwaken(void)
 {
 	if (gWordRecog != nil)
 		return noErr;
+	RosettaCallsLine("K");	// host
 
 	long outputs = CharInitialize(0);
 	BPNet* net = nil;
@@ -133,7 +139,9 @@ RosettaAwaken(void)
 	for (long i = 0; i < 6; i++)
 		gWordRecog->fDicts[i] = nil;
 	gWordRecog->fContextIndex = 0;
+	RosettaCallsQuiet(1);
 	RosettaInitializeValues();
+	RosettaCallsQuiet(-1);
 	return noErr;
 }
 
@@ -146,7 +154,9 @@ RosettaAwaken(void)
 NewtonErr
 RosettaQuiesce(void)
 {
+	RosettaCallsQuiet(1);
 	RosettaInitializeValues();
+	RosettaCallsQuiet(-1);
 	WordRecogSuspend(gWordRecog);
 	LEquiesant();
 	GeoCQuiesence();
@@ -163,6 +173,7 @@ RosettaSleep(void)
 {
 	if (gWordRecog == nil)
 		return noErr;
+	RosettaCallsLine("S");	// host
 
 	RosettaQuiesce();
 	if (gWordRecog->fContextIndex < 0)
@@ -185,6 +196,7 @@ RosettaSleep(void)
 NewtonErr
 RosettaInitializeValues(void)
 {
+	RosettaCallsLine("V");	// host
 	gWordRecog->fClassifyMode = kRosettaClassifyNormally;
 	SegmentIntegrated(1);
 	RosettaClearSentence();
@@ -219,6 +231,7 @@ RosettaClearSentence(void)
 void
 RosettaDontClassify(ULong what)
 {
+	RosettaCallsLine("D %lu", (unsigned long) what);	// host
 	gWordRecog->fClassifyMode = what;
 	SegmentIntegrated(what == kRosettaClassifyNormally);
 	gWordRecog->fFlags1f4 &= 0xffdfd7fe;
@@ -232,6 +245,7 @@ RosettaDontClassify(ULong what)
 NewtonErr
 RosettaGetBaseLine(Point* out)
 {
+	RosettaCallsLine("G");	// host
 	out[0].v = (short) (gWordRecog->fBaseline.top >> 16);
 	out[0].h = (short) (gWordRecog->fBaseline.left >> 16);
 	out[1].v = (short) (gWordRecog->fBaseline.bottom >> 16);
@@ -294,6 +308,7 @@ RosettaCheckWords(char** words, UniChar* scores, long* /*flags*/, ULong strokes,
 		scores[i] = (UniChar) (((unsigned int) ((0x00010000 - p) * 1000)) >> 16);
 	}
 	gRosLastConfidence = (count == 0) ? 0x3b6 : (short) scores[0];
+	RosettaCallsWords(words, scores, strokes, count);	// host
 	RosettaCheckWordsProc proc = (RosettaCheckWordsProc) gWordRecog->fCallBack;
 	proc(words, scores, strokes, count);
 }
@@ -573,6 +588,8 @@ RosettaClassify(ULong count, FPoint* points, ULong startTime, ULong endTime)
 {
 	RosStroke* volatile stroke = nil;
 	FPoint* volatile held = points;
+	RosettaCallsClassify(count, points, startTime, endTime);	// host
+	RosettaCallsQuiet(1);		// host: (its own Quiesce is not written)
 	newton_try
 	{
 		newton_try
@@ -603,11 +620,13 @@ RosettaClassify(ULong count, FPoint* points, ULong startTime, ULong endTime)
 	newton_catch_all
 	{
 		RosettaQuiesce();
+		RosettaCallsQuiet(-1);
 		rethrow;
 	}
 	end_try;
 	if (count == 0)
 		RosettaQuiesce();
+	RosettaCallsQuiet(-1);
 	return noErr;
 }
 
@@ -633,6 +652,7 @@ RosettaClassify(ULong count, FPoint* points, ULong startTime, ULong endTime)
 NewtonErr
 RosettaSetArea(RosettaAreaInfo* area)
 {
+	RosettaCallsArea(area);	// host
 	ULong mask = 0x1800000;
 	const BiGrammar* previous = gWordRecog->fContext;
 	ULong flags = area->fFlags & 0x000387bf;

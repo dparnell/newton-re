@@ -195,6 +195,9 @@ struct PanelCounts
 	long	fFullRefreshes = 0;
 	long	fOverlay = 0;
 	long	fStrokes = 0;
+	long	fTouchPen = 0;				// touches that were the pen
+	long	fTouchRefusedWindow = 0;	// refused: the Marker down or just up, a second finger
+	long	fTouchRefusedGuard = 0;		// refused: the Marker in range, a palm (PalmGuard.h)
 	int		fLastMode = -1;
 	long long	fChangedSent = 0;		// display pixels sent for what changed (ChangedRects.h)
 	long long	fChangedBounding = 0;	// what one rectangle round each frame's changes would have sent
@@ -226,6 +229,8 @@ struct PanelCounts
 	{
 		fprintf(stderr, "[rm] %.0f s: updates ink %ld ui %ld content %ld, whole-screen %ld, waveform changes %ld, full refreshes %ld, pen overlay %ld, strokes %ld\n",
 				seconds, fUpdates[0], fUpdates[1], fUpdates[2], fWholeScreen, fModeChanges, fFullRefreshes, fOverlay, fStrokes);
+		fprintf(stderr, "[rm] %.0f s: touches the pen %ld, refused %ld (the Marker down or just up, a second finger) and %ld (the Marker in range, a palm)\n",
+				seconds, fTouchPen, fTouchRefusedWindow, fTouchRefusedGuard);
 		if (fChangedFrames > 0)
 			fprintf(stderr, "[rm] %.0f s: changes in %ld frames as %ld rectangles, %lld display pixels sent where one rectangle a frame would have sent %lld (%.0f%%)\n",
 					seconds, fChangedFrames, fChangedRects, fChangedSent, fChangedBounding,
@@ -514,7 +519,10 @@ WindowThread(void)
 	// only with the Marker away - not down, and not within
 	// NEWTON_RM_TOUCH_HOLDOFF ms (800) of its last event - and a second
 	// finger ends the first one's stroke and is ignored until every finger
-	// is off the glass (a palm, or two fingers that were not meant as a tap)
+	// is off the glass (a palm, or two fingers that were not meant as a tap);
+	// nor while the Marker hovers in range or a palm-sized contact rests on
+	// the glass, or the hold-off after (the panel reads both from the
+	// devices: PalmGuard.h)
 	// (whether a touch counts at all is gTouchIsPen, which the Host
 	// preferences panel changes while newton runs)
 	const long touchHoldoffMs = EnvLong("NEWTON_RM_TOUCH_HOLDOFF", 800);
@@ -528,6 +536,10 @@ WindowThread(void)
 	PanelCounts counts;
 	auto started = std::chrono::steady_clock::now();
 	auto lastReport = started;
+	if (penLog != nil)
+		// (the clock the recognisers' traces are stamped with: recognition/RecogTrace.h)
+		fprintf(stderr, "[rm] the pen log's 0 is the host clock's %.0f ms\n",
+				std::chrono::duration<double, std::milli>(started.time_since_epoch()).count());
 	auto send = [&](long left, long top, long right, long bottom, RemarkableRefresh how)
 	{
 		gPanel->Update(left, top, right, bottom, how);
@@ -762,6 +774,22 @@ WindowThread(void)
 			else if (event.kind == RemarkableEvent::kTouchDown)
 			{
 				fingers++;
+				// (AppLoad's count put right by the device's: a release it
+				// never sent would otherwise keep every finger from being
+				// the pen for the rest of the session - PalmGuard.h)
+				long onGlass = gPanel->TouchContacts();
+				if (onGlass >= 0 && onGlass < fingers)
+				{
+					if (trace.fOn)
+						fprintf(stderr, "[rm] touches: %ld counted, %ld on the glass\n", fingers, onGlass);
+					fingers = onGlass > 1 ? onGlass : 1;		// (at least this one: a quick tap may be up already)
+					if (fingers == 1)
+					{
+						fingersRejected = false;
+						if (touchId >= 0 && event.id != touchId && !gPenDown.load())
+							touchId = -1;			// (a finger whose release was lost, no longer the pen)
+					}
+				}
 				bool markerNear = std::chrono::steady_clock::now() - penLast < std::chrono::milliseconds(touchHoldoffMs);
 				if (touchId >= 0 && event.id != touchId)
 				{
@@ -772,8 +800,30 @@ WindowThread(void)
 				}
 				else if (gTouchIsPen.load() && touchId < 0 && fingers == 1 && !fingersRejected && !gPenDown.load() && !markerNear)
 				{
-					touchId = event.id;
-					event.kind = RemarkableEvent::kPenDown;
+					// (and not while the Marker hovers or a palm rests on
+					// the glass, which the devices say: PalmGuard.h)
+					const char* refused = gPanel->TouchRefused(touchHoldoffMs);
+					if (refused == nil)
+					{
+						touchId = event.id;
+						event.kind = RemarkableEvent::kPenDown;
+						counts.fTouchPen++;
+					}
+					else
+					{
+						fingersRejected = true;		// (not the pen until every finger is off the glass)
+						counts.fTouchRefusedGuard++;
+						if (trace.fOn)
+							fprintf(stderr, "[rm] touch refused: %s\n", refused);
+					}
+				}
+				else if (gTouchIsPen.load() && touchId < 0)
+				{
+					counts.fTouchRefusedWindow++;
+					if (trace.fOn)
+						fprintf(stderr, "[rm] touch not the pen: %ld fingers%s%s%s\n", fingers,
+								fingersRejected ? ", a second finger came" : "", gPenDown.load() ? ", the pen down" : "",
+								markerNear ? ", the Marker just up" : "");
 				}
 			}
 			else if (event.kind == RemarkableEvent::kTouchMove)
@@ -785,6 +835,9 @@ WindowThread(void)
 			{
 				if (fingers > 0)
 					fingers--;
+				long onGlass = gPanel->TouchContacts();
+				if (onGlass >= 0 && onGlass < fingers)
+					fingers = onGlass;
 				if (fingers == 0)
 					fingersRejected = false;
 				if (touchId >= 0 && event.id == touchId)

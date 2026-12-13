@@ -28,6 +28,17 @@
 #include <sys/ioctl.h>
 #include <time.h>
 #include "PenFit.h"
+#include "PalmGuard.h"
+
+
+// now, in milliseconds of the monotonic clock (the window's steady_clock)
+static long long
+NowMs(void)
+{
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	return (long long) now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
 
 #define nil 0
 
@@ -106,7 +117,7 @@ public:
 										 fMode(-1), fPenDown(false), fTouchId(-1), fPenFd(-1), fPenMaxX(1), fPenMaxY(1), fPenX(0), fPenY(0),
 										 fPenTouch(false), fPenWasDown(false), fPenMoved(false), fFlipX(false), fFlipY(false), fSwapXY(false),
 										 fGlassWidth(1620), fGlassHeight(2160), fRawDownU(0), fRawDownV(0), fRawUpU(0), fRawUpV(0),
-										 fRawDownAt(0), fRawUpAt(0), fStroke(kNoStroke) {}
+										 fRawDownAt(0), fRawUpAt(0), fStroke(kNoStroke), fTouchFd(-1), fPenInRange(false), fRubberInRange(false) {}
 	virtual				~QTFBPanel() { Close(); }
 	virtual const char*	Name(void) { return "qtfb"; }
 	virtual bool		NativeSize(long* width, long* height);
@@ -124,12 +135,16 @@ public:
 	virtual void		SetDirectPen(bool direct);
 	virtual bool		DirectPen(void) { return fPenFd >= 0; }
 	virtual void		SetWakeFd(int fd) { fWakeFd = fd; }
+	virtual const char*	TouchRefused(long holdoffMs);
+	virtual long		TouchContacts(void) { ReadTouch(); return fTouchFd >= 0 ? fGuard.Contacts() : -1; }
 
 private:
 	bool				Connect(void);
 	void				Send(const QTFBClientMessage& message);
 	void				OpenPenDevice(bool asked = false);
 	bool				ReadPen(RemarkableEvent* event);
+	void				OpenTouchDevice(void);
+	void				ReadTouch(void);
 
 	int					fSocket;
 	int					fWakeFd;			// the window's wake pipe (-1 none): readable, Poll's wait ends
@@ -158,6 +173,12 @@ private:
 	bool				fPenDown;
 	int					fTouchId;			// the touch acting as the pen (NEWTON_RM_TOUCH=pen), -1 if none
 	RemarkableFolio		fFolio;				// the type folio's keys, read from its own device (Folio.h)
+	// the writing hand told from a finger (PalmGuard.h): the Marker's
+	// hovering from its own device (read directly only), the contacts'
+	// sizes from the touch device's, read alongside AppLoad's touches
+	PalmGuard			fGuard;
+	int					fTouchFd;
+	bool				fPenInRange, fRubberInRange;
 	bool				fPenInk = getenv("NEWTON_RM_INK_MODE") != nil && strcmp(getenv("NEWTON_RM_INK_MODE"), "ufast") == 0;
 };
 
@@ -295,7 +316,17 @@ QTFBPanel::Open(long width, long height)
 	for (size_t i = 0; i < (size_t) (fPanelWidth * fPanelHeight); i++)
 		((uint16_t*) fShm)[i] = 0xffff;				// white round the image
 	fprintf(stderr, "[host] qtfb: framebuffer %ld x %ld (key %d, %s)\n", fPanelWidth, fPanelHeight, key, name);
+	// the panel's own size: AppLoad shows it 1:1, and the Marker's points
+	// are the framebuffer's (PenFit.h; NEWTON_RM_PEN_LEARN=1 learns the map
+	// all the same)
+	const char* learn = getenv("NEWTON_RM_PEN_LEARN");
+	if (fPanelWidth == fGlassWidth && fPanelHeight == fGlassHeight && (learn == nil || strcmp(learn, "1") != 0))
+	{
+		fFit.SetIdentity();
+		fprintf(stderr, "[host] qtfb: the pen's map is 1:1 (the framebuffer is the panel's size)\n");
+	}
 	OpenPenDevice();
+	OpenTouchDevice();
 	return true;
 }
 
@@ -316,6 +347,11 @@ QTFBPanel::Close(void)
 	{
 		close(fPenFd);
 		fPenFd = -1;
+	}
+	if (fTouchFd >= 0)
+	{
+		close(fTouchFd);
+		fTouchFd = -1;
 	}
 	if (fShm != nil)
 	{
@@ -388,7 +424,11 @@ QTFBPanel::Poll(RemarkableEvent* event, long timeoutMs)
 	fFolio.Look();
 	if (fFolio.Read(event))
 		return true;
-	struct pollfd p[4];
+	ReadTouch();
+	struct pollfd p[5];
+	p[4].fd = fTouchFd;					// (-1: poll passes over it; read only for PalmGuard's state)
+	p[4].events = POLLIN;
+	p[4].revents = 0;
 	p[0].fd = fSocket;
 	p[0].events = POLLIN;
 	p[0].revents = 0;
@@ -403,7 +443,7 @@ QTFBPanel::Poll(RemarkableEvent* event, long timeoutMs)
 	p[2].revents = 0;
 	if (fFolio.Fd() < 0 && timeoutMs > 1000)
 		timeoutMs = 1000;				// (to look for the folio again)
-	if (poll(p, 4, (int) timeoutMs) <= 0)
+	if (poll(p, 5, (int) timeoutMs) <= 0)
 		return false;
 	if (p[3].fd >= 0 && (p[3].revents & POLLIN) != 0)
 	{
@@ -413,10 +453,12 @@ QTFBPanel::Poll(RemarkableEvent* event, long timeoutMs)
 		char drained[64];
 		while (read(p[3].fd, drained, sizeof(drained)) > 0)
 			;
-		bool other = (p[0].revents | p[1].revents | p[2].revents) != 0;
+		bool other = (p[0].revents | p[1].revents | p[2].revents | p[4].revents) != 0;
 		if (!other)
 			return false;
 	}
+	if (p[4].fd >= 0 && (p[4].revents & POLLIN) != 0)
+		ReadTouch();
 	if (fPenFd >= 0 && (p[1].revents & POLLIN) != 0 && ReadPen(event))
 		return true;
 	if (p[2].fd >= 0 && (p[2].revents & (POLLIN | POLLHUP | POLLERR)) != 0 && fFolio.Read(event))
@@ -559,6 +601,12 @@ QTFBPanel::ReadPen(RemarkableEvent* event)
 			{ fPenY = e.value; fPenMoved = true; }
 		else if (e.type == EV_KEY && e.code == BTN_TOUCH)
 			fPenTouch = e.value != 0;
+		else if (e.type == EV_KEY && (e.code == BTN_TOOL_PEN || e.code == BTN_TOOL_RUBBER))
+		{
+			// the Marker (either end) in range of the glass, or out of it
+			(e.code == BTN_TOOL_PEN ? fPenInRange : fRubberInRange) = e.value != 0;
+			fGuard.MarkerRange(fPenInRange || fRubberInRange, NowMs());
+		}
 		else if (e.type == EV_SYN && e.code == SYN_REPORT)
 		{
 			bool down = fPenTouch;
@@ -624,6 +672,104 @@ QTFBPanel::SetDirectPen(bool direct)
 }
 
 
+/*------------------------------------------------------------------------------
+	The touch device read alongside AppLoad's touches, for what they do not
+	carry: each contact's size and tool type, which tell the writing hand
+	from a finger (PalmGuard.h, docs/host-remarkable.md "Palm rejection").
+	The touches themselves are still AppLoad's.  It is the device with
+	multitouch positions and no pen tool ("Elan touch input"); not grabbed.
+	NEWTON_RM_PALM=off leaves it closed, NEWTON_RM_PALM_MAJOR the size that
+	is a palm (21).
+------------------------------------------------------------------------------*/
+
+void
+QTFBPanel::OpenTouchDevice(void)
+{
+	const char* palm = getenv("NEWTON_RM_PALM");
+	if (palm != nil && strcmp(palm, "off") == 0)
+		return;
+	const char* major = getenv("NEWTON_RM_PALM_MAJOR");
+	if (major != nil && atol(major) > 0)
+		fGuard.fPalmMajor = atol(major);
+	for (int i = 0; i < 16 && fTouchFd < 0; i++)
+	{
+		char path[32];
+		snprintf(path, sizeof(path), "/dev/input/event%d", i);
+		int fd = open(path, O_RDONLY | O_NONBLOCK);
+		if (fd < 0)
+			continue;
+		const size_t bits = 8 * sizeof(long);
+		unsigned long keys[(KEY_MAX + 8 * sizeof(long)) / (8 * sizeof(long))];
+		unsigned long abs[(ABS_MAX + 8 * sizeof(long)) / (8 * sizeof(long))];
+		memset(keys, 0, sizeof(keys));
+		memset(abs, 0, sizeof(abs));
+		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys);
+		ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(abs)), abs);
+		bool pen = ((keys[BTN_TOOL_PEN / bits] >> (BTN_TOOL_PEN % bits)) & 1) != 0;
+		bool multitouch = ((abs[ABS_MT_TRACKING_ID / bits] >> (ABS_MT_TRACKING_ID % bits)) & 1) != 0
+					   && ((abs[ABS_MT_POSITION_X / bits] >> (ABS_MT_POSITION_X % bits)) & 1) != 0;
+		if (pen || !multitouch)
+		{
+			close(fd);
+			continue;
+		}
+		fTouchFd = fd;
+		bool sizes = ((abs[ABS_MT_TOUCH_MAJOR / bits] >> (ABS_MT_TOUCH_MAJOR % bits)) & 1) != 0;
+		char name[128] = "";
+		ioctl(fd, EVIOCGNAME(sizeof(name)), name);
+		fprintf(stderr, "[host] qtfb: the touches' sizes from %s '%s'%s, a palm from %ld\n", path, name,
+				sizes ? "" : " (it gives none: only its palm tool)", fGuard.fPalmMajor);
+	}
+}
+
+
+void
+QTFBPanel::ReadTouch(void)
+{
+	if (fTouchFd < 0)
+		return;
+	struct input_event e;
+	ssize_t got;
+	while ((got = read(fTouchFd, &e, sizeof(e))) == (ssize_t) sizeof(e))
+	{
+		if (e.type == EV_SYN && e.code == SYN_DROPPED)
+		{
+			// the kernel's buffer overflowed: the contacts are not known -
+			// forgotten, rather than a palm kept on the glass for ever
+			PalmGuard fresh;
+			fresh.fHoldoffMs = fGuard.fHoldoffMs;
+			fresh.fPalmMajor = fGuard.fPalmMajor;
+			fresh.fMarkerNear = fGuard.fMarkerNear;
+			fresh.fMarkerLeftAt = fGuard.fMarkerLeftAt;
+			fGuard = fresh;
+		}
+		else if (e.type == EV_ABS && e.code == ABS_MT_SLOT)
+			fGuard.Slot(e.value);
+		else if (e.type == EV_ABS && e.code == ABS_MT_TRACKING_ID)
+			fGuard.TrackingId(e.value, NowMs());
+		else if (e.type == EV_ABS && e.code == ABS_MT_TOUCH_MAJOR)
+			fGuard.Major(e.value);
+		else if (e.type == EV_ABS && e.code == ABS_MT_TOOL_TYPE)
+			fGuard.ToolType(e.value);
+	}
+	if (got < 0 && errno == ENODEV)
+	{
+		close(fTouchFd);
+		fTouchFd = -1;
+	}
+}
+
+
+const char*
+QTFBPanel::TouchRefused(long holdoffMs)
+{
+	ReadTouch();						// (AppLoad's touch came by way of xochitl: the device's is here already)
+	fGuard.fHoldoffMs = holdoffMs;
+	PalmGuard::Reason reason = fGuard.Refuses(NowMs());
+	return reason == PalmGuard::kNotRefused ? nil : PalmGuard::ReasonName(reason);
+}
+
+
 // A point of the device's stroke and the one AppLoad gave for it (its
 // first or last): the map learnt from them, if they are of the same moment
 void
@@ -634,9 +780,12 @@ QTFBPanel::Pair(double u, double v, long long at, long x, long y)
 	long long ms = (long long) now.tv_sec * 1000 + now.tv_nsec / 1000000;
 	if (at == 0 || ms - at > 500)
 		return;
-	bool was = fFit.Ready();
+	bool was = fFit.Ready(), wasFixed = fFit.Fixed();
 	bool agreed = fFit.Add(u, v, (double) x, (double) y);
-	if (!agreed)
+	if (wasFixed && !fFit.Fixed())
+		fprintf(stderr, "[host] qtfb: the pen's 1:1 map disagreed with AppLoad %d times in a row (the panel's %.0f,%.0f is AppLoad's %ld,%ld): learning it\n",
+				(int) PenFit::kFixedMisses, u, v, x, y);
+	else if (!agreed)
 		fprintf(stderr, "[host] qtfb: the pen's map dropped (the panel's %.0f,%.0f is AppLoad's %ld,%ld): AppLoad's points until it is learnt again\n", u, v, x, y);
 	else if (!was && fFit.Ready())
 		fprintf(stderr, "[host] qtfb: the pen's map learnt: x = %.4f u + %.4f v + %.1f, y = %.4f u + %.4f v + %.1f - the device's points from now on\n",

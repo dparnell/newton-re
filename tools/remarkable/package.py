@@ -3,7 +3,7 @@
 (docs/host-remarkable.md):
 
     python tools/remarkable/package.py --newton <aarch64 newton> --objects <romsrc-objects.bin> -o tmp/rmpp-app/newton
-        [--display 320x480] [--name Newton] [--old-appload]
+        [--display 320x480] [--scale 3] [--name Newton] [--old-appload]
 
 OUT/ then holds
 
@@ -11,7 +11,10 @@ OUT/ then holds
                                  object file is the same bytes on every host)
     run.sh                       what AppLoad starts: newton on the internal
                                  store /home/root/newton-data/internal.store,
-                                 its output appended to newton.log beside it
+                                 its output appended to newton.log beside it,
+                                 the pen recorded to pen-<stamp>.log and the
+                                 store as it was copied to store-<stamp>.store
+                                 (the last ten kept) at each start
     external.manifest.json       AppLoad's description: qtfb on, full screen,
                                  turning with the tablet (AppLoad v0.6.0 on;
                                  --old-appload for an earlier one), the pen
@@ -37,12 +40,21 @@ RUN_SH = """#!/bin/sh
 cd "$(dirname "$0")"
 DATA=/home/root/newton-data/$(basename "$PWD")     # one store per app: each display size calibrates its own pen
 mkdir -p "$DATA/printed"
+STAMP=$(date +%Y%m%d-%H%M%S)
 echo "--- $(date) newton starting, pid $$" >> "$DATA/newton.log"
+# the store as it was before this session, beside its pen log, so that the
+# session can be replayed over it exactly (src/host/demo/penreplay.ns); the
+# last ten kept
+if [ -f "$DATA/internal.store" ]; then
+    cp "$DATA/internal.store" "$DATA/store-$STAMP.store"
+    [ -f "$DATA/internal.store.host" ] && cp "$DATA/internal.store.host" "$DATA/store-$STAMP.store.host"
+    ls -1r "$DATA"/store-*.store | tail -n +11 | while read old; do rm -f "$old" "$old.host"; done
+fi
 # the window's tracing and snapshots (kill -USR2 <pid> writes $DATA/panel-N.pgm)
-export NEWTON_RM_TRACE=1 NEWTON_RM_SNAPDIR="$DATA" NEWTON_RM_PENLOG="$DATA/pen-$(date +%Y%m%d-%H%M%S).log"
+export NEWTON_RM_TRACE=1 NEWTON_RM_SNAPDIR="$DATA" NEWTON_RM_PENLOG="$DATA/pen-$STAMP.log"
 # a test script left in $DATA runs at boot (docs/host-remarkable.md)
 [ -f "$DATA/script.ns" ] && set -- --script "$DATA/script.ns" "$@"
-exec ./newton --objects romsrc-objects.bin --display {display} --store "$DATA/internal.store" \\
+exec ./newton --objects romsrc-objects.bin --display {display}{scale} --store "$DATA/internal.store" \\
     --print-dir "$DATA/printed" "$@" >> "$DATA/newton.log" 2>&1
 """
 
@@ -53,6 +65,8 @@ def main():
     parser.add_argument("--objects", required=True)
     parser.add_argument("-o", "--out", required=True)
     parser.add_argument("--display", default="810x1080")      # the Paper Pro panel at 2x - 1:1 (1620x2160) is too small to use
+    parser.add_argument("--scale", type=int, default=0,
+                        help="panel pixels to a display pixel (newton's --scale; the Move's 318x564 wants 3)")
     parser.add_argument("--name", default="Newton")
     parser.add_argument("--old-appload", action="store_true",
                         help="for an AppLoad before v0.6.0 (September 2026): no supportsRotation, newton portrait unless "
@@ -64,7 +78,7 @@ def main():
     shutil.copy(args.newton, os.path.join(args.out, "newton"))
     shutil.copy(args.objects, os.path.join(args.out, "romsrc-objects.bin"))
     with open(os.path.join(args.out, "run.sh"), "w", newline="\n") as f:
-        f.write(RUN_SH.format(display=args.display))
+        f.write(RUN_SH.format(display=args.display, scale=" --scale %d" % args.scale if args.scale else ""))
     manifest = {"name": args.name, "application": "run.sh", "qtfb": True, "disablesWindowedMode": True}
     # the Marker read from its own device, its points mapped by what AppLoad's
     # pen events show (remarkable/PenFit.h): AppLoad's own come bunched

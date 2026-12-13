@@ -195,7 +195,15 @@ which the host had nothing behind, is gone from the list
   store file, `newton-nsprofile.txt` in the working directory with no
   store, the console on the T-Deck Pro - and a notice saying where
   (`tools/host/nsprofile.py` reads it);
-- **Clear**: its counts cleared.
+- **Clear**: its counts cleared;
+- **Log handwriting**: the recognisers' traces on the standard error (the
+  log, on a reMarkable) while it is ticked - each word Rosetta reads with
+  its ten readings and scores, the cursive reader's words, graphs and
+  answers, and each arbitration, stamped in milliseconds of the clock the
+  reMarkable's pen log is reckoned from (`recognition/RecogTrace.h`,
+  `docs/recognition/README.md` "Tracing a session"); the same as
+  `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE` and `NEWTON_TRACE_ARBITER`
+  together, switched as newton runs.
 
 Nothing on the page is kept: each tool starts off at every boot.  A new
 developer tool goes here (a control in `HostDeveloper.ns`'s panel, a

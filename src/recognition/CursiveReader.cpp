@@ -18,6 +18,7 @@
 #include "LowLevel.h"
 #include "Ortho.h"
 #include "ByteOrder.h"
+#include "RecogTrace.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,10 +29,7 @@
 Boolean
 TracingCursive(void)
 {
-	static int tracing = -1;
-	if (tracing < 0)
-		tracing = getenv("NEWTON_TRACE_CURSIVE") != nil ? 1 : 0;
-	return tracing != 0;
+	return RecogTracing(kTraceCursive);		// (or "Log handwriting": RecogTrace.h)
 }
 
 static inline short	GetBE(const UByte* p)			{ return (short) ((p[0] << 8) | p[1]); }
@@ -261,8 +259,8 @@ done:
 		int extras = 0;
 		while (extras < 8 && word->fExtra[extras] != 0)
 			extras++;
-		fprintf(stderr, "[cursive] word of strokes %d-%d (+%d more), %d points: %ld\n",
-				word->fFirst, word->fLast, extras, nPoints, err);
+		fprintf(stderr, "[cursive] word of strokes %d-%d (+%d more), %d points: %ld (at %.0f ms)\n",
+				word->fFirst, word->fLast, extras, nPoints, err, RecogTraceMs());
 	}
 	rc->fWordInfo = nil;
 	GCWDWriteRecResults(word, rc, readings, learning, err, split, 0);
