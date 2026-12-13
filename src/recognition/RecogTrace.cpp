@@ -5,9 +5,10 @@
 				(RecogTrace.h).  Nothing here is the ROM's.
 */
 
-#include <chrono>			// (before the Newton headers)
 #include "RecogTrace.h"
 #include "Recognizer.h"		// gLetterSetSelection
+#include "hal/host/Host.h"	// HostMonotonicNanoseconds: the steady clock without <chrono>,
+							// whose <locale.h> is intl's Locale.h on a case-insensitive file system
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -37,7 +38,7 @@ RecogTracing(int which)
 double
 RecogTraceMs(void)
 {
-	return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+	return (double) HostMonotonicNanoseconds() / 1e6;
 }
 
 
