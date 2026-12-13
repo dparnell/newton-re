@@ -10,6 +10,9 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
     <!-- the Newton's microphone: asked for the first time the Newton records (host/android/HostAudio.cpp) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- the Newton's TCP/IP (its web browsers), and the serial dock's port, 127.0.0.1:3679, through which a
+         computer on the USB cable installs packages (docs/host-android.md, "Installing packages") -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- the handwriting service of a Boox tablet, where there is one (host/android/HostBooxReader.cpp) -->
     <queries>

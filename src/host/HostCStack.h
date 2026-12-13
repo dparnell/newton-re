@@ -9,7 +9,8 @@
 				RtlCaptureStackBackTrace and the module's base, on a glibc
 				or macOS host backtrace() and dladdr's base of the object (<windows.h>
 				itself is kept out - its names clash with the Newton's).
-				macOS has both as well.  Elsewhere (musl) no stack:
+				macOS has both as well; Android has dladdr, and the C++
+				runtime's unwinder for the stack.  Elsewhere (musl) no stack:
 				HostCaptureCStack answers 0.
 */
 
@@ -24,6 +25,9 @@ __declspec(dllimport) void* __stdcall GetModuleHandleA(const char* name);
 #elif defined(__GLIBC__) || defined(__APPLE__)
 #include <execinfo.h>
 #include <dlfcn.h>
+#elif defined(__ANDROID__)
+#include <unwind.h>
+#include <dlfcn.h>
 #endif
 
 // The program image's base: an address minus this is the offset
@@ -33,7 +37,7 @@ HostImageBase(void)
 {
 #ifdef _WIN32
 	return (char*) GetModuleHandleA(0);
-#elif defined(__GLIBC__) || defined(__APPLE__)
+#elif defined(__GLIBC__) || defined(__APPLE__) || defined(__ANDROID__)
 	Dl_info info;
 	if (dladdr((void*) &HostImageBase, &info) != 0)
 		return (char*) info.dli_fbase;
@@ -42,6 +46,27 @@ HostImageBase(void)
 	return 0;
 #endif
 }
+
+#ifdef __ANDROID__
+struct HostUnwind
+{
+	void**	trace;
+	int		max, skip, count;
+};
+
+static inline _Unwind_Reason_Code
+HostUnwindFrame(struct _Unwind_Context* context, void* arg)
+{
+	HostUnwind* u = (HostUnwind*) arg;
+	if (u->skip > 0)
+		u->skip--;
+	else if (u->count < u->max)
+		u->trace[u->count++] = (void*) _Unwind_GetIP(context);
+	else
+		return _URC_END_OF_STACK;
+	return _URC_NO_REASON;
+}
+#endif
 
 // Up to max return addresses of the stack, the innermost first (this
 // function's own may be among them when it is not inlined),
@@ -58,6 +83,10 @@ HostCaptureCStack(void** trace, int max, int skip)
 	for (int i = skip; i < n && k < max; i++)
 		trace[k++] = all[i];
 	return k;
+#elif defined(__ANDROID__)
+	HostUnwind u = { trace, max, skip, 0 };
+	_Unwind_Backtrace(HostUnwindFrame, &u);
+	return u.count;
 #else
 	(void) trace; (void) max; (void) skip;
 	return 0;

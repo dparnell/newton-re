@@ -9,6 +9,11 @@
 				read back; the certificate's fingerprint is printed (the
 				ctest checks it is the test certificate's), and the system's
 				store must not vouch for a self-signed certificate.
+
+				test_HostTLS trust <host> <port>... only shakes hands with
+				each server and says whether the system's store vouches for
+				it: for trying a new host's TLS and certificates by hand
+				(Android's, docs/host-android.md "TLS").
 */
 
 #include "HostTLS.h"
@@ -26,6 +31,7 @@ typedef SOCKET Socket;
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <netdb.h>
 typedef int Socket;
 #define closesocket close
 #endif
@@ -77,13 +83,54 @@ Put(std::string& out, unsigned char tag, const char* name, const char* value)
 }
 
 
+// a server's handshake, and whether the system trusts it
+static void
+Trust(const char* host, const char* port)
+{
+	addrinfo hints, *found = NULL;
+	memset(&hints, 0, sizeof(hints));
+	hints.ai_family = AF_INET;
+	hints.ai_socktype = SOCK_STREAM;
+	printf("%s:%s\n", host, port);
+	if (getaddrinfo(host, port, &hints, &found) != 0)
+	{
+		Check(false, "the name looked up");
+		return;
+	}
+	Socket s = socket(AF_INET, SOCK_STREAM, 0);
+	Check(connect(s, found->ai_addr, (int) found->ai_addrlen) == 0, "connected");
+	freeaddrinfo(found);
+	HostTLS* tls = HostTLSNew(host);
+	int state = 0;
+	for (int round = 0; round < 50 && state == 0; round++)
+	{
+		state = HostTLSHandshake(tls);
+		if (!Flush(tls, s) || (state == 0 && !Receive(tls, s)))
+			break;
+	}
+	Check(state == 1, "the handshake");
+	if (state != 1)
+		printf("  %s\n", HostTLSError(tls));
+	Check(state == 1 && HostTLSSystemTrusts(tls), "the system trusts its certificate");
+	HostTLSFree(tls);
+	closesocket(s);
+}
+
+
 int
-main()
+main(int argc, char** argv)
 {
 #if defined(_WIN32)
 	WSADATA wsa;
 	WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
+	if (argc >= 4 && strcmp(argv[1], "trust") == 0)
+	{
+		Check(HostTLSAvailable() != 0, "this host has TLS");
+		for (int i = 2; i + 1 < argc; i += 2)
+			Trust(argv[i], argv[i + 1]);
+		return gFailures != 0;
+	}
 	const char* uri = getenv("NEWTON_IPP_PRINTER");
 	int port = 0;
 	if (uri == NULL || sscanf(uri, "ipps://127.0.0.1:%d", &port) != 1)

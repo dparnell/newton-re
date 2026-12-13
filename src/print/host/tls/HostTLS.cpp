@@ -358,6 +358,9 @@ HostTLSFingerprint(HostTLS* tls, char fingerprint[96])
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
 #include <openssl/evp.h>
+#ifdef __ANDROID__
+#include <dirent.h>
+#endif
 
 struct HostTLS : HostTLSBuffers
 {
@@ -386,6 +389,32 @@ TakeOpenSSLError(HostTLS* tls, const char* what)
 }
 
 
+#ifdef __ANDROID__
+// The tablet's certificate authorities: a file each, named by the hash of
+// OpenSSL before 1.0, so a directory today's OpenSSL finds nothing in by
+// itself.  Android 14 and later keep the current ones in the first place.
+static void
+TrustAndroidAuthorities(SSL_CTX* ctx)
+{
+	static const char* const places[] = { "/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts" };
+	for (const char* place : places)
+	{
+		DIR* dir = opendir(place);
+		if (dir == NULL)
+			continue;
+		int loaded = 0;
+		while (struct dirent* entry = readdir(dir))
+			if (entry->d_name[0] != '.' && SSL_CTX_load_verify_locations(ctx, (std::string(place) + "/" + entry->d_name).c_str(), NULL) == 1)
+				loaded++;
+		closedir(dir);
+		ERR_clear_error();
+		if (loaded > 0)
+			return;
+	}
+}
+#endif
+
+
 HostTLS*
 HostTLSNew(const char* serverName)
 {
@@ -398,7 +427,11 @@ HostTLSNew(const char* serverName)
 		return tls;
 	}
 	SSL_CTX_set_min_proto_version(tls->fCtx, TLS1_2_VERSION);
+#ifdef __ANDROID__
+	TrustAndroidAuthorities(tls->fCtx);
+#else
 	SSL_CTX_set_default_verify_paths(tls->fCtx);
+#endif
 	// (the certificate is judged by the caller: HostTLSSystemTrusts and a pin)
 	SSL_CTX_set_verify(tls->fCtx, SSL_VERIFY_NONE, NULL);
 	tls->fSSL = SSL_new(tls->fCtx);

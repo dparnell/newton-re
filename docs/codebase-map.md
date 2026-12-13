@@ -282,6 +282,11 @@ A cross build looks for OpenSSL only at `OPENSSL_ROOT_DIR`; the zig
 toolchain turns off CMake's linker dependency file (zig's linker crashed on
 it); a Release build for the tablet is stripped.
 
+The Android build (`docs/host-android.md`: the Viwoods, Supernote and Boox
+tablets) is `src/host/android/` and `tools/android/` (`build_apk.py`);
+`tools/android/openssl-android.sh` gives it TLS, without which mail and
+`ipps://` do not work there.
+
 ## The Host preferences panel
 
 (Prefs' **Developer** page beside it - the NewtonScript profiler's

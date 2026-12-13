@@ -192,6 +192,41 @@ meanwhile goes off then.  The clock on the screen is drawn again by its own
 idle script, up to 30 seconds after.  NOT YET: an alarm does not wake a
 suspended tablet (that wants Android's AlarmManager).
 
+## TLS
+
+Mail and `ipps://` printers want TLS, and Android has no OpenSSL an application
+may link.  `tools/android/openssl-android.sh` builds a static one with the NDK
+(OpenSSL's own release, its SHA-256 checked) and prints the options to add to
+the `cmake` line above:
+
+    ANDROID_NDK_HOME=<ndk> tools/android/openssl-android.sh
+
+Without them the build has no TLS, and a mail server that wants it cannot be
+used.  The certificate authorities trusted are the tablet's own
+(`TrustAndroidAuthorities`, `print/host/tls/HostTLS.cpp`).  To try them, the
+target `test_HostTLS` pushed to `/data/local/tmp` and run there:
+`test_HostTLS trust imap.gmail.com 993`.
+
+## A crash
+
+`adb logcat -d -s newton` has the crash report of every host: the signal, the C
+stack and the words on the stack that point into the program, as image offsets
+(`host/HostCStack.h`: `dladdr` and the C++ runtime's unwinder here).  Look an
+offset up in the unstripped `build/android/host/libnewton.so` of the same build
+with the NDK's `llvm-symbolizer --obj=<libnewton.so> <offset>`.
+
+## Installing packages
+
+The Newton's serial port is a TCP port of the tablet's own, 127.0.0.1:3679, as
+on the other hosts, so a computer on the USB cable can dock with it:
+
+    adb forward tcp:3679 tcp:3679
+    python3 tools/dock/dock.py --package <file.pkg> [--package ...] --connect 127.0.0.1:3679
+    adb forward --remove tcp:3679
+
+The manifest asks for INTERNET for this and for the Newton's TCP/IP: without it
+Android refuses an application every socket ("no serial port on 3679").
+
 ## Recording a session of writing
 
 While Prefs > Developer > **Log handwriting** is on, the pen is kept in files

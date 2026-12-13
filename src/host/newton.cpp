@@ -824,6 +824,15 @@ HostCrashed(const char* what, unsigned long code, void* where)
 			fprintf(stderr, "\n");
 		}
 	}
+#ifndef _WIN32
+	// (a fault in a library of the system's: which, and where in it)
+	{
+		Dl_info info;
+		if (dladdr(where, &info) != 0 && info.dli_fbase != base && info.dli_fname != nil)
+			fprintf(stderr, "[host] that is in %s + %#lx (%s)\n", info.dli_fname,
+				(unsigned long) ((char*) where - (char*) info.dli_fbase), info.dli_sname != nil ? info.dli_sname : "?");
+	}
+#endif
 	if (gCrashedSP != nil)
 	{
 		// (the words at the stack pointer that point into the program:
@@ -864,7 +873,10 @@ HostCrashedSignalAt(int signal, siginfo_t* info, void* context)
 	}
 #elif defined(__aarch64__) && defined(__linux__)
 	if (context != nil)
+	{
 		where = (void*) ((ucontext_t*) context)->uc_mcontext.pc;
+		gCrashedSP = (void*) ((ucontext_t*) context)->uc_mcontext.sp;
+	}
 #elif defined(__i386__) && defined(__linux__)
 	if (context != nil)
 	{

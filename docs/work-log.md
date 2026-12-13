@@ -9,6 +9,16 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-13: TLS on Android; what a crash there says (branch android_tls)
+
+`tools/android/openssl-android.sh` builds a static OpenSSL with the NDK,
+and `TrustAndroidAuthorities` (`HostTLS.cpp`) loads the tablet's own certificate
+authorities, which a directory lookup misses (the files are named by the old
+hash).  `test_HostTLS trust <host> <port>` tries a server by hand: on the Boox
+the mail servers of two providers were trusted, a self-signed certificate and
+one for another name refused.  The application asks for the INTERNET permission,
+and a crash there writes its C stack as image offsets (`docs/host-android.md`).
+
 ## 2026-12-12: the Boox's handwriting engine as a second opinion (branch boox_myscript)
 
 The tablet's own MyScript service can be asked from C++ with no Java
