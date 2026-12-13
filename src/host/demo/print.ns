@@ -76,7 +76,7 @@ printCard := func() begin
 		local before := call kids with ();
 		call tapAt with (244, 414);			// the card's Action button
 		call waitFor with ("card: the Action menu", func() call kids with () > before, func() begin
-			call tapAt with (180, 304);		// Print Name
+			call tapAt with (180, 286);		// Print Name (first of the menu, above Fax, Beam and the host's Mail)
 			call waitFor with ("card: the Print slip", func() call shows with (45, 134), func() begin
 				call printFromSlip with (nil, 2, "card", func() begin
 					Print("print: done");
