@@ -120,6 +120,24 @@ Nothing at present.
 
 ## Open
 
+### Faster ctests (proposed 2026-12-11, for a branch of its own)
+
+A full `ctest -j6` on Linux is about 30 minutes (70 of test time); the
+median host test takes 7 s, but nine take over a minute (1200 s between
+them).  Where it goes, and what might help:
+
+- `romsrc.py` builds the whole object file in single-threaded Python, once
+  for each of `host.ROMSourceEdit`, `ROMSourceFontEdit`, `ROMSourceLexiconEdit`,
+  `ROMSourceCommitted`, `ROMSourceOriginal` (100-160 s each) and
+  `ROMSourceRoundTrip` (about 380 s): profile it, or share an unedited build
+  and rebuild only what an edit touches.
+- `tools/host/fidelity.py` (`host.NewtonROMFreeFidelity`, about 220 s) boots
+  four times in turn; the boots are independent and could run at once.
+- 92 of the 198 demos walk the Setup screens first: those that do not test
+  Setup could start from a store kept after one walk.
+- `host.NewtonBeamNobody` (about 100 s) waits out the ROM's own IR "No
+  response" time: that one is the ROM's behaviour, to be left.
+
 ### The T-Deck Max (2026-11-04)
 
 Runs on the owner's board on the Pro's image; `docs/host-tdeck-max.md`, "State

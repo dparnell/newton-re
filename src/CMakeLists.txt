@@ -275,3 +275,27 @@ add_subdirectory(frames)
 add_subdirectory(os600)
 add_subdirectory(host)
 add_subdirectory(newt)
+
+# No test opens a window on the desktop of whoever runs ctest, nor makes a
+# sound: every test runs with NEWTON_SILENT (newton keeps off the
+# loudspeaker, src/host/newton.cpp) and, on X11 hosts, with DISPLAY (and
+# WAYLAND_DISPLAY) unset, so newton runs headless; the few that want a
+# window run on a private Xvfb display of their own (src/host/CMakeLists.txt's
+# NEWTON_WINDOW_RUN, tools/host/xvfbrun.sh, which sets DISPLAY again for the
+# command it runs).
+function(NewtonTestsQuiet dir)
+    get_property(tests DIRECTORY ${dir} PROPERTY TESTS)
+    if(tests)
+        set_property(TEST ${tests} DIRECTORY ${dir} APPEND PROPERTY
+                     ENVIRONMENT_MODIFICATION "NEWTON_SILENT=set:1")
+        if(UNIX AND NOT APPLE)
+            set_property(TEST ${tests} DIRECTORY ${dir} APPEND PROPERTY
+                         ENVIRONMENT_MODIFICATION "DISPLAY=unset:" "WAYLAND_DISPLAY=unset:")
+        endif()
+    endif()
+    get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+    foreach(sub IN LISTS subdirs)
+        NewtonTestsQuiet(${sub})
+    endforeach()
+endfunction()
+NewtonTestsQuiet(${CMAKE_CURRENT_SOURCE_DIR})

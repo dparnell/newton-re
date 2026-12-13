@@ -45,12 +45,15 @@ PGMDIFF = os.path.join(ROOT, "tools", "imaging", "pgmdiff.py")
 SCRIPT = os.path.join(ROOT, "src", "host", "demo", "fidelity.ns")
 
 # The steps at which the default boot (with the NIE built into the ROM
-# extension, romsrc/README.md) draws something the ROM does not, and why:
-# none since Newton Devices' AppleTalk panel came out of the Prefs list
-# (romsrc/rex/newtdev/README.md) - the NIE's icons are not in the Extras
-# drawer's Unfiled Icons, and the host's own Prefs pages (Network Printers,
-# Host, Developer) are in both boots.
+# extension, romsrc/README.md, and romsrc's own DEVIATIONs) draws something
+# the ROM does not, and why.  Newton Devices' AppleTalk panel came out of the
+# Prefs list (romsrc/rex/newtdev/README.md), the NIE's icons are not in the
+# Extras drawer's Unfiled Icons, and the host's own Prefs pages (Network
+# Printers, Host, Developer) are in both boots.  (The Names new card step
+# shows the card's own slip, which the card items leave alone.)
 EXPECTED = {
+	"cardfile": "the Names card is taller for the card items shown on it (Do not disturb's is one), "
+		"a DEVIATION in romsrc's Cardfile: CardFaceItemsHeight, docs/names-card-items.md",
 }
 
 
