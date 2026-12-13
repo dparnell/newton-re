@@ -142,6 +142,44 @@ down ends it (`docs/host-remarkable.md`, "The Paper Pro Move").  What the logs f
 and is still to do is in `docs/next-steps.md`, "The reMarkable's pen and
 scroll arrows".
 
+## 2026-12-11: every ctest passes on Linux, unseen and unheard (branch test_fixes)
+
+The owner asked for the whole ctest to pass every time, and saw a test sit
+in a window on the desktop and heard newton's start-up sound during a run.
+
+- **No window, no sound.**  Every test now runs with `NEWTON_SILENT` (new:
+  newton keeps off the loudspeaker and the microphone even with a window,
+  `host/newton.cpp`) and, on X11 hosts, with `DISPLAY` unset, so newton runs
+  headless (`src/CMakeLists.txt`'s `NewtonTestsQuiet`, which reaches a test
+  added in any directory).  The three that want the X11 window
+  (`host.NewtonWindowPen`, `host.NewtonWindowDrop`, `host.NewtonShutDown.window`)
+  run on a private Xvfb of their own, `tools/host/xvfbrun.sh` (`-displayfd`,
+  so parallel copies never meet; `NEWTON_TEST_XVFB`).  The window that sat on
+  the desktop was `host.NewtonWindowDrop`, waiting 120 s for a drop that a
+  busy desktop did not deliver; on Xvfb it passes in about a second.
+- **758d4e62 (the card items) left three tests behind.**  It made the Names
+  card view taller (`CardFaceItemsHeight`) and so the Cardfile package
+  longer, which moved every package after it in the object file's extension
+  by 0x474 bytes.  `packages.PackageManager` read a package at its ROM
+  address, found something else there, took 7.9 MB for its size and ran off
+  a buffer (a segfault with no output): it now finds the extension's packages
+  by name (`ExtensionPackage`), checks their sizes against their headers, and
+  its package-pipe check expects the ROM bug fixed by default (and the ROM's
+  count with `NEWTON_ROM_BUGS=1`) - the fix of 2026-10-06 had not reached it.
+  `host.NewtonHostPrinter`'s demo waited for the Names card at 40,206; it is
+  at 40,172 now.  `host.NewtonROMFreeFidelity` lists the Names step as an
+  expected difference, with its reason.
+- **A host bug: a call made just after another was hung up at once.**
+  `host.NewtonPhoneCall` failed now and then under load ("the second call:
+  waited in vain"; 2-3 of 12 copies beside 8 CPU hogs, `stress.py`).  The cell
+  tool polls the engine's events on a timer; the first call's end could still
+  be waiting when the transport dialled the second, and the next poll handed
+  the transport an on-hook it took for the new call's, so it hung up.  The tool
+  now forgets what is left of the last call when one is dialled, keeping a
+  ring (`THostCellTool::ForgetLastCall`).  12 of 12 after.
+- `host.ROMSourceRoundTrip` passes but took 379 s on this machine (278 s
+  elsewhere): TIMEOUT 300 -> 900.
+
 ## 2026-11-27: Card items - an application's data on a Names card
 
 NewtonOS 2.x's own extension of Names (a view definition of type
