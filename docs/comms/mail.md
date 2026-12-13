@@ -159,10 +159,12 @@ sends through, and **Settings…** and **New account**, which open the
   User name, Password.
 - Outgoing mail (SMTP): Server and Port, Security, Login, the same-login
   checkbox, and User name and Password when it is unchecked.
-- Save, Test, Remove, Keyboard and Close. Keyboard opens the keyboard for
-  the field with the caret, or for Email address when none has it. The
-  ROM's own way, a double tap on a field, is not one a user finds; on the
-  reMarkable there is no other way to type without the type folio.
+- Keyboard, Test, Save and Close, and Remove apart from them at the
+  right edge, which asks "Remove the account ...?" first
+  (`AsyncConfirm`). Keyboard opens the keyboard for the field with the
+  caret, or for Email address when none has it. The ROM's own way, a
+  double tap on a field, is not one a user finds; on the reMarkable
+  there is no other way to type without the type folio.
 - Choosing a security puts in its usual port (SMTP 465, 587 or 25; IMAP
   993 or 143; POP 995 or 110) when the port was another usual one;
   choosing POP puts in the provider's POP server (`pop.gmail.com`,

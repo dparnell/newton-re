@@ -387,8 +387,41 @@ mlSteps := [
 			and gmail.smtpSecurity = 'starttls and gmail.smtpPort = 587 and gmail.smtpAuth = 'md5 and not gmail.smtpSameLogin
 			and StrEqual(sending.user, "sender") and StrEqual(HostMailOpenPassword(sending.password), "a sending password")
 			and StrEqual(HostMailOpenPassword(gmail.inPassword), "an app password"), "it is not");
-		mlSlip:Remove();
-		call mlCheck with ("and removed", not mail:Account("someone@gmail.com"), "it is kept");
+		// the buttons along the bottom, Remove at the right edge apart from them
+		local said := "";
+		local lastRight := 0;
+		local apart := nil;
+		foreach c in mlSlip:ChildViewFrames() do
+			if c.action then begin
+				local b := c:GlobalBox();
+				said := said & c.text & " ";
+				if b.left < lastRight then said := said & "(over the one before) ";
+				apart := b.left - lastRight;
+				lastRight := b.right;
+			end;
+		call mlCheck with ("the buttons in their order", StrEqual(said, "Keyboard Test Save Close Remove "), "they are " & said);
+		call mlCheck with ("Remove apart at the right", apart > 20 and mlSlip:GlobalBox().right - lastRight < 16,
+			"it is " & apart & " from Close and " & (mlSlip:GlobalBox().right - lastRight) & " from the edge");
+		// Remove asks first: Cancel keeps the account, Remove removes it
+		local confirm := mlSlip:AskToRemove();
+		call mlCheck with ("Remove asking first", confirm and confirm.viewCObject and mail:Account("someone@gmail.com"), "it did not ask");
+		ScreenSnapshot("mail-remove.pgm");
+		confirm.confirmedValue := nil;
+		confirm:Close();
+		AddDelayedCall(next, [], 500);
+	end,
+	func(next) begin
+		local mail := GetGlobalVar('|Mail:host|);
+		call mlCheck with ("the account kept after Cancel", mail:Account("someone@gmail.com"), "it is gone");
+		local confirm := mlSlip:AskToRemove();
+		confirm.confirmedValue := true;
+		confirm:Close();
+		AddDelayedCall(next, [], 500);
+	end,
+	func(next) begin
+		local mail := GetGlobalVar('|Mail:host|);
+		call mlCheck with ("and removed once confirmed", not mail:Account("someone@gmail.com"), "it is kept");
+		call mlCheck with ("nothing to remove in a new account", not mlSlip:AskToRemove(), "it asked");
 		// an account kept before the incoming settings: in today's shape
 		local old := mail:Account("newton@example.com");
 		call mlCheck with ("an older account brought up to date", old and old.inType = 'imap and old.smtpSameLogin

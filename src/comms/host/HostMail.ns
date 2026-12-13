@@ -971,7 +971,8 @@
 		The account slip: everything about an account, over the whole
 		screen - its address and name; the incoming server (IMAP or POP)
 		and the outgoing (SMTP), each with its port, security, login method,
-		user name and password; Save, Test, Remove, Keyboard, Close
+		user name and password; Keyboard, Test, Save, Close, and Remove
+		apart from them at the right
 	----------------------------------------------------------------------*/
 
 	// the slip's views, made once (Start): a row's top runs down the slip
@@ -1069,8 +1070,8 @@
 		call PasswordLine with ('outPasswordLine, 'outShowButton);
 
 		y := y + 5;
-		foreach b in [["Save", 'Save, 40], ["Test", 'Test, 36], ["Remove", 'Remove, 52],
-					  ["Keyboard", 'OpenKeyboard, 62], ["Close", 'CloseSlip, 44]] do begin
+		foreach b in [["Keyboard", 'OpenKeyboard, 62], ["Test", 'Test, 36],
+					  ["Save", 'Save, 40], ["Close", 'CloseSlip, 44]] do begin
 			call Add with ({_proto: @226, text: b[0], action: b[1],		// protoTextButton
 				viewBounds: {left: 0, top: y, right: b[2], bottom: y + 16},
 				buttonClickScript: func() Perform(:Parent(), action, [])});
@@ -1083,6 +1084,10 @@
 				kid.viewBounds := {left: x, top: kid.viewBounds.top, right: x + w, bottom: kid.viewBounds.bottom};
 				x := x + w + 6;
 			end;
+		// (Remove apart from them, at the slip's right edge)
+		call Add with ({_proto: @226, text: "Remove", action: 'AskToRemove,
+			viewBounds: {left: -60, top: y, right: -8, bottom: y + 16}, viewJustify: 38,	// (vjParentRightH, its text centred)
+			buttonClickScript: func() :Parent():AskToRemove()});
 		y := y + 19;
 		call Add with ({_proto: @218, role: 'statusLine, text: "",
 			viewBounds: {left: 8, top: y, right: -8, bottom: y + 26}, viewJustify: 48,
@@ -1352,9 +1357,21 @@
 			if prefsPanel and prefsPanel.viewCObject then prefsPanel:Show(account.address);
 		end,
 
-		Remove: func() begin
-			if not editing then return;
-			local gone := editing;
+		// the Remove button: the account removed once confirmed; ==> the
+		// slip that asks (nil: there is nothing to remove)
+		AskToRemove: func() begin
+			if not editing then begin
+				:SetStatus("This account has not been saved: there is nothing to remove.");
+				return nil;
+			end;
+			local slip := self;
+			local address := Clone(editing);
+			AsyncConfirm("Remove the account " & address & "? Messages already received are kept.",
+				[{value: true, text: "Remove"}, {value: nil, text: "Cancel"}],
+				func(confirmed) if confirmed then slip:Remove(address));
+		end,
+
+		Remove: func(gone) begin
 			local mail := GetGlobalVar('|Mail:host|);
 			mail:RemoveAccount(gone);
 			:Load(nil);
