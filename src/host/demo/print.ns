@@ -72,7 +72,8 @@ printCard := func() begin
 	GetRoot().cardfile:AddCard('person, {name: {class: 'person, first: "Ada", last: "Lovelace"},
 		phones: ["555-1815"], address: "12 St James's Square", city: "London"});
 	call tapAt with (100, 460);				// Names
-	call waitFor with ("card: the Names file", func() call shows with (40, 206), func() begin
+	// (the card at 40,172: taller since the card items' row, 758d4e62)
+	call waitFor with ("card: the Names file", func() call shows with (40, 172), func() begin
 		local before := call kids with ();
 		call tapAt with (244, 414);			// the card's Action button
 		call waitFor with ("card: the Action menu", func() call kids with () > before, func() begin

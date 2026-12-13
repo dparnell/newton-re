@@ -99,6 +99,7 @@ private:
 	Boolean				PhoneNumberOption(char* number, long size);
 	void				Queue(ULong event);
 	void				PostQueued();
+	void				ForgetLastCall();
 
 	ULong				fEvents[8];				// the events not yet taken by the endpoint
 	long				fEventCount;
