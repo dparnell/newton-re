@@ -717,26 +717,28 @@ THostIPPConnection::Status(TPrinter* printer)
 static const TTimeout	kIPPStatusPoll = (TTimeout) (20 * kMilliseconds);
 enum { kIPPStatusPolls = 150 };
 
-NewtonErr
-HostIPPPrinterStatus(const char* uri, TPrinter* printer)
+// A Get-Printer-Attributes asked of the printer at uri and its answer read
+// into response; ==> 1 an answer, else no answer (not reached, not HTTP,
+// or none in the time).
+static int
+IPPAskPrinter(const char* uri, TPrinter* printer, HostIPPResponse& response)
 {
 	HostIPPURI where;
 	if (uri == nil || !HostIPPParseURI(uri, &where))
-		return kPR_ERR_LostContact;
+		return -1;
 	THostIPPSocket sock;
 	if (sock.Connect(&where) != kHostSocketOK)
-		return kPR_ERR_LostContact;
+		return -1;
 	unsigned char request[1024];
 	size_t bodySize = HostIPPGetPrinterState(uri, ++gIPPRequestId, request + 512, sizeof(request) - 512);
 	size_t headSize = HostIPPHTTPRequestHeader(&where, bodySize, (char*) request, 512);
 	if (bodySize == 0 || headSize == 0)
-		return kPR_ERR_NewtonError;
+		return -1;
 	memmove(request + headSize, request + 512, bodySize);
 	size_t toSend = headSize + bodySize, sent = 0;
 	unsigned char answer[4096];
 	size_t got = 0;
 	int complete = 0;
-	HostIPPResponse response;
 	Boolean connected = false;
 	for (long polls = 0; polls < kIPPStatusPolls && complete == 0; polls++)
 	{
@@ -785,7 +787,15 @@ HostIPPPrinterStatus(const char* uri, TPrinter* printer)
 		PrReleaseControl(kIPPStatusPoll, printer);
 	}
 	sock.Close();
-	if (complete != 1)
+	return complete;
+}
+
+
+NewtonErr
+HostIPPPrinterStatus(const char* uri, TPrinter* printer)
+{
+	HostIPPResponse response;
+	if (IPPAskPrinter(uri, printer, response) != 1)
 		return kPR_ERR_LostContact;
 	if (response.fHTTPStatus != 200 || response.fIPPStatus < 0 || response.fIPPStatus >= 0x0100)
 		return noErr;		// (a printer that will not say is taken to be well)
@@ -800,8 +810,70 @@ HostIPPPrinterStatus(const char* uri, TPrinter* printer)
 }
 
 
+// Whether an answer says there is no printer at the path asked: HTTP 404,
+// or IPP's client-error-not-found.
+static Boolean
+IPPNoPrinterThere(const HostIPPResponse& response)
+{
+	return response.fHTTPStatus == 404
+		|| (response.fHTTPStatus == 200 && response.fIPPStatus == 0x0406);
+}
+
+
+void
+HostIPPFindPath(char* uri, size_t size, TPrinter* printer)
+{
+	HostIPPURI where;
+	if (uri == nil || uri[0] == 0 || !HostIPPParseURI(uri, &where))
+		return;
+	// the last answer kept: a printer printed to again is not asked again
+	static char sAsked[320], sFound[320];
+	if (strcmp(uri, sAsked) == 0)
+	{
+		snprintf(uri, size, "%s", sFound);
+		return;
+	}
+	HostIPPResponse response;
+	if (IPPAskPrinter(uri, printer, response) != 1 || !IPPNoPrinterThere(response))
+		return;			// (there, or not reached: the job finds out which)
+	// the scheme and authority, and the path's last part
+	char base[320];
+	snprintf(base, sizeof(base), "%s", uri);
+	char* authority = strstr(base, "://");
+	char* path = (authority != nil) ? strchr(authority + 3, '/') : nil;
+	const char* rp = "";
+	if (path != nil)
+	{
+		*path = 0;
+		rp = uri + (path - base) + 1;
+	}
+	char candidates[4][320];
+	snprintf(candidates[0], sizeof(candidates[0]), "%s/ipp/%s", base, rp);
+	snprintf(candidates[1], sizeof(candidates[1]), "%s/ipp/print", base);
+	snprintf(candidates[2], sizeof(candidates[2]), "%s/ipp", base);
+	snprintf(candidates[3], sizeof(candidates[3]), "%s/", base);
+	for (int i = 0; i < 4; i++)
+	{
+		if (strcmp(candidates[i], uri) == 0)
+			continue;
+		if (IPPAskPrinter(candidates[i], printer, response) == 1 && !IPPNoPrinterThere(response)
+			&& response.fHTTPStatus == 200 && response.fIPPStatus >= 0 && response.fIPPStatus < 0x0100)
+		{
+			printf("[host] IPP: no printer at %s; printing to %s\n", uri, candidates[i]);
+			fflush(stdout);
+			snprintf(sAsked, sizeof(sAsked), "%s", uri);
+			snprintf(sFound, sizeof(sFound), "%s", candidates[i]);
+			snprintf(uri, size, "%s", candidates[i]);
+			return;
+		}
+	}
+	printf("[host] IPP: no printer at %s, nor at the usual paths\n", uri);
+	fflush(stdout);
+}
+
+
 Boolean
-HostPrinterFrameURI(RefArg printer, char* uri, size_t size)
+HostPrinterFrameURI(RefArg printer, char* uri, size_t size, TPrinter* task)
 {
 	uri[0] = 0;
 	if (!IsFrame(printer))
@@ -818,6 +890,10 @@ HostPrinterFrameURI(RefArg printer, char* uri, size_t size)
 		if (HostDNSSDResolve(name, &found, kHostDNSSDWait))
 		{
 			snprintf(uri, size, "%s", found.fURI);
+			// the path is the printer's own say-so (its TXT record's rp):
+			// looked for there, and elsewhere when it is not
+			if (task != nil)
+				HostIPPFindPath(uri, size, task);
 			return true;
 		}
 	}
@@ -859,7 +935,7 @@ THostIPPPSDriver::Open()
 	char uri[256];
 	RefVar connectInfo(fConnect->fConnectInfo);
 	RefVar printer(IsFrame(connectInfo) ? GetFrameSlot(connectInfo, RefVar(Intern((char*) "printer"))) : NILREF);
-	HostPrinterFrameURI(printer, uri, sizeof(uri));
+	HostPrinterFrameURI(printer, uri, sizeof(uri), fPrinter);
 	if (fConnection == nil)
 		fConnection = new THostIPPConnection;
 	RefVar name(IsFrame(printer) ? GetFrameSlot(printer, RefVar(Intern((char*) "name"))) : NILREF);
@@ -999,7 +1075,7 @@ IPPServiceForPCL(ThpPCL* driver, TOptionArray* options)
 	char uri[256];
 	RefVar connectInfo(driver->fConnect->fConnectInfo);
 	RefVar printer(IsFrame(connectInfo) ? GetFrameSlot(connectInfo, RefVar(Intern((char*) "printer"))) : NILREF);
-	if (!HostPrinterFrameURI(printer, uri, sizeof(uri)))
+	if (!HostPrinterFrameURI(printer, uri, sizeof(uri), driver->fPrinter))
 		uri[0] = 0;
 	gPCLDriver = driver;
 	gPCLTicket = HostIPPNewTicket();
@@ -1012,6 +1088,7 @@ IPPServiceForPCL(ThpPCL* driver, TOptionArray* options)
 		RefVar name(IsFrame(printer) ? GetFrameSlot(printer, RefVar(Intern((char*) "name"))) : NILREF);
 		driver->fError = HostIPPCheckTrust(uri[0] != 0 ? uri : HostIPPPrinter(), name, driver->fPrinter, pin);
 	}
+
 	if (driver->fError == noErr)
 	{
 		THostIPPURIOption where(uri, gPCLTicket, pin);

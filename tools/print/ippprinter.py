@@ -16,14 +16,15 @@ Purpose
 Usage
     python tools/print/ippprinter.py [--port PORT] [--out DIR] [--path /ipp/print]
                                      [--status N] [--problem REASON[:N]] [--down]
-                                     [--advertise NAME [--formats ps,pcl]]
+                                     [--advertise NAME [--formats ps,pcl] [--advertise-path PATH]]
+                                     [--http-404] [--exact-formats]
                                      [-- <program> [args...]]
 
     --port   the port to listen on, on 127.0.0.1 (default 0: a free one,
              so two runs at once never meet; 631 is IPP's own)
     --out    where the documents go (default: the working directory), as
              job-N.ps (application/postscript), job-N.pcl
-             (application/vnd.hp-pcl) or job-N.bin, N counting from 1
+             (application/vnd.hp-PCL) or job-N.bin, N counting from 1
     --path   the printer's path in its URI (default /ipp/print)
     --status the IPP status-code to answer a Print-Job with (default 0,
              successful-ok; e.g. 0x040a document-format-not-supported, to
@@ -40,7 +41,18 @@ Usage
     --advertise the program finds the printer on the network by this name
              instead of being given it (NEWTON_FOUND_PRINTERS, which the
              host's DNS-SD layer takes in place of a browse); --formats
-             what it says it takes
+             what it says it takes; --advertise-path the path it says it
+             is at, when that is not --path (as the Brother HL-2170W
+             advertises rp=duerqxesz5090 and answers at /ipp/duerqxesz5090)
+    --http-404 a request to a path that is not the printer's is answered
+             HTTP 404 Not Found (as the Brother HL-2170W answers), rather
+             than IPP's client-error-not-found
+    --exact-formats a Print-Job's document-format is taken only as the
+             printer spells it (application/postscript,
+             application/vnd.hp-PCL) and refused with
+             client-error-document-format-not-supported otherwise, as the
+             Brother HL-2170W compares it (media types are meant to be
+             compared without case)
 
 Inputs / outputs
     Each request is logged as `[ipp] ...` lines: the operation and its
@@ -62,7 +74,8 @@ import sys
 import threading
 
 OPERATIONS = {0x0002: "Print-Job", 0x0004: "Validate-Job", 0x000b: "Get-Printer-Attributes"}
-FORMATS = {"application/postscript": "ps", "application/vnd.hp-pcl": "pcl"}
+FORMATS = {"application/postscript": "ps", "application/vnd.hp-PCL": "pcl"}
+FORMATS_LOWER = {k.lower(): v for k, v in FORMATS.items()}
 
 
 def log(text):
@@ -77,6 +90,8 @@ class Printer:
         self.problem = problem
         self.problem_answers = problem_answers
         self.jobs = 0
+        self.http_404 = False
+        self.exact_formats = False
         self.lock = threading.Lock()
         self.port = 0
 
@@ -195,16 +210,24 @@ def serve_connection(printer, conn):
             log("  %s = %s" % (attr_name, ", ".join(str(v) for _, v in values)))
         base = [(0x47, "attributes-charset", "utf-8"), (0x48, "attributes-natural-language", "en")]
         printer_uri = "%s://127.0.0.1:%d%s" % ("ipps" if printer.tls else "ipp", printer.port, printer.path)
+        if path != printer.path and printer.http_404:
+            conn.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            log("  no printer at %s: HTTP 404" % path)
+            return
         if path != printer.path:
             reply = answer(version, 0x0406, request_id, [(0x01, base)])		# client-error-not-found
             log("  no printer at %s" % path)
+        elif operation == 0x0002 and printer.exact_formats \
+                and attrs.get("document-format", [(0, "application/octet-stream")])[0][1] not in FORMATS:
+            reply = answer(version, 0x040a, request_id, [(0x01, base)])		# client-error-document-format-not-supported
+            log("  refused: not a format as this printer spells it")
         elif operation == 0x0002:
             fmt = attrs.get("document-format", [(0, "application/octet-stream")])[0][1]
             with printer.lock:
                 printer.jobs += 1
                 job = printer.jobs
             if printer.status == 0:
-                file_name = os.path.join(printer.out_dir, "job-%d.%s" % (job, FORMATS.get(fmt, "bin")))
+                file_name = os.path.join(printer.out_dir, "job-%d.%s" % (job, FORMATS_LOWER.get(fmt.lower(), "bin")))
                 with open(file_name, "wb") as f:
                     f.write(document)
                 log("  job %d: %d bytes of %s saved as %s" % (job, len(document), fmt, file_name.replace(os.sep, "/")))
@@ -226,7 +249,7 @@ def serve_connection(printer, conn):
                              (0x23, "printer-state", state), (0x44, "printer-state-reasons", reasons),
                              (0x22, "printer-is-accepting-jobs", 1),
                              (0x49, "document-format-supported", "application/postscript"),
-                             (0x49, "", "application/vnd.hp-pcl"), (0x49, "", "application/octet-stream")]
+                             (0x49, "", "application/vnd.hp-PCL"), (0x49, "", "application/octet-stream")]
             out = bytes(version) + struct.pack(">HI", 0, request_id) + b"\x01"
             for tag, n, v in base:
                 out += attribute(tag, n, v)
@@ -284,6 +307,9 @@ def main(argv=None):
     ap.add_argument("--advertise", metavar="NAME",
                     help="the program finds this printer on the network (NEWTON_FOUND_PRINTERS)")
     ap.add_argument("--formats", default="ps,pcl", help="what --advertise says it takes (ps, pcl)")
+    ap.add_argument("--advertise-path", help="the path --advertise says the printer is at (default --path)")
+    ap.add_argument("--http-404", action="store_true", help="answer a request to any other path HTTP 404 Not Found")
+    ap.add_argument("--exact-formats", action="store_true", help="refuse a document-format not spelt exactly as the printer's own")
     ap.add_argument("program", nargs=argparse.REMAINDER)
     args = ap.parse_args(argv)
     program = args.program
@@ -295,6 +321,8 @@ def main(argv=None):
         problem, _, n = args.problem.partition(":")
         answers = int(n) if n else 2
     printer = Printer(args.out, args.path, args.status, problem, answers)
+    printer.http_404 = args.http_404
+    printer.exact_formats = args.exact_formats
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
         listener.bind(("127.0.0.1", args.port))
@@ -335,9 +363,12 @@ def main(argv=None):
     if args.advertise:
         # (the host's DNS-SD layer takes this list in place of a browse:
         # src/print/host/dnssd/HostDNSSD.h)
-        env["NEWTON_FOUND_PRINTERS"] = "%s|%s|%s" % (args.advertise, uri, args.formats)
+        advertised = uri
+        if args.advertise_path:
+            advertised = "%s://127.0.0.1:%d%s" % ("ipps" if printer.tls else "ipp", printer.port, args.advertise_path)
+        env["NEWTON_FOUND_PRINTERS"] = "%s|%s|%s" % (args.advertise, advertised, args.formats)
         del env["NEWTON_IPP_PRINTER"]
-        log("advertised as %r (%s)" % (args.advertise, args.formats))
+        log("advertised as %r (%s) at %s" % (args.advertise, args.formats, advertised))
     if os.path.exists(program[0]):
         program[0] = os.path.abspath(program[0])		# (Windows will not run a relative path with slashes)
     proc = subprocess.Popen(program, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)

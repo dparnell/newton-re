@@ -984,7 +984,7 @@ if(Python3_FOUND)
         else()
             set(ipp_script print-ipp-pcl.ns)
             set(ipp_dir ${CMAKE_CURRENT_BINARY_DIR}/ipp-pcl)
-            set(ipp_format "application/vnd.hp-pcl")
+            set(ipp_format "application/vnd.hp-PCL")
             set(ipp_check --inked 1:200,150,1500,250:2000 --png ${CMAKE_CURRENT_BINARY_DIR}/ipp-pcl/page)
             set(ipp_job job-1.pcl)
         endif()
@@ -1103,7 +1103,7 @@ if(Python3_FOUND AND NEWTON_HOST_TLS)
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
     set_tests_properties(host.NewtonIPPSPCL PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED ippsclean
                          ENVIRONMENT "NEWTON_IPPS_EXPECT=unknown-trust;NEWTON_IPPS_DRIVER=pcl"
-                         PASS_REGULAR_EXPRESSION "chose IPP printer .HP PCL.*print-ipps: tapped Trust.*Print-Job to ipps://.*application/vnd.hp-pcl.*print-ipps: the printer answered 0.*print-ipps: done"
+                         PASS_REGULAR_EXPRESSION "chose IPP printer .HP PCL.*print-ipps: tapped Trust.*Print-Job to ipps://.*application/vnd.hp-PCL.*print-ipps: the printer answered 0.*print-ipps: done"
                          FAIL_REGULAR_EXPRESSION "waited in vain|fell over|FAILED|!!! Exception")
 endif()
 
@@ -1183,6 +1183,49 @@ if(Python3_FOUND)
                                  FAIL_REGULAR_EXPRESSION "waited in vain|fell over|FAILED|!!! Exception")
         endif()
     endforeach()
+endif()
+
+# a printer that is not where it says it is (print/host/HostIPPTool.h's
+# HostIPPFindPath): the fake printer advertised at /duerqxesz5090,
+# answering HTTP 404 there and printing at /ipp/duerqxesz5090, as the
+# Brother HL-2170W does, and taking a format only as it spells it
+# (application/vnd.hp-PCL: --exact-formats); added in the Network Printers
+# panel, the job finds it at /ipp/<its path> and prints
+if(Python3_FOUND)
+    set(wrong_dir ${CMAKE_CURRENT_BINARY_DIR}/print-WrongPath)
+    add_test(NAME host.NewtonPrintWrongPath.clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${wrong_dir})
+    add_test(NAME host.NewtonPrintWrongPath.mkdir COMMAND ${CMAKE_COMMAND} -E make_directory ${wrong_dir})
+    set_tests_properties(host.NewtonPrintWrongPath.clean PROPERTIES FIXTURES_SETUP printWrongPathclean)
+    set_tests_properties(host.NewtonPrintWrongPath.mkdir PROPERTIES FIXTURES_SETUP printWrongPathclean DEPENDS host.NewtonPrintWrongPath.clean)
+    add_test(NAME host.NewtonPrintWrongPath
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/print/ippprinter.py --port 0 --out ${wrong_dir}/out
+                     --path /ipp/duerqxesz5090 --advertise-path /duerqxesz5090 --http-404 --exact-formats
+                     --advertise "Office Laser"
+                     -- $<TARGET_FILE:newton> --display 320x480 --headless 200 --store ${wrong_dir}/store
+                     --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/print-addprinter.ns
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(host.NewtonPrintWrongPath PROPERTIES TIMEOUT 300 FIXTURES_REQUIRED printWrongPathclean FIXTURES_SETUP printWrongPathfirst
+                         PASS_REGULAR_EXPRESSION "no printer at /duerqxesz5090: HTTP 404.*IPP: no printer at ipp://127.0.0.1:[0-9]+/duerqxesz5090. printing to ipp://127.0.0.1:[0-9]+/ipp/duerqxesz5090.*job 1: [0-9]+ bytes .*saved.*print-addprinter: done.*1 job.s.. the program answered 0"
+                         FAIL_REGULAR_EXPRESSION "waited in vain|fell over|FAILED|!!! Exception")
+    add_test(NAME host.NewtonPrintWrongPath.check
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/print/jobcheck.py ${wrong_dir}/out/job-1.pcl --pages 1 --inked 1:200,150,1500,250:2000)
+    set_tests_properties(host.NewtonPrintWrongPath.check PROPERTIES PASS_REGULAR_EXPRESSION "jobcheck: passed" FIXTURES_REQUIRED printWrongPathfirst)
+endif()
+
+# the ROM's network chooser when the only printer found takes HP PCL: its
+# list stays empty and the host says the printer is in the Network Printers
+# panel (print/host/HostNetworkPrinters.cpp's hint); and the host's log
+# says what the lookup found (print/host/dnssd/HostDNSSD.cpp)
+if(Python3_FOUND)
+    add_test(NAME host.NewtonPrintNetworkPCLOnly
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/print/ippprinter.py --port 0
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/print-NetworkPCLOnly --advertise "Office Laser" --formats pcl
+                     -- $<TARGET_FILE:newton> --display 320x480 --headless 120
+                     --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/print-network-pcl.ns
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(host.NewtonPrintNetworkPCLOnly PROPERTIES TIMEOUT 200
+                         PASS_REGULAR_EXPRESSION "printers on the network .NEWTON_FOUND_PRINTERS.: 1 found.*Office Laser at ipp://127.0.0.1:[0-9]+/ipp/print .PCL.*print-network-pcl: told: No PostScript printer was found on the network. Office Laser takes HP PCL: add it in Prefs, under Network Printers.*print-network-pcl: done"
+                         FAIL_REGULAR_EXPRESSION "waited in vain|fell over|FAILED|!!! Exception")
 endif()
 
 # the host's printer (print/host/HostPrinter.h): a note and a Names card

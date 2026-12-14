@@ -86,6 +86,9 @@ TPSPAPDriver::Open()
 		fflush(stdout);
 		return fError = kPR_ERR_NotFound;
 	}
+	// its path is its own say-so: looked for there, and elsewhere when it
+	// is not (HostIPPFindPath)
+	HostIPPFindPath(found.fURI, sizeof(found.fURI), fPrinter);
 	THostIPPConnection* connection = (THostIPPConnection*) fHostConnection;
 	if (connection == nil)
 		fHostConnection = connection = new THostIPPConnection;

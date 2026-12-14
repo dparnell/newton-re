@@ -38,7 +38,7 @@ replaces `NEWTON_IPP_PRINTER`, and the host's DNS-SD layer
 `--formats` is what it says it takes (default `ps,pcl`).
 
 **Outputs:** each job as `DIR/job-N.ps` (application/postscript),
-`job-N.pcl` (application/vnd.hp-pcl) or `job-N.bin`; `[ipp] ...` log lines
+`job-N.pcl` (application/vnd.hp-PCL) or `job-N.bin`; `[ipp] ...` log lines
 (the operation, its attributes, what was saved, the answer) interleaved with
 the program's output; the program's exit status.  Without a program it
 serves until interrupted - e.g. `python tools/print/ippprinter.py --port 6310`

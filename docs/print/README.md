@@ -219,6 +219,54 @@ Two ways to find a printer on the network and print to it, both by the owner's d
 
 Tests: ctest `print.HostDNSSD` (an injected list, canned mDNS answers - every record kind, compressed names, a dot inside an instance's name, an answer with no address record, a cut-off packet - and a real browse of the local network, which must finish whatever it finds; `NEWTON_TEST_MDNS=1` also asks the mDNS question on the real link and lists what it finds); ctests `host.NewtonPrintNetworkChooser` (`src/host/demo/print-network.ns`: the chooser driven with the pen, the PostScript job checked by `.check`) and `host.NewtonPrintAddPrinter` (`print-addprinter.ns`: the panel, its HP PCL printer added), each then `.restart` on the same store, the printer still chosen and the note printed again (the fake printer on a new port: found again by its name); and `host.NewtonPrintAddPrinter.remove` and `.removed` (`print-removeprinter.ns`): the printer taken away in the panel, and after a restart still gone and not in the Print slip's printer picker.
 
+**A printer that is not where it says it is** (HOST EXTENSION,
+`HostIPPFindPath`, `print/host/HostIPPTool.h`).  A printer's advertised
+path (its TXT record's `rp`) is not always where it answers: the Brother
+HL-2170W advertises `rp=duerqxesz5090` and answers HTTP 404 there, its IPP
+being at `/ipp/duerqxesz5090` (and `/ipp`, `/ipp/port1`, `/BINARY_P1`,
+`/`) - found 2026-12-04 when the owner's printed nothing from the
+reMarkable ("the printer answered 404").  So before a job goes to a printer
+found on the network - one added in the panel (`HostPrinterFrameURI`) or
+chosen in the network chooser (`TPSPAPDriver::Open`) - it is asked a
+Get-Printer-Attributes at its advertised URI, and when there is no printer
+there (HTTP 404, or IPP's client-error-not-found) at `/ipp/<rp>`,
+`/ipp/print`, `/ipp` and `/`; the first that answers successful-* is used
+and logged (`[host] IPP: no printer at ...; printing to ...`), and kept,
+so the next job does not ask again.  A URI given by hand (`--ipp-printer`,
+a printer's `hostURI`) is used as it is.  Test: ctest
+`host.NewtonPrintWrongPath` (`ippprinter.py --path /ipp/duerqxesz5090
+--advertise-path /duerqxesz5090 --http-404`: the Brother's behaviour),
+`.check` the job.
+
+**The PCL format's name.**  A PCL job is sent as
+`application/vnd.hp-PCL`, IANA's registered spelling.  It was
+`application/vnd.hp-pcl`; media types are meant to be compared without
+case, but the same Brother compares exactly and refused the lowercase one
+(`client-error-document-format-not-supported`, 0x040a - its
+`document-format-supported` is `application/vnd.hp-PCL` alone).
+`ippprinter.py --exact-formats` refuses as it does, and
+`host.NewtonPrintWrongPath` uses it.
+
+**Which printers the network chooser shows.**  "Choose Network LaserWriter"
+lists only the printers that take PostScript - the ROM's chooser knows
+only LaserWriters - so a PCL-only printer (the Brother above) is not in
+it; it is in the Network Printers panel, as "<name> - HP PCL".  HOST ADDITION:
+when the chooser's lookup is over with no PostScript printer but some that
+take HP PCL, the user is told where they are - "No PostScript printer was
+found on the network. Brother HL-2170W series takes HP PCL: add it in
+Prefs, under Network Printers." (`NBPGetCount` in
+`print/host/HostNetworkPrinters.cpp`, once per lookup; the slip is
+`HostPrinters.ns`'s `ChooserHint`).  Test: ctest
+`host.NewtonPrintNetworkPCLOnly` (`src/host/demo/print-network-pcl.ns`).
+
+**What a lookup found, in the log.**  Each lookup ends with a line saying
+how it looked (avahi-browse, the mDNS question, DnsServiceBrowse or
+`NEWTON_FOUND_PRINTERS`) and how many it found, then one per printer with
+its URI and the formats the host can send it: `[host] printers on the
+network (the mDNS question): 1 found` / `[host]   Brother HL-2170W series
+at ipp://192.168.1.43:631/duerqxesz5090 (PCL)`.  A printer that takes
+neither PostScript nor PCL is listed as "not offered".
+
 ## Not yet
 
 - `TLaserWriterLSDriver` and the StyleWriter group, by the owner's decision; AppleTalk itself (PAP, NBP, ADSP).
