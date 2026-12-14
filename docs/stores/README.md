@@ -1447,6 +1447,15 @@ separate transactions, churns 1200 4 KB objects to force compactions, and
 reads the store back from the file - including a transaction left under
 way, undone at the next start.
 
+**Deleted objects' bytes** (host addition). `TFlashBlock::ZapObject` clears one
+bit of a deleted or replaced object's header; its bytes stay until the block
+is compacted. `HostWipeDeletedObjects` (`stores/flash/host/HostWipe.cpp`)
+zaps them where they lie, using the size the header keeps. It does nothing
+in a transaction (an object may come back) and skips execute-in-place objects.
+The Mail transport calls it (`HostStoreWipeDeleted()`) after changing an
+account; nothing else does, so a store is otherwise written as the ROM
+writes it.
+
 ## The internal store at boot
 
 `InitPSSManager` (`stores/flash/PSSManager.cpp`) is what makes it: the

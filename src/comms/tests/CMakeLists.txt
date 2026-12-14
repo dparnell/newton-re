@@ -131,3 +131,59 @@ if(Python3_FOUND)
     add_test(NAME comms.FakemodemFaxAnswer COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/modem/fakemodem.py --self-test)
     set_tests_properties(comms.FakemodemFaxAnswer PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "fax answer self test passed")
 endif()
+
+# the host's email engine (comms/host/mail/HostMail.h): the message as it
+# is made, alone; then SMTP to tools/mail/fakemail.py with TLS from the
+# start, with STARTTLS, and plain (to this host's own address only), each
+# with a login wanted (the TLS ones over tools/print/testcerts/printer-a.pem,
+# pinned)
+# received mail read (comms/host/mail/MailMessage.h): no network in it
+add_executable(test_MailMessage test_MailMessage.cpp)
+target_link_libraries(test_MailMessage PRIVATE comms_host_mail)
+add_test(NAME comms.MailMessage COMMAND test_MailMessage)
+set_tests_properties(comms.MailMessage PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "test_MailMessage: all passed")
+# the accounts' passwords sealed (comms/host/mail/HostMailKey.h)
+add_executable(test_HostMailKey test_HostMailKey.cpp)
+target_link_libraries(test_HostMailKey PRIVATE comms_host_mail)
+if(NEWTON_HOST_TLS)
+    add_test(NAME comms.HostMailKey COMMAND test_HostMailKey)
+    set_tests_properties(comms.HostMailKey PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "test_HostMailKey: all passed")
+endif()
+add_executable(test_HostMail test_HostMail.cpp)
+target_link_libraries(test_HostMail PRIVATE comms_host_mail)
+add_test(NAME comms.HostMail COMMAND test_HostMail)
+set_tests_properties(comms.HostMail PROPERTIES TIMEOUT 30 PASS_REGULAR_EXPRESSION "test_HostMail: all passed")
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    set(mail_cert ${CMAKE_SOURCE_DIR}/../tools/print/testcerts/printer-a.pem)
+    set(mail_modes Plain:)
+    if(NEWTON_HOST_TLS)
+        list(APPEND mail_modes TLS:--tls StartTLS:--starttls)
+    endif()
+    foreach(mode ${mail_modes})
+        string(REPLACE ":" ";" parts "${mode}")
+        list(GET parts 0 name)
+        list(LENGTH parts n)
+        set(flag)
+        if(n GREATER 1)
+            list(GET parts 1 option)
+            if(option)
+                set(flag ${option} ${mail_cert})
+            endif()
+        endif()
+        add_test(NAME comms.HostMail${name}
+                 COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/fakemail.py --port 0 ${flag}
+                         --imap --pop --mailbox ${CMAKE_SOURCE_DIR}/../tools/mail/samples --user newton@example.com --password tests-only
+                         --refuse-rcpt nobody@example.com --per-connection 3 --out ${CMAKE_CURRENT_BINARY_DIR}/mail-${name}
+                         -- $<TARGET_FILE:test_HostMail> send newton@example.com tests-only)
+        set_tests_properties(comms.HostMail${name} PROPERTIES TIMEOUT 60
+                             PASS_REGULAR_EXPRESSION "received mail-1 from newton@example.com for one@example.com, two@example.com, three@example.com.*for first@example.com [^\n]*message 1 on.*for second@example.com [^\n]*message 2 on.*for third@example.com [^\n]*message 3 on.*for fourth@example.com [^\n]*message 1 on.*test_HostMail: all passed")
+    endforeach()
+    # messages too big to fetch whole: only their beginning asked for
+    add_test(NAME comms.HostMailBig
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/mail/fakemail.py --port 0 --imap --oversize 600000
+                     --mailbox ${CMAKE_SOURCE_DIR}/../tools/mail/samples --user newton@example.com --password tests-only
+                     --out ${CMAKE_CURRENT_BINARY_DIR}/mail-Big -- $<TARGET_FILE:test_HostMail> big newton@example.com tests-only)
+    set_tests_properties(comms.HostMailBig PROPERTIES TIMEOUT 60
+                         PASS_REGULAR_EXPRESSION "BODY.PEEK..<0.131072>.*test_HostMail: all passed")
+endif()

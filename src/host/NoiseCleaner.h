@@ -33,6 +33,7 @@ struct NoiseCleaner
 	static const long		kSize		= 512;			// 24 ms at 21600 Hz
 	static const long		kHop		= kSize / 2;
 	static const long		kBands		= kSize / 2 + 1;
+	static constexpr double	kPi			= 3.14159265358979323846;	// (Windows has no M_PI)
 	static constexpr float	kLeast		= 0.18f;		// the most a band is turned down (15 dB)
 	static constexpr float	kSmooth		= 0.85f;		// of a band's power, piece to piece
 	static constexpr float	kRise		= 1.006f;		// the noise, each piece it is below the band (2 dB a second)
@@ -58,7 +59,7 @@ struct NoiseCleaner
 		memset(fPower, 0, sizeof(fPower));
 		memset(fClean, 0, sizeof(fClean));
 		for (long i = 0; i < kSize; i++)
-			fWindow[i] = sinf((float) M_PI * (i + 0.5f) / kSize);		// (squared, two overlapping add up to one)
+			fWindow[i] = sinf((float) kPi * (i + 0.5f) / kSize);		// (squared, two overlapping add up to one)
 		for (long k = 0; k < kBands; k++)
 			fNoise[k] = kFirstNoise * kFirstNoise * (kSize / 2) / kOver;
 	}
@@ -169,7 +170,7 @@ struct NoiseCleaner
 		}
 		for (long length = 2; length <= kSize; length <<= 1)
 		{
-			double angle = sign * 2 * M_PI / length;
+			double angle = sign * 2 * kPi / length;
 			for (long k = 0; k < length / 2; k++)
 			{
 				float c = (float) cos(angle * k), s = (float) sin(angle * k);

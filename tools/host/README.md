@@ -204,8 +204,8 @@ lock-up was traced to `CreateTrigramHeader` asking for a ROM size.
   - `--original`, the committed tree built with `romsrc.py build --original` (less the NIE). It must match the ROM at
     every step, so any difference there is a builder or romsrc/ bug.
   - `--default`, the object file newton boots by default. It may differ only at the steps `EXPECTED` lists, each with its
-    reason (Newton Devices' AppleTalk entry in the Prefs list). An unlisted difference fails, and so does a listed one
-    that has gone.
+    reason (the Names card made taller for the card items, a romsrc DEVIATION). An unlisted difference fails, and so does
+    a listed one that has gone.
   - a second `--rom` boot, as pgmdiff's `--noise` run, so a pixel two boots of one image disagree on is not counted.
 - **Output:** each comparison and "fidelity: every difference accounted for" (exit 0), or what is not explained (exit 1);
   the snapshots and marked PNGs of the differences in `--out` (default `tmp/fidelity`).
@@ -567,6 +567,28 @@ such window or the drop is refused, and 77 (ctest's skip) with no X display.
 ctest `host.NewtonWindowDrop` (`src/host/demo/windowdrop.ns`): a package
 dropped onto the window is installed.
 
+## xvfbrun.sh - a command on a private, invisible X display
+
+`tools/host/xvfbrun.sh COMMAND [ARGS...]` starts an Xvfb of its own (which
+picks a free display number itself, `-displayfd`, so parallel runs never
+meet), runs the command with `DISPLAY` set to it and stops Xvfb afterwards,
+also when the command is stopped by a signal (ctest's timeout).
+**Inputs:** the command; `XVFB` (the server, default `Xvfb` on the path) and
+`XVFB_SCREEN` (default `1280x1024x24`). **Output:** the command's output and
+exit status; 77 (ctest's skip) when Xvfb cannot be started.
+
+    tools/host/xvfbrun.sh build/host/host/newton --display 320x480 --limit 30
+
+**Used by:** on Linux the ctests that want newton's X11 window
+(`host.NewtonWindowPen`, `host.NewtonWindowDrop`, `host.NewtonShutDown.window`)
+run through it when CMake finds Xvfb (`NEWTON_TEST_XVFB`, on by default;
+`sudo apt install xvfb`), so that no test opens a window on the desktop.
+Every other ctest runs with `DISPLAY` unset (newton runs headless), and every
+ctest with `NEWTON_SILENT` set (newton keeps off the loudspeaker and the
+microphone), so a test run is neither seen nor heard (`src/CMakeLists.txt`,
+`NewtonTestsQuiet`).  Without Xvfb those three run headless too and
+`host.NewtonWindowDrop` is skipped.
+
 ## smapswatch.py - where a Linux host's memory is, over time
 
     python3 tools/host/smapswatch.py (<pid> | --match TEXT) [--interval S] [--seconds S] [--csv FILE] [--detail GROUP]
@@ -645,6 +667,27 @@ on its undefined-behaviour checks in a build without a type, so a
 `memcpy` from nil and the like stop the program with the C stack - which
 found two of the bugs below.  What it found is in `docs/host-lp64.md`,
 "The 32-bit build under WSL".
+
+## wincheck.sh - whether the tree builds for Windows, asked on Linux
+
+    tools/host/wincheck.sh build/host/host/newtonscript [dir]
+
+Copies the working tree's files to `dir` (default `tmp/wincheck`) and
+cross-builds everything for x86-64 Windows with zig, as the release does
+(Schannel for TLS). The copy imitates a case-insensitive file system: a
+lower-case link stands beside each header whose name has a capital. Without
+them Linux hides a whole kind of failure - `<chrono>`, `<thread>`, `<map>`,
+`<string>` and `<vector>` reach `<locale.h>`, which on Windows finds
+`src/intl/Locale.h` when that directory is on the include path (`RecogTrace.cpp`
+before 47d876fe: it fails here as it did there). Run it before a pull request
+that adds or moves C++.
+
+- The first argument is a `newtonscript` built for this machine; it compiles
+  `romsrc/`. zig 0.16, cmake, ninja, rsync and python3 are wanted on `PATH`.
+- Output: `<dir>/build/host/newton.exe`, the log in `<dir>/build.log`, and each
+  failed step with its errors (exit status 1). The directory is kept, so the
+  next check builds only what changed; the first takes about ten minutes.
+- It builds; nothing is run on Windows.
 
 ## macicon.py - Newton.app's icon
 

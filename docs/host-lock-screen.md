@@ -238,6 +238,16 @@ the same off as on; both tell the 4G module first (`AT+CPOF`,
 power off is over. If the machine is still up then, the shut down is taken back
 and a slip says why: an application said no, or the board would not go.
 
+**Shutdown Newton** on the Extras Drawer's "i" button is a third way to it
+(`AskToShutDown`). That one asks "Shutdown Newton?" first, and
+once told yes puts up a box saying "End Of Line" for a second and a half before
+`ShutDown`; the box goes again if the shut down is taken back. The drawer itself
+is unchanged: it adds the global `LicenseeInfoItem` (`{item, action}`), one item
+a licensee could give, to the button's menu when it opens
+(`romsrc/objects/apps/extrasdrawer.ns`). There is room for one, so if a package
+set it first, the host leaves it alone. Ctest `host.NewtonShutDown.menu`
+(`demo/shutdownmenu.ns`).
+
 Ctests `host.NewtonShutDown` and `.window` (`demo/shutdown.ns`): the button on
 both, a function that refuses, one that holds it, and the run ending.
 
