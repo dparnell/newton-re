@@ -29,6 +29,14 @@ mpCheck := func(what, ok, why) begin
 	end;
 end;
 
+// done() once what is under way has been done: after the deferred calls
+// already waiting, the screen drawn
+mpSettled := func(done)
+	AddDeferredCall(func() begin
+		RefreshViews();
+		AddDeferredCall(done, []);
+	end, []);
+
 // the page's view of that role (toLine, ccLine, subjectLine, message)
 mpView := func(role) call findView with (GetRoot().paperroll, func(v) v.role = role);
 
@@ -114,14 +122,14 @@ mpSteps := [
 		call mpCheck with ("Email in the New button's list", there, "not there");
 		GetRoot().paperroll:Open();
 		call waitFor with ("mailpaper: the Notepad", func() GetRoot().paperroll.viewCObject, func() begin
-			AddDelayedCall(func() begin
+			call mpSettled with (func() begin
 				call tapButtonText with (GetRoot().paperroll, "New");
 				call waitFor with ("mailpaper: the New menu", pickerUp, func() begin
 					ScreenSnapshot("mailpaper-menu.pgm");
 					call mpCheck with ("Email picked from it", call pickItem with ("Email"), "not in it");
 					call waitFor with ("mailpaper: the page", func() call mpView with ('toLine), next, 20);
 				end, 20);
-			end, nil, 2000);
+			end);
 		end, 20);
 	end,
 	func(next) begin
@@ -136,8 +144,8 @@ mpSteps := [
 		local line := call mpView with ('ccLine);
 		local box := line:GlobalBox();
 		call tapAt with (box.left + 30, box.top + 14);
-		call waitFor with ("mailpaper: the people picker", func() line.pickerSlip and line.pickerSlip.viewCObject, func()
-			AddDelayedCall(func() begin
+		call waitFor with ("mailpaper: the people picker", func() line.pickerSlip and line.pickerSlip.viewCObject and line.pickerSlip.list, func()
+			call mpSettled with (func() begin
 				ScreenSnapshot("mailpaper-people.pgm");
 				local soup := GetUnionSoup("Names");
 				local cursor := Query(soup, {type: 'index, validTest: func(e) e.name and StrEqual(e.name.last, "Diaz")});
@@ -145,7 +153,7 @@ mpSteps := [
 				line.pickerSlip:Close();
 				call waitFor with ("mailpaper: the name picked on the line", func()
 					StrEqual(line.entryLine.text, "Carol Diaz"), next, 20);
-			end, nil, 1500), 20);
+			end), 20);
 	end,
 	// Tab down the page: To, From, CC, Subject, the message; Shift-Tab back
 	func(next) begin
@@ -164,8 +172,9 @@ mpSteps := [
 	func(next) begin
 		call typeText with ("the harbour at noon");
 		call waitFor with ("mailpaper: the message typed", func()
-			mpPage.data and Length(mpPage.data) > 0 and StrPos(mpPage.data[0].text, "harbour at noon", 0), func()
-			AddDelayedCall(next, nil, 1500), 30);
+			mpPage.data and Length(mpPage.data) > 0 and StrPos(mpPage.data[0].text, "harbour at noon", 0)
+			and mpPage.|Email:host| and StrFilled(mpPage.|Email:host|.subject), func()
+			call mpSettled with (next), 30);
 	end,
 	func(next) begin
 		RefreshViews();
@@ -191,7 +200,10 @@ mpSteps := [
 			ScreenSnapshot("mailpaper-action.pgm");
 			call mpCheck with ("Mail picked from it", call pickItem with ("Mail"), "not in it");
 		end, 20);
-		call waitFor with ("mailpaper: the routing slip", mpFindSlip, func() AddDelayedCall(next, nil, 2500), 30);
+		call waitFor with ("mailpaper: the routing slip", func() begin
+			local slip := call mpFindSlip with ();
+			slip and slip.subjectLine and StrFilled(slip.subjectLine.entryLine.text);
+		end, func() call mpSettled with (next), 30);
 	end,
 	func(next) begin
 		mpSlip := call mpFindSlip with ();
@@ -215,6 +227,6 @@ mpSteps := [
 mpRun := func(n)
 	if n < Length(mpSteps) then begin
 		mpStep := n;
-		call mpSteps[n] with (func() AddDelayedCall(mpRun, [n + 1], 300));
+		call mpSteps[n] with (func() AddDeferredCall(mpRun, [n + 1]));
 	end;
 call mpRun with (0);

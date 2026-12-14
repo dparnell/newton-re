@@ -85,6 +85,9 @@ set(NEWTON_SOURCES
     comms/host/HostMeshApp.cpp
     comms/host/HostServices.cpp
     comms/host/HostTCPTool.cpp
+    comms/host/mail/HostMail.cpp
+    comms/host/mail/HostMailKey.cpp
+    comms/host/mail/MailMessage.cpp
     comms/irda/IrDATool.cpp
     comms/irda/IrDscInfo.cpp
     comms/irda/IrGlue.cpp
@@ -171,6 +174,7 @@ set(NEWTON_SOURCES
     host/HostGPSNatives.cpp
     host/HostInterconnect.cpp
     host/HostKeyboard.cpp
+    host/HostMailNatives.cpp
     host/HostMeshNatives.cpp
     host/HostNatives.cpp
     host/HostOrientation.cpp
@@ -316,6 +320,7 @@ set(NEWTON_SOURCES
     print/host/HostPAPDriver.cpp
     print/host/HostPrinter.cpp
     print/host/dnssd/HostDNSSD.cpp
+    print/host/tls/HostSeal.cpp
     print/host/tls/HostTLS.cpp
     protocols/ClassInfoRegistry.cpp
     protocols/Protocols.cpp
@@ -439,6 +444,7 @@ set(NEWTON_SOURCES
     recognition/RandomWords.cpp
     recognition/RecConfig.cpp
     recognition/RecObject.cpp
+    recognition/RecogTrace.cpp
     recognition/Recognizer.cpp
     recognition/Render.cpp
     recognition/RenderTables.cpp
@@ -449,6 +455,7 @@ set(NEWTON_SOURCES
     recognition/RosRecognizer.cpp
     recognition/RosStrokes.cpp
     recognition/Rosetta.cpp
+    recognition/RosettaCalls.cpp
     recognition/SearchEasterEgg.cpp
     recognition/Segment.cpp
     recognition/ShapeDomain.cpp
@@ -550,6 +557,7 @@ set(NEWTON_SOURCES
     stores/flash/PSSManager.cpp
     stores/flash/host/HostCardFlash.cpp
     stores/flash/host/HostFlashDriver.cpp
+    stores/flash/host/HostWipe.cpp
     stores/host/HostLargeObjects.cpp
     stores/host/HostStore.cpp
     system/ConfigServer.cpp
@@ -691,7 +699,7 @@ set(NEWTON_FORWARDED
     forwarded/recognition_Domain.cpp
     forwarded/recognition_Search.cpp
 )
-set(NEWTON_GROUP_COUNT 51)
+set(NEWTON_GROUP_COUNT 52)
 set(NEWTON_GROUP_0_SOURCES
     alert/AlertDialog.cpp
     alert/AlertManager.cpp
@@ -1090,6 +1098,16 @@ set(NEWTON_GROUP_9_INCLUDES
     print/host/tls
 )
 set(NEWTON_GROUP_10_SOURCES
+    comms/host/mail/HostMail.cpp
+    comms/host/mail/HostMailKey.cpp
+    comms/host/mail/MailMessage.cpp
+)
+set(NEWTON_GROUP_10_INCLUDES
+    comms/host/mail
+    hal/host
+    print/host/tls
+)
+set(NEWTON_GROUP_11_SOURCES
     compression/ArithmeticCompression.cpp
     compression/Compression.cpp
     compression/LZCompression.cpp
@@ -1099,7 +1117,7 @@ set(NEWTON_GROUP_10_SOURCES
     forwarded/compression_UnicodeTables.cpp
     compression/ZippyCompression.cpp
 )
-set(NEWTON_GROUP_10_INCLUDES
+set(NEWTON_GROUP_11_INCLUDES
     compression
     ddk
     .
@@ -1111,7 +1129,7 @@ set(NEWTON_GROUP_10_INCLUDES
     utility
     packages
 )
-set(NEWTON_GROUP_11_SOURCES
+set(NEWTON_GROUP_12_SOURCES
     frames/ArrayNatives.cpp
     frames/Builtins.cpp
     frames/CObjectBinary.cpp
@@ -1151,7 +1169,7 @@ set(NEWTON_GROUP_11_SOURCES
     forwarded/frames_UnicodeTables.cpp
     frames/VariableLookup.cpp
 )
-set(NEWTON_GROUP_11_INCLUDES
+set(NEWTON_GROUP_12_INCLUDES
     frames
     ddk
     .
@@ -1164,22 +1182,22 @@ set(NEWTON_GROUP_11_INCLUDES
     packages
     intl
 )
-set(NEWTON_GROUP_12_SOURCES
+set(NEWTON_GROUP_13_SOURCES
     hal/DelayTimer.cpp
     hal/FIQTimer.cpp
     hal/host/HostFIQTimer.cpp
 )
-set(NEWTON_GROUP_12_INCLUDES
+set(NEWTON_GROUP_13_INCLUDES
     hal
     hal/host
     ddk
     .
     toolbox
 )
-set(NEWTON_GROUP_13_SOURCES
+set(NEWTON_GROUP_14_SOURCES
     hal/SerialChipRegistry.cpp
 )
-set(NEWTON_GROUP_13_INCLUDES
+set(NEWTON_GROUP_14_INCLUDES
     hal
     ddk
     .
@@ -1194,7 +1212,7 @@ set(NEWTON_GROUP_13_INCLUDES
     comms/host
     hal/host
 )
-set(NEWTON_GROUP_14_SOURCES
+set(NEWTON_GROUP_15_SOURCES
     hal/host/Atomic.cpp
     hal/host/Flash.cpp
     hal/host/HostFlash.cpp
@@ -1207,17 +1225,17 @@ set(NEWTON_GROUP_14_SOURCES
     hal/host/System.cpp
     hal/host/Timer.cpp
 )
-set(NEWTON_GROUP_14_INCLUDES
+set(NEWTON_GROUP_15_INCLUDES
     ddk
     .
     toolbox
 )
-set(NEWTON_GROUP_15_SOURCES
+set(NEWTON_GROUP_16_SOURCES
     hal/host/HostATA.cpp
     hal/host/HostCard.cpp
     hal/host/HostCardSocket.cpp
 )
-set(NEWTON_GROUP_15_INCLUDES
+set(NEWTON_GROUP_16_INCLUDES
     hal
     hal/host
     ddk
@@ -1230,21 +1248,21 @@ set(NEWTON_GROUP_15_INCLUDES
     protocols
     packages
 )
-set(NEWTON_GROUP_16_SOURCES
+set(NEWTON_GROUP_17_SOURCES
     hal/host/HostCellular.cpp
     hal/host/HostCellularSocket.cpp
     hal/host/HostGPS.cpp
 )
-set(NEWTON_GROUP_16_INCLUDES
+set(NEWTON_GROUP_17_INCLUDES
     hal/host
     ddk
     .
 )
-set(NEWTON_GROUP_17_SOURCES
+set(NEWTON_GROUP_18_SOURCES
     hal/host/HostIRChip.cpp
     hal/host/HostSerialChip.cpp
 )
-set(NEWTON_GROUP_17_INCLUDES
+set(NEWTON_GROUP_18_INCLUDES
     hal/host
     ddk
     .
@@ -1259,37 +1277,37 @@ set(NEWTON_GROUP_17_INCLUDES
     comms
     comms/host
 )
-set(NEWTON_GROUP_18_SOURCES
-    hal/host/HostScreen.cpp
-)
-set(NEWTON_GROUP_18_INCLUDES
-    hal/host
-    ddk
-    .
-    protocols
-    os600/user
-    os600/kernel
-    toolbox
-    memory
-    utility
-    packages
-    qd
-    frames
-    intl
-    stores
-    compression
-    sound
-)
 set(NEWTON_GROUP_19_SOURCES
-    hal/host/HostSockets.cpp
+    hal/host/HostScreen.cpp
 )
 set(NEWTON_GROUP_19_INCLUDES
     hal/host
+    ddk
+    .
+    protocols
+    os600/user
+    os600/kernel
+    toolbox
+    memory
+    utility
+    packages
+    qd
+    frames
+    intl
+    stores
+    compression
+    sound
 )
 set(NEWTON_GROUP_20_SOURCES
-    hal/host/HostSoundDriver.cpp
+    hal/host/HostSockets.cpp
 )
 set(NEWTON_GROUP_20_INCLUDES
+    hal/host
+)
+set(NEWTON_GROUP_21_SOURCES
+    hal/host/HostSoundDriver.cpp
+)
+set(NEWTON_GROUP_21_INCLUDES
     hal/host
     ddk
     .
@@ -1307,11 +1325,11 @@ set(NEWTON_GROUP_20_INCLUDES
     stores
     compression
 )
-set(NEWTON_GROUP_21_SOURCES
+set(NEWTON_GROUP_22_SOURCES
     hal/host/HostTablet.cpp
     hal/host/HostTabletDriver.cpp
 )
-set(NEWTON_GROUP_21_INCLUDES
+set(NEWTON_GROUP_22_INCLUDES
     hal/host
     ddk
     .
@@ -1350,12 +1368,13 @@ set(NEWTON_GROUP_21_INCLUDES
     print/host/tls
     testing
 )
-set(NEWTON_GROUP_22_SOURCES
+set(NEWTON_GROUP_23_SOURCES
     host/FactorySoups.cpp
     host/HostCards.cpp
     host/HostCellularNatives.cpp
     host/HostGPSNatives.cpp
     host/HostInterconnect.cpp
+    host/HostMailNatives.cpp
     host/HostMeshNatives.cpp
     host/HostNatives.cpp
     host/HostStores.cpp
@@ -1363,7 +1382,7 @@ set(NEWTON_GROUP_22_SOURCES
     host/HostViews.cpp
     host/HostWifi.cpp
 )
-set(NEWTON_GROUP_22_INCLUDES
+set(NEWTON_GROUP_23_INCLUDES
     host
     stores/flash
     hal/host
@@ -1403,13 +1422,14 @@ set(NEWTON_GROUP_22_INCLUDES
     print/host/dnssd
     print/host/tls
     thirdparty/nie
+    comms/host/mail
 )
-set(NEWTON_GROUP_23_SOURCES
+set(NEWTON_GROUP_24_SOURCES
     host/HostKeyboard.cpp
     host/HostOrientation.cpp
     host/HostPackages.cpp
 )
-set(NEWTON_GROUP_23_INCLUDES
+set(NEWTON_GROUP_24_INCLUDES
     newt
     ddk
     .
@@ -1449,8 +1469,9 @@ set(NEWTON_GROUP_23_INCLUDES
     power
     host
     thirdparty/nie
+    comms/host/mail
 )
-set(NEWTON_GROUP_24_SOURCES
+set(NEWTON_GROUP_25_SOURCES
     ink/CICCodeBook.cpp
     ink/CICConvert.cpp
     ink/CICDecoder.cpp
@@ -1462,7 +1483,7 @@ set(NEWTON_GROUP_24_SOURCES
     ink/InkShapes.cpp
     ink/InkStrokes.cpp
 )
-set(NEWTON_GROUP_24_INCLUDES
+set(NEWTON_GROUP_25_INCLUDES
     ink
     ddk
     .
@@ -1501,29 +1522,13 @@ set(NEWTON_GROUP_24_INCLUDES
     print/host/tls
     testing
 )
-set(NEWTON_GROUP_25_SOURCES
+set(NEWTON_GROUP_26_SOURCES
     intl/Coordinates.cpp
     intl/Dates.cpp
     intl/LexParse.cpp
     intl/Locale.cpp
     intl/NumberFormat.cpp
     intl/RepeatText.cpp
-)
-set(NEWTON_GROUP_25_INCLUDES
-    intl
-    ddk
-    .
-    frames
-    memory
-    os600/user
-    os600/kernel
-    toolbox
-    utility
-    protocols
-    packages
-)
-set(NEWTON_GROUP_26_SOURCES
-    intl/Meetings.cpp
 )
 set(NEWTON_GROUP_26_INCLUDES
     intl
@@ -1537,19 +1542,35 @@ set(NEWTON_GROUP_26_INCLUDES
     utility
     protocols
     packages
+)
+set(NEWTON_GROUP_27_SOURCES
+    intl/Meetings.cpp
+)
+set(NEWTON_GROUP_27_INCLUDES
+    intl
+    ddk
+    .
+    frames
+    memory
+    os600/user
+    os600/kernel
+    toolbox
+    utility
+    protocols
+    packages
     stores
     compression
     sound
     qd
 )
-set(NEWTON_GROUP_27_SOURCES
+set(NEWTON_GROUP_28_SOURCES
     memory/MemoryAllocator.cpp
     memory/MemoryManager.cpp
     memory/SafeHeap.cpp
     memory/SkiaHeap.cpp
     memory/host/KernelHeap.cpp
 )
-set(NEWTON_GROUP_27_INCLUDES
+set(NEWTON_GROUP_28_INCLUDES
     memory
     ddk
     .
@@ -1560,7 +1581,7 @@ set(NEWTON_GROUP_27_INCLUDES
     protocols
     packages
 )
-set(NEWTON_GROUP_28_SOURCES
+set(NEWTON_GROUP_29_SOURCES
     newt/DebugNatives.cpp
     newt/ExternalNewtEvents.cpp
     newt/ForkGlobals.cpp
@@ -1570,7 +1591,7 @@ set(NEWTON_GROUP_28_SOURCES
     newt/SCPEvents.cpp
     newt/StorageCards.cpp
 )
-set(NEWTON_GROUP_28_INCLUDES
+set(NEWTON_GROUP_29_INCLUDES
     newt
     ddk
     .
@@ -1609,7 +1630,7 @@ set(NEWTON_GROUP_28_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_29_SOURCES
+set(NEWTON_GROUP_30_SOURCES
     os600/kernel/Boot.cpp
     forwarded/os600_kernel_Domain.cpp
     os600/kernel/DoubleQ.cpp
@@ -1636,7 +1657,7 @@ set(NEWTON_GROUP_29_SOURCES
     os600/kernel/UCTTable.cpp
     os600/kernel/host/TaskRuntime.cpp
 )
-set(NEWTON_GROUP_29_INCLUDES
+set(NEWTON_GROUP_30_INCLUDES
     os600/kernel
     ddk
     .
@@ -1647,7 +1668,7 @@ set(NEWTON_GROUP_29_INCLUDES
     protocols
     packages
 )
-set(NEWTON_GROUP_30_SOURCES
+set(NEWTON_GROUP_31_SOURCES
     os600/user/BuildEnvironments.cpp
     os600/user/ExceptionNames.cpp
     os600/user/Exceptions.cpp
@@ -1676,7 +1697,7 @@ set(NEWTON_GROUP_30_SOURCES
     os600/user/host/SWI.cpp
     os600/user/host/StackManager.cpp
 )
-set(NEWTON_GROUP_30_INCLUDES
+set(NEWTON_GROUP_31_INCLUDES
     os600/user
     ddk
     .
@@ -1687,7 +1708,7 @@ set(NEWTON_GROUP_30_INCLUDES
     protocols
     packages
 )
-set(NEWTON_GROUP_31_SOURCES
+set(NEWTON_GROUP_32_SOURCES
     packages/EndpointPackages.cpp
     packages/FontPartHandler.cpp
     packages/FramePartHandler.cpp
@@ -1696,57 +1717,6 @@ set(NEWTON_GROUP_31_SOURCES
     packages/StorePackageNatives.cpp
     packages/StorePackages.cpp
     packages/Units.cpp
-)
-set(NEWTON_GROUP_31_INCLUDES
-    packages
-    ddk
-    .
-    utility
-    toolbox
-    os600/user
-    os600/kernel
-    memory
-    protocols
-    frames
-    intl
-    stores
-    compression
-    sound
-    qd
-    comms
-    comms/host
-    hal/host
-    views
-    ink
-    recognition
-    testing
-    newt
-    comms/irda
-    comms/fax
-    hal
-    books
-    assist
-    armcpu
-    pcmcia
-    stores/flash
-    alert
-    system
-    power
-    text
-    print/host/dnssd
-    print/host/tls
-)
-set(NEWTON_GROUP_32_SOURCES
-    packages/PackageEvents.cpp
-    packages/PackageIterator.cpp
-    packages/PackageLoader.cpp
-    packages/PackageManager.cpp
-    packages/PackagePipe.cpp
-    packages/PartHandlers.cpp
-    packages/PartPipe.cpp
-    packages/ProtocolStandIns.cpp
-    packages/ROMClassInfo.cpp
-    packages/ValidatePackage.cpp
 )
 set(NEWTON_GROUP_32_INCLUDES
     packages
@@ -1758,6 +1728,57 @@ set(NEWTON_GROUP_32_INCLUDES
     os600/kernel
     memory
     protocols
+    frames
+    intl
+    stores
+    compression
+    sound
+    qd
+    comms
+    comms/host
+    hal/host
+    views
+    ink
+    recognition
+    testing
+    newt
+    comms/irda
+    comms/fax
+    hal
+    books
+    assist
+    armcpu
+    pcmcia
+    stores/flash
+    alert
+    system
+    power
+    text
+    print/host/dnssd
+    print/host/tls
+)
+set(NEWTON_GROUP_33_SOURCES
+    packages/PackageEvents.cpp
+    packages/PackageIterator.cpp
+    packages/PackageLoader.cpp
+    packages/PackageManager.cpp
+    packages/PackagePipe.cpp
+    packages/PartHandlers.cpp
+    packages/PartPipe.cpp
+    packages/ProtocolStandIns.cpp
+    packages/ROMClassInfo.cpp
+    packages/ValidatePackage.cpp
+)
+set(NEWTON_GROUP_33_INCLUDES
+    packages
+    ddk
+    .
+    utility
+    toolbox
+    os600/user
+    os600/kernel
+    memory
+    protocols
     stores
     frames
     intl
@@ -1787,7 +1808,7 @@ set(NEWTON_GROUP_32_INCLUDES
     print/host/tls
     alert
 )
-set(NEWTON_GROUP_33_SOURCES
+set(NEWTON_GROUP_34_SOURCES
     pcmcia/ATASimple.cpp
     pcmcia/CHMemModem.cpp
     pcmcia/CISTables.cpp
@@ -1806,7 +1827,7 @@ set(NEWTON_GROUP_33_SOURCES
     pcmcia/NewtCardEvents.cpp
     pcmcia/PCMCIA20Parser.cpp
 )
-set(NEWTON_GROUP_33_INCLUDES
+set(NEWTON_GROUP_34_INCLUDES
     pcmcia
     ddk
     .
@@ -1845,14 +1866,14 @@ set(NEWTON_GROUP_33_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_34_SOURCES
+set(NEWTON_GROUP_35_SOURCES
     power/BatteryDriver.cpp
     power/PowerManager.cpp
     power/host/HostBattery.cpp
     power/host/HostBatteryDriver.cpp
     power/host/HostPowerSwitch.cpp
 )
-set(NEWTON_GROUP_34_INCLUDES
+set(NEWTON_GROUP_35_INCLUDES
     power
     ddk
     .
@@ -1891,7 +1912,7 @@ set(NEWTON_GROUP_34_INCLUDES
     print/host/tls
     testing
 )
-set(NEWTON_GROUP_35_SOURCES
+set(NEWTON_GROUP_36_SOURCES
     print/DitherTables.cpp
     print/DotPrinter.cpp
     print/DriverCallbacks.cpp
@@ -1910,7 +1931,7 @@ set(NEWTON_GROUP_35_SOURCES
     print/host/HostPAPDriver.cpp
     print/host/HostPrinter.cpp
 )
-set(NEWTON_GROUP_35_INCLUDES
+set(NEWTON_GROUP_36_INCLUDES
     ddk
     .
     qd
@@ -1949,23 +1970,24 @@ set(NEWTON_GROUP_35_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_36_SOURCES
+set(NEWTON_GROUP_37_SOURCES
     print/host/dnssd/HostDNSSD.cpp
 )
-set(NEWTON_GROUP_36_INCLUDES
+set(NEWTON_GROUP_37_INCLUDES
     print/host/dnssd
 )
-set(NEWTON_GROUP_37_SOURCES
+set(NEWTON_GROUP_38_SOURCES
+    print/host/tls/HostSeal.cpp
     print/host/tls/HostTLS.cpp
 )
-set(NEWTON_GROUP_37_INCLUDES
+set(NEWTON_GROUP_38_INCLUDES
     print/host/tls
 )
-set(NEWTON_GROUP_38_SOURCES
+set(NEWTON_GROUP_39_SOURCES
     protocols/ClassInfoRegistry.cpp
     protocols/Protocols.cpp
 )
-set(NEWTON_GROUP_38_INCLUDES
+set(NEWTON_GROUP_39_INCLUDES
     protocols
     ddk
     .
@@ -1976,7 +1998,7 @@ set(NEWTON_GROUP_38_INCLUDES
     utility
     packages
 )
-set(NEWTON_GROUP_39_SOURCES
+set(NEWTON_GROUP_40_SOURCES
     qd/BitFlipTable.cpp
     qd/BusyBox.cpp
     qd/BusyBoxBits.cpp
@@ -2013,7 +2035,7 @@ set(NEWTON_GROUP_39_SOURCES
     qd/Transform.cpp
     qd/ZoomRect.cpp
 )
-set(NEWTON_GROUP_39_INCLUDES
+set(NEWTON_GROUP_40_INCLUDES
     qd
     ddk
     .
@@ -2030,7 +2052,7 @@ set(NEWTON_GROUP_39_INCLUDES
     compression
     sound
 )
-set(NEWTON_GROUP_40_SOURCES
+set(NEWTON_GROUP_41_SOURCES
     recognition/Airus.cpp
     recognition/AirusIterator.cpp
     recognition/AirusTables.cpp
@@ -2117,6 +2139,7 @@ set(NEWTON_GROUP_40_SOURCES
     recognition/RandomWords.cpp
     recognition/RecConfig.cpp
     recognition/RecObject.cpp
+    recognition/RecogTrace.cpp
     recognition/Recognizer.cpp
     recognition/Render.cpp
     recognition/RenderTables.cpp
@@ -2127,6 +2150,7 @@ set(NEWTON_GROUP_40_SOURCES
     recognition/RosRecognizer.cpp
     recognition/RosStrokes.cpp
     recognition/Rosetta.cpp
+    recognition/RosettaCalls.cpp
     forwarded/recognition_Search.cpp
     recognition/SearchEasterEgg.cpp
     recognition/Segment.cpp
@@ -2180,7 +2204,7 @@ set(NEWTON_GROUP_40_SOURCES
     recognition/XrWordGraph.cpp
     recognition/Xrlv.cpp
 )
-set(NEWTON_GROUP_40_INCLUDES
+set(NEWTON_GROUP_41_INCLUDES
     recognition
     frames
     ddk
@@ -2219,7 +2243,7 @@ set(NEWTON_GROUP_40_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_41_SOURCES
+set(NEWTON_GROUP_42_SOURCES
     sound/DTMFCodec.cpp
     sound/DTMFTables.cpp
     sound/FrameSoundChannel.cpp
@@ -2236,7 +2260,7 @@ set(NEWTON_GROUP_41_SOURCES
     sound/SoundServer.cpp
     sound/SoundSettings.cpp
 )
-set(NEWTON_GROUP_41_INCLUDES
+set(NEWTON_GROUP_42_INCLUDES
     sound
     ddk
     .
@@ -2253,7 +2277,7 @@ set(NEWTON_GROUP_41_INCLUDES
     stores
     compression
 )
-set(NEWTON_GROUP_42_SOURCES
+set(NEWTON_GROUP_43_SOURCES
     stores/CopyEntries.cpp
     stores/Cursors.cpp
     stores/Entries.cpp
@@ -2281,7 +2305,7 @@ set(NEWTON_GROUP_42_SOURCES
     stores/host/HostLargeObjects.cpp
     stores/host/HostStore.cpp
 )
-set(NEWTON_GROUP_42_INCLUDES
+set(NEWTON_GROUP_43_INCLUDES
     stores
     ddk
     .
@@ -2298,7 +2322,7 @@ set(NEWTON_GROUP_42_INCLUDES
     sound
     qd
 )
-set(NEWTON_GROUP_43_SOURCES
+set(NEWTON_GROUP_44_SOURCES
     stores/flash/FlashBlock.cpp
     stores/flash/FlashIterator.cpp
     stores/flash/FlashRange.cpp
@@ -2310,96 +2334,97 @@ set(NEWTON_GROUP_43_SOURCES
     stores/flash/PSSManager.cpp
     stores/flash/host/HostCardFlash.cpp
     stores/flash/host/HostFlashDriver.cpp
-)
-set(NEWTON_GROUP_43_INCLUDES
-    stores/flash
-    hal/host
-    ddk
-    .
-    protocols
-    os600/user
-    os600/kernel
-    toolbox
-    memory
-    utility
-    packages
-    hal
-    frames
-    intl
-    stores
-    compression
-    sound
-    qd
-    comms
-    comms/host
-    views
-    ink
-    recognition
-    testing
-    newt
-    comms/irda
-    comms/fax
-    books
-    assist
-    armcpu
-    pcmcia
-    alert
-    system
-    power
-    text
-    print/host/dnssd
-    print/host/tls
-)
-set(NEWTON_GROUP_44_SOURCES
-    system/ConfigServer.cpp
-    system/SystemNatives.cpp
+    stores/flash/host/HostWipe.cpp
 )
 set(NEWTON_GROUP_44_INCLUDES
-    system
+    stores/flash
+    hal/host
     ddk
     .
-    frames
-    memory
+    protocols
     os600/user
     os600/kernel
     toolbox
+    memory
     utility
-    protocols
     packages
+    hal
+    frames
     intl
-    qd
     stores
     compression
     sound
+    qd
+    comms
+    comms/host
     views
     ink
     recognition
     testing
     newt
-    comms
-    comms/host
-    hal/host
     comms/irda
     comms/fax
-    hal
     books
     assist
     armcpu
     pcmcia
-    stores/flash
     alert
+    system
     power
     text
     print/host/dnssd
     print/host/tls
 )
 set(NEWTON_GROUP_45_SOURCES
+    system/ConfigServer.cpp
+    system/SystemNatives.cpp
+)
+set(NEWTON_GROUP_45_INCLUDES
+    system
+    ddk
+    .
+    frames
+    memory
+    os600/user
+    os600/kernel
+    toolbox
+    utility
+    protocols
+    packages
+    intl
+    qd
+    stores
+    compression
+    sound
+    views
+    ink
+    recognition
+    testing
+    newt
+    comms
+    comms/host
+    hal/host
+    comms/irda
+    comms/fax
+    hal
+    books
+    assist
+    armcpu
+    pcmcia
+    stores/flash
+    alert
+    power
+    text
+    print/host/dnssd
+    print/host/tls
+)
+set(NEWTON_GROUP_46_SOURCES
     testing/Journal.cpp
     testing/SerialDebugger.cpp
     testing/TestAgent.cpp
     testing/TestNatives.cpp
 )
-set(NEWTON_GROUP_45_INCLUDES
+set(NEWTON_GROUP_46_INCLUDES
     testing
     ddk
     .
@@ -2438,7 +2463,7 @@ set(NEWTON_GROUP_45_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_46_SOURCES
+set(NEWTON_GROUP_47_SOURCES
     text/TXArray.cpp
     text/TXAttributes.cpp
     text/TXBinaryChars.cpp
@@ -2470,7 +2495,7 @@ set(NEWTON_GROUP_46_SOURCES
     text/TXViewNatives.cpp
     text/Textension.cpp
 )
-set(NEWTON_GROUP_46_INCLUDES
+set(NEWTON_GROUP_47_INCLUDES
     text
     ddk
     .
@@ -2509,7 +2534,7 @@ set(NEWTON_GROUP_46_INCLUDES
     print/host/dnssd
     print/host/tls
 )
-set(NEWTON_GROUP_47_SOURCES
+set(NEWTON_GROUP_48_SOURCES
     thirdparty/nie/LanternCardHandler.cpp
     thirdparty/nie/NIENatives.cpp
     thirdparty/nie/NIERuntime.cpp
@@ -2522,7 +2547,7 @@ set(NEWTON_GROUP_47_SOURCES
     thirdparty/nie/ProtoFSMPrinter.cpp
     thirdparty/nie/ProtoFSMQueue.cpp
 )
-set(NEWTON_GROUP_47_INCLUDES
+set(NEWTON_GROUP_48_INCLUDES
     thirdparty/nie
     frames
     ddk
@@ -2562,7 +2587,7 @@ set(NEWTON_GROUP_47_INCLUDES
     print/host/tls
     alert
 )
-set(NEWTON_GROUP_48_SOURCES
+set(NEWTON_GROUP_49_SOURCES
     toolbox/AngleTables.cpp
     toolbox/Angles.cpp
     toolbox/CompMath.cpp
@@ -2570,12 +2595,12 @@ set(NEWTON_GROUP_48_SOURCES
     toolbox/FixedMath.cpp
     toolbox/Matrix.cpp
 )
-set(NEWTON_GROUP_48_INCLUDES
+set(NEWTON_GROUP_49_INCLUDES
     toolbox
     ddk
     .
 )
-set(NEWTON_GROUP_49_SOURCES
+set(NEWTON_GROUP_50_SOURCES
     utility/AEventHandler.cpp
     utility/AppWorld.cpp
     utility/ArrayIterator.cpp
@@ -2604,7 +2629,7 @@ set(NEWTON_GROUP_49_SOURCES
     utility/TimerQueue.cpp
     utility/Unicode.cpp
 )
-set(NEWTON_GROUP_49_INCLUDES
+set(NEWTON_GROUP_50_INCLUDES
     utility
     ddk
     .
@@ -2615,7 +2640,7 @@ set(NEWTON_GROUP_49_INCLUDES
     protocols
     packages
 )
-set(NEWTON_GROUP_50_SOURCES
+set(NEWTON_GROUP_51_SOURCES
     views/Animate.cpp
     views/Application.cpp
     views/Bits.cpp
@@ -2663,7 +2688,7 @@ set(NEWTON_GROUP_50_SOURCES
     views/ViewExtraNatives.cpp
     views/ViewNatives.cpp
 )
-set(NEWTON_GROUP_50_INCLUDES
+set(NEWTON_GROUP_51_INCLUDES
     views
     ink
     ddk

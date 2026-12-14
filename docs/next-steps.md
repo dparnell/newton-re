@@ -83,14 +83,13 @@ Left:
 - **Not tested:** a message over 512 KB (POP's `TOP`; `fakemail.py --no-top`
   for a server without it).
 - **Tried against the owner's real accounts on the Move**, by hand only.
-- **The ESP32 source list** (`src/host/esp32/main/newton_sources.cmake`)
-  regenerated with `tools/tdeck/idf_sources.py`, to take in
-  `host/HostMailNatives.cpp`, `comms/host/mail/HostMail.cpp`,
-  `HostMailKey.cpp` and `MailMessage.cpp`, `print/host/tls/HostSeal.cpp` and
-  `stores/flash/host/HostWipe.cpp`: until then that build does not link.
-- **The release workflow's reMarkable build** (`.github/workflows/release.yml`)
-  has no TLS. It wants `tools/remarkable/openssl-arm64.sh` and its options
-  (`docs/host-remarkable.md`, "TLS on the tablet").
+- **The ESP32 build** with the mail files is not yet built for a board: its
+  source list is regenerated (2026-12-13) and holds everything the listed
+  sources ask for, checked against the desktop build's symbols (`tools/tdeck/idf_check.py`). It
+  has no TLS there: whether the mail is worth its flash on a board is open.
+- **The release workflow's reMarkable build with TLS**
+  (`.github/workflows/release.yml`, 2026-12-13): its steps were run by hand;
+  its first run on GitHub is still to be seen.
 - The Assistant's "mail Bob" task makes a `'mailText` item. The transport
   takes `'text` data only; whether that task reaches it is not yet tried.
 

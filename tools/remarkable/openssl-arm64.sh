@@ -8,8 +8,10 @@
 # linked against those by their names (libssl.so.3, libcrypto.so.3; OpenSSL
 # 3 keeps one ABI across its 3.x releases), so nothing is installed on the
 # tablet: only the headers and the link libraries are needed here.  This
-# fetches Ubuntu's arm64 packages of them from ports.ubuntu.com (no root, no
-# apt architecture added) and unpacks them into a directory of their own.
+# fetches Ubuntu's arm64 packages of them from Launchpad (over https, which
+# ports.ubuntu.com does not answer; no root, no apt architecture added) and
+# unpacks them into a directory of their own.  The release workflow's
+# reMarkable job runs it too (.github/workflows/release.yml).
 #
 # Usage:
 #   tools/remarkable/openssl-arm64.sh [dir] [version]
@@ -37,12 +39,21 @@ if [ -z "$version" ]; then
 fi
 [ -n "$version" ] || { echo "openssl-arm64: give the package version (no apt-cache here)" >&2; exit 2; }
 
-base="http://ports.ubuntu.com/ubuntu-ports/pool/main/o/openssl"
+base="https://launchpad.net/ubuntu/+archive/primary/+files"
 mkdir -p "$dir/debs" "$dir/root"
 cd "$dir/debs"
-for pkg in libssl-dev libssl3t64; do
+fetch() {
+	[ -f "$1" ] || { curl -fsSL --retry 3 --proto '=https' -o "$1.part" "$base/$1" && mv "$1.part" "$1"; }
+}
+# the library's package: libssl3 up to Ubuntu 23.10 (3.0.2 on 22.04, the
+# release's runner), libssl3t64 since
+case "$version" in
+	3.0.[0-9]-* | 3.0.10-*) lib=libssl3 ;;
+	*) lib=libssl3t64 ;;
+esac
+for pkg in libssl-dev "$lib"; do
 	deb="${pkg}_${version}_arm64.deb"
-	[ -f "$deb" ] || curl -fsSLO "$base/$deb"
+	fetch "$deb"
 	dpkg -x "$deb" "$dir/root"
 done
 

@@ -9,6 +9,22 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-13: Mail on the other builds: the ESP32's source list, TLS in the reMarkable release (branch email_transport)
+
+- `newton_sources.cmake` regenerated. `idf_sources.py` now keeps
+  `host/HostMailNatives.cpp` and leaves out programs in an area's `tools/`
+  (`recognition/tools/rosettacalls.cpp` has a `main`). The list had also been
+  missing `RecogTrace.cpp` and `RosettaCalls.cpp`. `tools/tdeck/idf_check.py`
+  (new) finds nothing wanted and not listed. Not built for a board.
+- The release workflow's reMarkable job links newton against the tablet's
+  OpenSSL 3, so a downloaded newton has Mail and ipps:// printers.
+  `openssl-arm64.sh` takes the packages from Launchpad over https and knows
+  22.04's `libssl3`. The job's steps were run by hand with 22.04's packages.
+- `tools/host/wincheck.sh` (new): the tree cross-built for Windows on Linux,
+  with a case-insensitive file system imitated - what 47d876fe had to mend
+  fails in it.
+- The mail demos wait on conditions throughout, no longer for fixed times.
+
 ## 2026-12-13: mail passwords sealed (branch email_transport)
 
 The accounts' passwords are encrypted in the store, with a key in

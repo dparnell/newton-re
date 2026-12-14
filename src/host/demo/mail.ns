@@ -32,6 +32,14 @@ mlCheck := func(what, ok, why) begin
 	end;
 end;
 
+// done() once what is under way has been done: after the deferred calls
+// already waiting (a slip's answer, a tap's), the screen drawn
+mlSettled := func(done)
+	AddDeferredCall(func() begin
+		RefreshViews();
+		AddDeferredCall(done, []);
+	end, []);
+
 mlOutBoxCount := func() begin
 	local soup := GetUnionSoup("OutBox");
 	local n := 0;
@@ -224,9 +232,9 @@ mlSteps := [
 		GetGlobalVar('|Mail:host|):SaveAccount(call mlAccount with ("not the password"));
 		local alice := GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|);
 		call mlSendNote with ("Nobody home", "Refused", [alice], []);
-		call waitFor with ("mail: refused", func() call mlSlipFor with ("Refused"), func() begin
-			AddDelayedCall(next, nil, 3000);
-		end, 60);
+		call waitFor with ("mail: refused", func() call mlSlipFor with ("Refused")
+			and StrPos(GetRoot().|Mail:host|:TranslateError(GetRoot().|Mail:host|.kSendFailed), "535", 0),
+			func() call mlSettled with (next), 60);
 	end,
 	func(next) begin
 		local slip := call mlSlipFor with ("Refused");
@@ -239,7 +247,8 @@ mlSteps := [
 			slip:Close();
 		call tapAt with (244, 275);
 		GetGlobalVar('|Mail:host|):SaveAccount(call mlAccount with ("tests-only"));
-		AddDelayedCall(next, nil, 1000);
+		call waitFor with ("mail: the refused mail's slip closed", func() not call mlSlipFor with ("Refused"),
+			func() call mlSettled with (next), 20);
 	end,
 	func(next) begin
 		// the routing slip as the Action button opens it, for a Note to Alice
@@ -255,8 +264,11 @@ mlSteps := [
 		item.title := "On my way";
 		item.toRef := [GetDataDefs('|nameRef.email|):MakeNameRef(mlCard, '|nameRef.email|)];
 		OpenRoutingSlip(item, {target: note, targetView: nil, appSymbol: 'paperroll});
-		call waitFor with ("mail: the routing slip", func() call mlSlipFor with ("On my way"), func() begin
-			AddDelayedCall(func() begin
+		call waitFor with ("mail: the routing slip", func() begin
+			local slip := call mlSlipFor with ("On my way");
+			slip and slip.subjectLine and StrFilled(slip.subjectLine.entryLine.text);
+		end, func() begin
+			call mlSettled with (func() begin
 				ScreenSnapshot("mail-slip.pgm");
 				local slip := call mlSlipFor with ("On my way");
 				call mlCheck with ("a routing slip", slip, "none");
@@ -271,15 +283,15 @@ mlSteps := [
 				SetValue(slip.subjectLine.entryLine, 'text, "");
 				local box := slip.subjectLine.entryLine:GlobalBox();
 				call tapAt with (box.left + 10, box.top + 14);
-				AddDelayedCall(func() begin
+				call waitFor with ("mail: the caret in the subject", func() GetKeyView() = slip.subjectLine.entryLine, func() begin
 					call typeText with ("running late for the photographs of the harbour");
 					call waitFor with ("mail: the subject typed", func()
 						StrEqual(slip.subjectLine.entryLine.text, "running late for the photographs of the harbour"), func() begin
 						slip.sendButton:pickActionScript(0);
 						call waitFor with ("mail: sent from the slip", func() not slip.viewCObject and call mlIdle with (), next, 60);
 					end, 20);
-				end, nil, 1500);
-			end, nil, 3000);
+				end, 20);
+			end);
 		end, 30);
 	end,
 	func(next) begin
@@ -349,7 +361,8 @@ mlSteps := [
 		// a new one written into the stars: seen as it is written, saved, starred
 		SetKeyView(mlSlip:Child('inPasswordLine).entryLine, 5);
 		call typeText with ("another one");
-		AddDelayedCall(next, [], 1000);
+		call waitFor with ("mail: the new password typed", func()
+			StrEqual(mlSlip:LineText('inPasswordLine), "another one"), next, 20);
 	end,
 	func(next) begin
 		local mail := GetGlobalVar('|Mail:host|);
@@ -408,7 +421,7 @@ mlSteps := [
 		ScreenSnapshot("mail-remove.pgm");
 		confirm.confirmedValue := nil;
 		confirm:Close();
-		AddDelayedCall(next, [], 500);
+		call waitFor with ("mail: Cancel answered", func() not confirm.viewCObject, func() call mlSettled with (next), 20);
 	end,
 	func(next) begin
 		local mail := GetGlobalVar('|Mail:host|);
@@ -416,7 +429,7 @@ mlSteps := [
 		local confirm := mlSlip:AskToRemove();
 		confirm.confirmedValue := true;
 		confirm:Close();
-		AddDelayedCall(next, [], 500);
+		call waitFor with ("mail: the account gone", func() not GetGlobalVar('|Mail:host|):Account("someone@gmail.com"), next, 20);
 	end,
 	func(next) begin
 		local mail := GetGlobalVar('|Mail:host|);
@@ -580,16 +593,16 @@ mlSteps := [
 		call tapAt with (244, 275);
 		if box then begin
 			box:Open();
-			AddDelayedCall(func() begin
+			call waitFor with ("mail: the In Box open", func() box.viewCObject, func() call mlSettled with (func() begin
 				ScreenSnapshot("mail-inbox.pgm");
 				// one opened, then the list again
 				box:ShowItem(call mlItemCalled with (call mlInBox with (), "The photographs"), 'itemLayout);
-				AddDelayedCall(func() begin
+				call mlSettled with (func() begin
 					ScreenSnapshot("mail-read.pgm");
 					box:ShowLayout('overview);
 					call next with ();
-				end, nil, 3000);
-			end, nil, 3000);
+				end);
+			end), 20);
 		end else
 			call next with ();
 	end,
@@ -598,10 +611,13 @@ mlSteps := [
 		local pad := GetRoot().paperroll;
 		GetRoot().ioBox:Close();
 		pad:Open();
-		call waitFor with ("mail: the Notepad", func() pad.viewCObject, func() AddDelayedCall(func() begin
+		call waitFor with ("mail: the Notepad", func() pad.viewCObject, func() call mlSettled with (func() begin
 			GetRoot().ioBox:PutOneAway('paperroll, call mlItemCalled with (call mlInBox with (), "The photographs"), nil);
 			local mine := func(v) v.role = 'dateLine;
-			call waitFor with ("mail: the page of one put away", func() call findView with (pad, mine), func() AddDelayedCall(func() begin
+			call waitFor with ("mail: the page of one put away", func() begin
+				local page := call findView with (pad, mine);
+				page and StrFilled(page.entryLine.text);
+			end, func() call mlSettled with (func() begin
 				// (the notice that there is nothing new is over it)
 				call tapAt with (244, 275);
 				local page := call findView with (pad, mine);
@@ -621,10 +637,10 @@ mlSteps := [
 					call mlCheck with ("with whose it was", StrPos(text, "From: ", 0) = 0 and StrPos(text, "\nDate: ", 0), "it says " & text);
 					if slip then slip:Close();
 					pad:Close();
-					AddDelayedCall(next, nil, 1000);
+					call waitFor with ("mail: the Notepad closed", func() not pad.viewCObject, func() call mlSettled with (next), 20);
 				end, 20);
-			end, nil, 2000), 20);
-		end, nil, 2000), 20);
+			end), 20);
+		end), 20);
 	end,
 	func(next) begin
 		// the same mailbox by IMAP: other ids, so all of it comes, and then
@@ -705,7 +721,7 @@ mlSteps := [
 		call waitFor with ("mail: waiting, sent Now", func() call mlStatusSays with ("Waiting for the mail server"), func() begin
 			call mlTapStop with ();
 			call waitFor with ("mail: the slip again", func() call mlSlipFor with ("Second thoughts"), func()
-				AddDelayedCall(next, nil, 2000), 10);
+				call mlSettled with (next), 10);
 		end, 30);
 	end,
 	func(next) begin
