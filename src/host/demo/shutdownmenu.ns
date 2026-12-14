@@ -1,0 +1,91 @@
+// "Shutdown Newton" on the Extras Drawer's "i" button (host/HostQuickSheet.ns,
+// docs/host-lock-screen.md "Shutting down"): ctest host.NewtonShutDown.menu.
+//
+// The drawer's "i" is tapped and its menu has the item; the item asks first.
+// Cancel leaves the machine up; Shutdown puts up "End Of Line", and a power-off
+// function that says no takes it down again; then the shut down goes through and
+// the run ends.  As in shutdown.ns, "done" is printed by the last power-off
+// function, and the ctest's TIMEOUT fails a machine that does not end.
+//
+//   build/host/host/newton --display 320x480 --headless 600 \
+//       --store build/sm.store --erase --script src/host/demo/shutdownmenu.ns
+
+HostInclude("common.ns");			// waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+
+smSheet := func() GetGlobalVar('|QuickSheet:host|);
+smButton := nil;
+smSlip := nil;
+
+smAsk := func() begin
+	Perform(smButton, 'DoInfoLicensee, []);		// (as the menu's item does)
+	smSlip := call findView with (GetRoot(), func(v) v.buttonList and v.viewCObject);
+	smSlip;
+end;
+
+smAnswer := func(what) begin
+	smSlip.confirmedValue := what;
+	smSlip:Close();
+end;
+
+smFourth := func() begin
+	UnRegPowerOff('shutdownMenuDemo);
+	RegPowerOff('shutdownMenuDemo, func(what, why) begin
+		if what = 'powerOff then
+			Print("shutdownmenu: going, the box " & (if (call smSheet with ()).endView then "up" else "down") & "; shutdownmenu: done");
+		true;
+	end);
+	call smAsk with ();
+	call smAnswer with (true);
+end;
+
+smThird := func() begin
+	RegPowerOff('shutdownMenuDemo, func(what, why) if what <> 'okToPowerOff then true);
+	call smAsk with ();
+	call smAnswer with (true);
+	call waitFor with ("shutdownmenu: End Of Line", func() (call smSheet with ()).endView and (call smSheet with ()).endView.viewCObject, func() begin
+		ScreenSnapshot("shutdown-end.pgm");
+		Print("shutdownmenu: the box says " & (call smSheet with ()).endView:ChildViewFrames()[0].text);
+		call waitFor with ("shutdownmenu: refused", func() not (call smSheet with ()).endView, func() begin
+			Print("shutdownmenu: refused, the box gone");
+			call smFourth with ();
+		end, 20);
+	end, 20);
+end;
+
+smSecond := func() begin
+	call smAsk with ();
+	Print("shutdownmenu: asked " & smSlip.message);
+	ScreenSnapshot("shutdown-ask.pgm");
+	call smAnswer with (nil);
+	// (the answer is acted on in a deferred call as the slip closes: one
+	// deferred after it has closed comes later)
+	call waitFor with ("shutdownmenu: the slip gone", func() not smSlip.viewCObject, func()
+		AddDeferredCall(func() begin
+			local sheet := call smSheet with ();
+			Print("shutdownmenu: cancelled, " & (if sheet.endView or sheet.shuttingDown then "FAILED: going all the same" else "still up"));
+			call smThird with ();
+		end, nil), 20);
+end;
+
+smFirst := func() begin
+	GetRoot().extrasDrawer:Open();
+	call waitFor with ("shutdownmenu: the drawer", func() begin
+		smButton := call findView with (GetRoot().extrasDrawer, func(v) v.DoInfoLicensee and v.viewCObject);
+	end, func() begin
+		local b := smButton:GlobalBox();
+		PenDown((b.left + b.right) div 2, (b.top + b.bottom) div 2);
+		PenUp();
+		IdleStrokes();
+		call waitFor with ("shutdownmenu: the menu", func() smButton.popUpView and smButton.popUpView.viewCObject, func() begin
+			foreach i in smButton.items do
+				if IsFrame(i) and i.msg = 'DoInfoLicensee then Print("shutdownmenu: the menu has " & i.item);
+			RefreshViews();
+			ScreenSnapshot("shutdown-menu.pgm");
+			smButton.popUpView:Close();
+			call smSecond with ();
+		end, 20);
+	end, 20);
+end;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], smFirst);	// ("Daniel" in ADB key codes)

@@ -92,14 +92,26 @@ jobs:
         run: |
           cmake -G Ninja -S src -B build-native -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++
           cmake --build build-native --target newtonscript
+      # TLS (Mail, ipps:// printers) is the tablet's own OpenSSL 3: this is
+      # what newton is linked against (docs/host-remarkable.md, "TLS on the
+      # tablet")
+      - name: The tablet's OpenSSL
+        run: tools/remarkable/openssl-arm64.sh "$PWD/openssl-arm64"
       - name: Configure
         run: >
           cmake -G Ninja -S src -B build -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_TOOLCHAIN_FILE="$PWD/src/cmake/zig-aarch64-linux.cmake"
+          -DOPENSSL_ROOT_DIR="$PWD/openssl-arm64"
+          -DOPENSSL_INCLUDE_DIR="$PWD/openssl-arm64/include"
+          -DOPENSSL_SSL_LIBRARY="$PWD/openssl-arm64/lib/libssl.so"
+          -DOPENSSL_CRYPTO_LIBRARY="$PWD/openssl-arm64/lib/libcrypto.so"
           -DNEWTON_HOST_WINDOW=remarkable
           -DNEWTON_HOST_NEWTONSCRIPT="$PWD/build-native/host/newtonscript"
       - name: Build
         run: cmake --build build --target newton romsrc
+      # (a build that lost its TLS builds all the same)
+      - name: TLS is there
+        run: readelf -d build/host/newton | grep -q 'NEEDED.*libssl.so.3'
       - name: Package
         run: tools/ci/package-remarkable.sh build newton-remarkable-aarch64
       - uses: actions/upload-artifact@v4

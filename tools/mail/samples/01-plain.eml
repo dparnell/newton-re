@@ -1,0 +1,15 @@
+Received: from example.com by fakemail; Fri, 11 Dec 2026 12:00:00 +0000
+From: "Ng, Alice" <alice@example.com>
+To: newton@example.com
+Subject: =?utf-8?Q?Caf=C3=A9?= on Friday
+Date: Fri, 11 Dec 2026 07:00:00 -0500
+Message-ID: <1@example.com>
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Shall we meet at the caf=C3=A9 at noon? I will bring the plans, and we can =
+look at them there.
+
+.a line that begins with a dot
+
+Alice

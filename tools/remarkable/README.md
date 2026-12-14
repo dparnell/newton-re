@@ -6,6 +6,7 @@ tablet, AppLoad's qtfb, the build, the device steps) is
 
 | tool | what it does | run |
 |---|---|---|
+| `openssl-arm64.sh` | an aarch64 OpenSSL 3 (Ubuntu's arm64 packages, unpacked into `tmp/openssl-arm64`) to link the tablet's newton against the tablet's own `libssl.so.3`/`libcrypto.so.3`: TLS for ipps:// and Mail (`docs/host-remarkable.md`, "TLS on the tablet") | `tools/remarkable/openssl-arm64.sh`, then the `-DOPENSSL_*` options it prints on the cross build's cmake |
 | `rmprobe.c`, `build_probe.py` | a probe of the tablet: system, glibc, display and input devices, AppLoad; `--events S`, `--qtfb S` | `python tools/remarkable/build_probe.py -o tmp/rmpp-app`, then `scp tmp/rmpp-app/rmprobe root@10.11.99.1:/home/root/newton/` and `ssh root@10.11.99.1 /home/root/newton/rmprobe` |
 | `qtfbserver.py` | a stand-in for AppLoad's qtfb server (Linux only), with scripted steps and PNG snapshots | `python3 tools/remarkable/qtfbserver.py --socket /tmp/newton-qtfb.sock --step quiet:6 --step snap:x.png -- ./qemu-aarch64-static -L sysroot ./newton ...` |
 | `package.py` | an AppLoad application directory for newton (`--old-appload`: for an AppLoad before v0.6.0) | `python tools/remarkable/package.py --newton <newton> --objects <romsrc-objects.bin> -o tmp/rmpp-app/newton` |

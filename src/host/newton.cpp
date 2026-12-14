@@ -56,6 +56,11 @@
 	person's clicks go (host/HostWindow.h's HostWindowPostPen; ctest
 	host.NewtonWindowPen).
 
+	NEWTON_SILENT in the environment keeps newton off the loudspeaker and
+	the microphone even with a window, as --headless does: what is played
+	is kept by the null backend.  ctest sets it for every test
+	(src/CMakeLists.txt), so that a test run makes no sound.
+
 	--headless runs without a window for the seconds (a snapshot of the
 	display can be written by the script: ScreenSnapshot), or until the
 	script calls HostQuit() - so the seconds are a limit, and a test that
@@ -204,6 +209,7 @@
 #include "os600/kernel/host/TaskRuntime.h"
 #include "hal/host/Host.h"
 #include "HostStores.h"
+#include "HostMailKey.h"
 #include "HostPackages.h"
 #include "HostOrientation.h"
 #include "HostSettings.h"
@@ -235,6 +241,7 @@
 #include "FaxTool.h"
 #include "HostLink.h"
 #include "HostCellProvider.h"
+#include "HostMailNatives.h"
 #include "HostMeshApp.h"
 #include "print/host/HostPrinter.h"
 #include "print/host/HostIPP.h"
@@ -717,6 +724,7 @@ NewtonPreMain(void)
 	HostInstallOrientationGlobal();
 	HostLinkStart();
 	HostCellProviderStart();			// (comms/host/HostCellProvider.h: the cellular module, when there is one, for the Phone transport)
+	HostMailStart();					// (host/HostMailNatives.h: the Mail transport, SMTP, and its preferences panel)
 	HostMeshAppStart();					// (comms/host/HostMeshApp.h: the Mesh application, when there is a mesh node)
 	HostInstallPrinter();
 	HostInstallPowerGlobals();			// (power/host/HostPowerSwitch.h: HostPowerSwitch(), HostWakeAfter(ms), ...)
@@ -1379,6 +1387,9 @@ main(int argc, char** argv)
 			snprintf(path, sizeof(path), "%s.mesh-%s", storeFile, blob);
 			remove(path);
 		}
+		// (and the mail passwords' key: HostMailKey.h)
+		snprintf(path, sizeof(path), "%s.key", storeFile);
+		remove(path);
 	}
 	HostSetStoreFile(storeFile);
 	if (flashSize == 0)
@@ -1394,6 +1405,7 @@ main(int argc, char** argv)
 	HostUseRealClock(true);
 	HostRestartReceive();		// (a restarted newton: the reboot reason, the window's place)
 	HostSettingsSetFile(storeFile);			// (the Host panel's settings for the next start: the screen size)
+	HostMailSetKeyFile(storeFile);			// (the mail passwords' key, kept beside the store)
 	HostDeveloperSetReportFile(storeFile);	// (the Developer panel's profile written beside the store)
 	if (gWindowed)
 	{
@@ -1427,12 +1439,12 @@ main(int argc, char** argv)
 	NewtInstallUserMain();
 	gHostKernelServicesTask = KernelServices;
 	// the sound hardware (hal/host/HostSoundDriver.h): with a window, the
-	// loudspeaker (HostAudio.h); headless, or with no audio device,
+	// loudspeaker (HostAudio.h); headless, NEWTON_SILENT, or with no audio device,
 	// the null backend, which keeps what was played
 	// and the microphone (the same file's waveIn), when there is one
 	static const HostSoundBackend kLoudspeaker = { HostAudioPlay, nil };
 	static const HostSoundBackend kLoudspeakerAndMicrophone = { HostAudioPlay, HostMicrophoneRecord };
-	gLoud = gWindowed && HostAudioOpen(kHostSoundRate);
+	gLoud = gWindowed && getenv("NEWTON_SILENT") == nil && HostAudioOpen(kHostSoundRate);
 	gHearing = gLoud && HostMicrophoneOpen(kHostSoundRate);
 	HostInstallSoundDriver(gHearing ? &kLoudspeakerAndMicrophone : gLoud ? &kLoudspeaker : nil);
 	// headless, the null microphone can hear a test tone: a minute of it

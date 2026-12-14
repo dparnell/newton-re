@@ -329,7 +329,9 @@ foreach a in [
 	call doStep with (func() nNotes := Length(call soupEntries with ("Notes"))),
 	noteKids,
 	call tapStep with ("the action button", 310, 28, moreKids),
-	call tapStep with ("Duplicate", 250, 93, func() Length(call soupEntries with ("Notes")) > nNotes),
+	// (a row lower since the host's Mail transport put Mail in the menu:
+	// comms/host/HostMail.ns)
+	call tapStep with ("Duplicate", 250, 111, func() Length(call soupEntries with ("Notes")) > nNotes),
 	settleStep,
 	noteKids,
 	call tapStep with ("the folder button", 292, 28, func() call viewWithText with ("File this Note on")),

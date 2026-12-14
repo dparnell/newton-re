@@ -369,6 +369,51 @@ BackedErase(ULong offset, ULong size, ULong lanes)
 }
 
 
+// how many times the store's blocks hold the text, whoever's it is
+static int
+CountOnFlash(TFlashStore* store, const char* text)
+{
+	ULong length = strlen(text), end = store->fBlockSize * store->fBlockCount;
+	char* bytes = (char*) malloc(end);
+	for (ULong at = 0; at < end; at += 0x1000)
+		store->BasicRead(at, bytes + at, 0x1000);
+	int count = 0;
+	for (ULong at = 0; at + length <= end; ++at)
+		if (memcmp(bytes + at, text, length) == 0)
+			++count;
+	free(bytes);
+	return count;
+}
+
+
+// HostWipeDeletedObjects: what replaced and deleted objects left behind
+// blanked, the others as they were
+static void
+TestWipe(TFlashStore* store, PSSId* kept)
+{
+	const char* secret = "an old password";
+	PSSId a = 0, b = 0, c = 0;
+	EXPECT(store->NewObject((char*) secret, (long) strlen(secret), &a) == noErr);
+	EXPECT(store->NewObject((char*) secret, (long) strlen(secret), &b) == noErr);
+	EXPECT(store->NewObject((char*) secret, (long) strlen(secret), &c) == noErr);
+	EXPECT(CountOnFlash(store, secret) == 3);
+	EXPECT(store->ReplaceObject(a, (char*) "sealed", 6) == noErr);
+	EXPECT(store->DeleteObject(b) == noErr);
+	EXPECT(CountOnFlash(store, secret) == 3);			// (as the ROM leaves them)
+	// not while a transaction may still bring one back
+	EXPECT(store->LockStore() == noErr);
+	EXPECT(store->DeleteObject(c) == noErr);
+	EXPECT(HostWipeDeletedObjects(store) == -1);
+	EXPECT(store->Abort() == noErr);
+	EXPECT(HostWipeDeletedObjects(store) >= 2 * 16);
+	EXPECT(CountOnFlash(store, secret) == 1 && Holds(store, c, secret));
+	EXPECT(Holds(store, a, "sealed") && Holds(store, kept[0], "goodbye") && Holds(store, kept[1], "hi"));
+	EXPECT(HostWipeDeletedObjects(store) == 0);			// (nothing left to do)
+	EXPECT(store->DeleteObject(c) == noErr && store->DeleteObject(a) == noErr);
+	EXPECT(HostWipeDeletedObjects(store) > 0 && CountOnFlash(store, secret) == 0);
+}
+
+
 static void
 Scenario(void)
 {
@@ -400,6 +445,13 @@ Scenario(void)
 	EXPECT(HostFlashOpen(kFlashFile) == noErr);
 	store = OpenStore();
 	EXPECT(Holds(store, kept[0], "goodbye"));
+	TestWipe(store, kept);
+	CloseStore(store);
+	HostFlashClose();
+	EXPECT(HostFlashOpen(kFlashFile) == noErr);
+	store = OpenStore();
+	EXPECT(store->NeedsFormat(&needsFormat) == noErr && !needsFormat);
+	EXPECT(Holds(store, kept[0], "goodbye") && Holds(store, kept[1], "hi"));
 	CloseStore(store);
 	HostFlashClose();
 	TestMuxStore(kept);

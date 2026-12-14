@@ -1,0 +1,10 @@
+From: shop@example.net
+To: newton@example.com
+Subject: Your order
+Date: Fri, 11 Dec 2026 15:00:00 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><head><style>p { color: red }</style></head><body>
+<p>Thank you &amp; goodbye.</p><ul><li>One lamp<li>Two chairs</ul>
+</body></html>

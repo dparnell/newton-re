@@ -728,4 +728,12 @@ ULong		HashPSSID(PSSId id);				// ROM 0x000c4fd8 HashPSSID__FUl
 Boolean		IsValidPSSID(PSSId id);				// ROM 0x000c509c IsValidPSSID__FUl
 ULong		CeilLog2(ULong value);				// ROM 0x000c5140 CeilLog2__FUl
 
+// DEVIATION (host/HostWipe.cpp): the bytes of deleted and replaced objects,
+// which the ROM leaves until a block is compacted, blanked - for what must
+// not stay readable in the store's file.  ==> how many bytes, or -1 when it
+// cannot now (a transaction under way, a read-only store; the internal
+// store not on the flash)
+long		HostWipeDeletedObjects(TFlashStore* store);
+long		HostWipeInternalStore(TStore* internalStore);
+
 #endif	/* __FLASHSTORE_H */

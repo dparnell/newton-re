@@ -177,7 +177,11 @@ for one ROM bug fixed.
   supported.  The engine's call events become T_TAPIEVT events: a ring 1,
   connected 8, ended 6 (on hook), busy 11 then 6.  The engine keeps a queue
   of events for each reader (the natives' and the tool's), since the tool
-  listens all the time.
+  listens all the time.  The tool polls its queue on a timer, so when a call
+  is dialled it forgets what is left of the last call (`ForgetLastCall`,
+  keeping a ring): the last one's end, picked up after the dial, was taken
+  for the new call's and the transport hung up at once (ctest
+  `host.NewtonPhoneCall` under load, 2026-12-11).
 - **The engine** (moved to `src/hal/host/HostCellular.*`, library
   `hal_host_cellular`, because `comms` now uses it): keypad tones
   (`AT+VTS`, one a digit) and the loudspeaker or the handset (`AT+CSDVC`);

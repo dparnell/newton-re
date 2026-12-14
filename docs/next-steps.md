@@ -53,6 +53,46 @@ the way are all in `docs/work-log.md`.
 
 ## In progress
 
+### Internet mail (2026-12-04, branch email_transport)
+
+The Mail transport sends through the In/Out Box over SMTP with TLS
+(`docs/comms/mail.md`; ctests `comms.HostMail*`, `host.NewtonMail`, `host.NewtonMailPaper`).
+Left:
+
+- **Logins not made yet:** the account slip offers External (a TLS client
+  certificate), Kerberos 5 (GSSAPI) and NTLM, which Test refuses as not
+  available.
+- **Comcast's login** was refused on the Move ("535 5.7.0
+  ...authentication rejected"). On 2026-12-05, on the Linux desktop, the
+  Test window passed with the same account: smtp.comcast.net 465 TLS and
+  POP mail.comcast.net 995 TLS both took the login. So the password typed
+  on the Move was most likely wrong. Next: install this build on the Move
+  (as newton-test, after asking) and test it there.
+- **POP on the Move**: sending and receiving were tried with the owner's
+  Comcast account on the Linux desktop (2026-12-12, 25 messages received);
+  the Move is next.
+- **Several messages over one connection** worked with the owner's Comcast
+  account (2026-12-13, as did Stop). Each takes about 7 seconds there, nearly
+  all of it the server's, which does not offer PIPELINING; Gmail takes 1 to
+  2. Left as it is.
+- **The Notepad's Email page**, and a message put away as one, were tried by
+  the owner on the desktop (2026-12-13). Print and Fax leave its To, From, CC
+  and Subject lines out.
+- **Gmail** (IMAP and SMTP) worked with the owner's account on the desktop
+  (2026-12-13); the Move is next.
+- **Not tested:** a message over 512 KB (POP's `TOP`; `fakemail.py --no-top`
+  for a server without it).
+- **Tried against the owner's real accounts on the Move**, by hand only.
+- **The ESP32 build** with the mail files is not yet built for a board: its
+  source list is regenerated (2026-12-13) and holds everything the listed
+  sources ask for, checked against the desktop build's symbols (`tools/tdeck/idf_check.py`). It
+  has no TLS there: whether the mail is worth its flash on a board is open.
+- **The release workflow's reMarkable build with TLS**
+  (`.github/workflows/release.yml`, 2026-12-13): its steps were run by hand;
+  its first run on GitHub is still to be seen.
+- The Assistant's "mail Bob" task makes a `'mailText` item. The transport
+  takes `'text` data only; whether that task reaches it is not yet tried.
+
 ### Left of host fonts (merged 2026-10-10, off unless asked for)
 
 The host's own fonts offered beside the ROM's, drawn by the host's
@@ -119,6 +159,7 @@ does not do yet:
 Nothing at present.
 
 ## Open
+
 
 ### The reMarkable's pen and scroll arrows (2026-11-29, branch hwr_changes)
 
@@ -253,6 +294,24 @@ written word must be kept for a test, it is not the user's own.
   its parent (Release builds; see below).
 - `host.ROMSourceRoundTrip` took 278 s of its 300 alone, and timed out beside others.
 
+### Faster ctests (proposed 2026-12-11, for a branch of its own)
+
+A full `ctest -j6` on Linux is about 30 minutes (70 of test time); the
+median host test takes 7 s, but nine take over a minute (1200 s between
+them).  Where it goes, and what might help:
+
+- `romsrc.py` builds the whole object file in single-threaded Python, once
+  for each of `host.ROMSourceEdit`, `ROMSourceFontEdit`, `ROMSourceLexiconEdit`,
+  `ROMSourceCommitted`, `ROMSourceOriginal` (100-160 s each) and
+  `ROMSourceRoundTrip` (about 380 s): profile it, or share an unedited build
+  and rebuild only what an edit touches.
+- `tools/host/fidelity.py` (`host.NewtonROMFreeFidelity`, about 220 s) boots
+  four times in turn; the boots are independent and could run at once.
+- 92 of the 198 demos walk the Setup screens first: those that do not test
+  Setup could start from a store kept after one walk.
+- `host.NewtonBeamNobody` (about 100 s) waits out the ROM's own IR "No
+  response" time: that one is the ROM's behaviour, to be left.
+
 ### The T-Deck Max (2026-11-04)
 
 Runs on the owner's board on the Pro's image; `docs/host-tdeck-max.md`, "State
@@ -280,8 +339,7 @@ awake until then). The reMarkable's window waits for the Newton to draw
 (1% of a core idle, 20% before: docs/host-remarkable.md, "Battery life").
 The Newton no longer looks every 10 ms on any host (docs/host-runtime.md,
 "The idle task's wait"). Next, largest first: the Newton's sleep on the reMarkable (its e-paper keeps the
-lock screen, as the T-Deck Pro's does); the Android window looking every
-4 ms; what the radios cost while locked
+lock screen, as the T-Deck Pro's does); what the radios cost while locked
 (the WiFi off, the GPS off while nobody wants a fix); the LoRa radio's lines
 while it is unpowered (off draws 8-10 mA more than on); the keyboard light
 on a timeout; `POF` after each panel refresh.
