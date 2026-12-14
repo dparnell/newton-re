@@ -1332,6 +1332,15 @@ set_tests_properties(host.NewtonShutDown.window PROPERTIES TIMEOUT 240
                      PASS_REGULAR_EXPRESSION "shutdown: told, held.*shutdown: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception|FAILED")
 
+# "Shutdown Newton" on the Extras Drawer's "i" button (demo/shutdownmenu.ns): it
+# asks; Cancel leaves the machine up, Shutdown says "End Of Line" and ends the run
+add_test(NAME host.NewtonShutDown.menu COMMAND newton --display 320x480 --headless 600 --erase
+         --store ${CMAKE_CURRENT_BINARY_DIR}/shutdownmenu.store
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/shutdownmenu.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonShutDown.menu PROPERTIES TIMEOUT 240
+                     PASS_REGULAR_EXPRESSION "the menu has Shutdown Newton.*asked Shutdown Newton.*cancelled, still up.*the box says End Of Line.*refused, the box gone.*going, the box up. shutdownmenu: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception|FAILED")
+
 # the lock screen's notifications and the sleep's lock (HostQuickSheet.h,
 # demo/lockscreen.ns, docs/host-lock-screen.md): the ScreenLock functions -
 # nothing kept unlocked, notifications left, replaced by key, withdrawn, more
