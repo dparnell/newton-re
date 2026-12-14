@@ -39,10 +39,11 @@ add_custom_command(
 # built without the Newton include paths, a plain C interface.
 add_library(print_host_tls STATIC
     host/tls/HostTLS.cpp
+    host/tls/HostSeal.cpp
 )
 target_include_directories(print_host_tls PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/host/tls)
 if(WIN32)
-    target_link_libraries(print_host_tls PUBLIC secur32 crypt32)
+    target_link_libraries(print_host_tls PUBLIC secur32 crypt32 bcrypt)
 else()
     # (a cross build looks only where OPENSSL_ROOT_DIR says: otherwise it
     # finds the build machine's own - an x86-64 OpenSSL for the reMarkable's
@@ -59,6 +60,14 @@ else()
     if(OpenSSL_FOUND)
         target_compile_definitions(print_host_tls PRIVATE HOST_TLS_OPENSSL)
         target_link_libraries(print_host_tls PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+        # (a cross build links against a stand-in for the device's own
+        # OpenSSL - the reMarkable's, tools/remarkable/openssl-arm64.sh - which
+        # may want a newer glibc than the build's floor: its own references
+        # are left to the device's, where the device's libcrypto answers
+        # them; newton's own still must all resolve)
+        if(CMAKE_CROSSCOMPILING)
+            target_link_options(print_host_tls INTERFACE "LINKER:--allow-shlib-undefined")
+        endif()
     endif()
 endif()
 # (without a TLS library HostTLSNew answers nil and there is no ipps: the

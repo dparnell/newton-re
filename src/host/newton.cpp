@@ -209,6 +209,7 @@
 #include "os600/kernel/host/TaskRuntime.h"
 #include "hal/host/Host.h"
 #include "HostStores.h"
+#include "HostMailKey.h"
 #include "HostPackages.h"
 #include "HostOrientation.h"
 #include "HostSettings.h"
@@ -240,6 +241,7 @@
 #include "FaxTool.h"
 #include "HostLink.h"
 #include "HostCellProvider.h"
+#include "HostMailNatives.h"
 #include "HostMeshApp.h"
 #include "print/host/HostPrinter.h"
 #include "print/host/HostIPP.h"
@@ -722,6 +724,7 @@ NewtonPreMain(void)
 	HostInstallOrientationGlobal();
 	HostLinkStart();
 	HostCellProviderStart();			// (comms/host/HostCellProvider.h: the cellular module, when there is one, for the Phone transport)
+	HostMailStart();					// (host/HostMailNatives.h: the Mail transport, SMTP, and its preferences panel)
 	HostMeshAppStart();					// (comms/host/HostMeshApp.h: the Mesh application, when there is a mesh node)
 	HostInstallPrinter();
 	HostInstallPowerGlobals();			// (power/host/HostPowerSwitch.h: HostPowerSwitch(), HostWakeAfter(ms), ...)
@@ -1384,6 +1387,9 @@ main(int argc, char** argv)
 			snprintf(path, sizeof(path), "%s.mesh-%s", storeFile, blob);
 			remove(path);
 		}
+		// (and the mail passwords' key: HostMailKey.h)
+		snprintf(path, sizeof(path), "%s.key", storeFile);
+		remove(path);
 	}
 	HostSetStoreFile(storeFile);
 	if (flashSize == 0)
@@ -1399,6 +1405,7 @@ main(int argc, char** argv)
 	HostUseRealClock(true);
 	HostRestartReceive();		// (a restarted newton: the reboot reason, the window's place)
 	HostSettingsSetFile(storeFile);			// (the Host panel's settings for the next start: the screen size)
+	HostMailSetKeyFile(storeFile);			// (the mail passwords' key, kept beside the store)
 	HostDeveloperSetReportFile(storeFile);	// (the Developer panel's profile written beside the store)
 	if (gWindowed)
 	{

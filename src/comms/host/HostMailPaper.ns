@@ -1,0 +1,619 @@
+// The Email stationery: a page of the Notepad's New menu with To, From, Cc
+// and Subject lines over a ruled page for the message, compiled into the
+// host (HostMailPaperSource.cpp, made by src/cmake/EmbedText.cmake) and
+// registered at boot by HostMailStart; the frame is kept in the global
+// MailPaper:host.
+//
+// DEVIATION (host addition), made as the ROM's own Recorded Note is
+// (|SoundPaper:NSG|, romsrc/objects/system/globalHeapvarwannabes.ns): a data
+// definition of the Notepad's (superSymbol 'notes), an editor for its class
+// with lines of its own over the note's text, and the routing formats.  An
+// entry is a note like any other - viewStationery 'paperroll, its paragraphs
+// and drawings in data - and what is on the lines in its |Email:host| slot:
+// {toLine, fromLine, ccLine, subject, picked}.
+//
+// Mail, in the Action button's menu, fills the routing slip from the lines
+// (emailFormat's SetupItem): the account, the subject, and who it goes to -
+// e-mail addresses as they are written, and names by the Names file.  Only
+// the message goes as the text.
+
+{
+	kClass: '|Email:host|,
+	// the message's ruled lines' spacing: three more than the font's height,
+	// or a wrapped paragraph does not keep to them (LineLoop::GetPseudoSpacing)
+	kLine: 25,
+	kTop: 108,									// where the message starts
+	kReceivedTop: 132,							// ... under a received one's five lines
+
+	/*----------------------------------------------------------------------
+		The addresses on a line
+	----------------------------------------------------------------------*/
+
+	// "a, b; c" as its parts, the blanks round each gone
+	Parts: func(line)
+	begin
+		local parts := [];
+		if not IsString(line) then
+			return parts;
+		local start := 0;
+		local n := StrLen(line);
+		for i := 0 to n do
+			if i = n or line[i] = $, or line[i] = $; or line[i] = $\n then begin
+				local part := TrimString(SubStr(line, start, i - start));
+				if StrFilled(part) then
+					AddArraySlot(parts, part);
+				start := i + 1;
+			end;
+		parts;
+	end,
+
+	// a card's name as it is written on a line: "Alice Ng", a group's or a
+	// company's own name
+	NameOf: func(card)
+	begin
+		local name := "";
+		if IsFrame(card.name) then begin
+			if IsString(card.name.first) then
+				name := Clone(card.name.first);
+			if IsString(card.name.last) then
+				name := name & (if StrFilled(name) and StrFilled(card.name.last) then " " else "") & card.name.last;
+		end;
+		if not StrFilled(name) then
+			name := if IsString(card.group) then card.group
+				else if IsString(card.company) then card.company
+				else "";
+		TrimString(Clone(name));
+	end,
+
+	// the card of a name on a line that has an e-mail address, or nil
+	CardNamed: func(name)
+	begin
+		local soup := GetUnionSoup("Names");
+		local dataDefs := GetDataDefs('|nameRef.email|);
+		if not soup then
+			return nil;
+		local cursor := Query(soup, {type: 'index});
+		local card;
+		while card := cursor:Entry() do begin
+			if StrCompare(:NameOf(card), name) = 0 and dataDefs:Get(card, 'email, nil) then
+				return card;
+			cursor:Next();
+		end;
+		nil;
+	end,
+
+	// the name references of a line: each part an address (with a name
+	// before it or not: "Bob <bob@example.org>"), a name picked from the
+	// Names file, or one found there.  A part that is none of these is put
+	// on `unknown`
+	NameRefs: func(line, picked, unknown)
+	begin
+		local refs := [];
+		local dataDefs := GetDataDefs('|nameRef.email|);
+		foreach part in :Parts(line) do begin
+			local ref := nil;
+			if StrPos(part, "@", 0) then begin
+				local open := StrPos(part, "<", 0);
+				local close := if open then StrPos(part, ">", open);
+				local address := if close then TrimString(SubStr(part, open + 1, close - open - 1)) else part;
+				local who := if close and open > 0 then TrimString(SubStr(part, 0, open)) else Clone(address);
+				ref := dataDefs:MakeNameRef({name: {first: who}, email: address}, '|nameRef.email|);
+			end else begin
+				if picked then
+					foreach one in picked do
+						if not ref and StrCompare(one.name, part) = 0 then
+							ref := one.ref;
+				if not ref then begin
+					local card := :CardNamed(part);
+					if card then
+						ref := dataDefs:MakeNameRef(card, '|nameRef.email|);
+				end;
+			end;
+			if ref then
+				AddArraySlot(refs, ref)
+			else
+				AddArraySlot(unknown, part);
+		end;
+		refs;
+	end,
+
+	/*----------------------------------------------------------------------
+		The stationery
+	----------------------------------------------------------------------*/
+
+	dataDef: {
+		_proto: @451,							// newtStationery
+		symbol: '|Email:host|,
+		name: "Email",
+		superSymbol: 'notes,
+		description: "Email",
+		icon: nil,								// (made by Start)
+		version: 1,
+		height: 320,
+
+		FillNewEntry: func(entry)
+		begin
+			entry.class := '|Email:host|;
+			entry.viewStationery := 'paperroll;
+			entry.height := height;
+			local address := GetGlobalVar('|Mail:host|):DefaultAddress();
+			entry.|Email:host| := {toLine: nil, fromLine: if address then Clone(address), ccLine: nil, subject: nil, picked: nil};
+			entry;
+		end,
+
+		MakeNewEntry: func()
+			:FillNewEntry({data: nil, timestamp: Time()}),
+
+		// the overview's line, and Find's
+		StringExtract: func(entry, nLines)
+		begin
+			local lines := entry.|Email:host|;
+			local text := "Email";
+			if lines and StrFilled(lines.toLine) then
+				text := text & " to " & lines.toLine;
+			if lines and StrFilled(lines.subject) then
+				text := text & ": " & lines.subject
+			else if entry.data and Length(entry.data) > 0 then
+				text := text & ": " & ExtractData(entry.data, "…\u", 50);
+			text;
+		end,
+
+		// the message; for anything but Mail the lines over it too (Mail has
+		// them in the message's own header)
+		TextScript: func(item, target)
+		begin
+			local text := GetDataDefs('paperroll):TextScript(item, target);
+			if not IsString(text) then
+				text := "";
+			local lines := target.|Email:host|;
+			if not lines or (item and item.category = '|Mail:host|) then
+				return text;
+			local written := func(label, value)
+				if StrFilled(value) then label & value & "\n" else "";
+			call written with ("To: ", lines.toLine) & call written with ("From: ", lines.fromLine)
+				& call written with ("Cc: ", lines.ccLine) & call written with ("Subject: ", lines.subject) & "\n" & text;
+		end
+	},
+
+	/*----------------------------------------------------------------------
+		What came by Mail, put away
+	----------------------------------------------------------------------*/
+
+	// its stationery: the same page with the sender and the date, its lines
+	// read only.  Not in the New menu (no superSymbol)
+	receivedDef: {
+		_proto: @451,							// newtStationery
+		symbol: '|EmailReceived:host|,
+		name: "Received Email",
+		superSymbol: nil,
+		description: "Received Email",
+		icon: nil,								// (made by Start)
+		version: 1,
+		height: 320,
+
+		// never made from the New menu: a page to write on instead
+		FillNewEntry: func(entry)
+			GetDataDefs('|Email:host|):FillNewEntry(entry),
+		MakeNewEntry: func()
+			GetDataDefs('|Email:host|):MakeNewEntry(),
+
+		StringExtract: func(entry, nLines)
+		begin
+			local lines := entry.|Email:host|;
+			"Email from " & lines.fromLine & ": " & lines.subject;
+		end,
+
+		// the lines and the message, by Mail too: passed on, it says whose
+		// it was
+		TextScript: func(item, target)
+		begin
+			local text := GetDataDefs('paperroll):TextScript(item, target);
+			local lines := target.|Email:host|;
+			local written := func(label, value)
+				if StrFilled(value) then label & value & "\n" else "";
+			call written with ("From: ", lines.fromLine) & call written with ("Date: ", lines.dateLine)
+				& call written with ("To: ", lines.toLine) & call written with ("Cc: ", lines.ccLine)
+				& call written with ("Subject: ", lines.subject) & "\n" & (if IsString(text) then text else "");
+		end
+	},
+
+	// the lines ReceivedMail (HostMail.ns) put over a message's text, taken
+	// off it: {fromLine, dateLine, toLine, ccLine, subject, text}, or nil
+	// when they are not all there (changed in the In Box)
+	TakeHeader: func(text)
+	begin
+		local labels := [["From: ", 'fromLine], ["Date: ", 'dateLine], ["To: ", 'toLine], ["Cc: ", 'ccLine], ["Subject: ", 'subject]];
+		local lines := {fromLine: nil, dateLine: nil, toLine: nil, ccLine: nil, subject: nil};
+		local at := 0;
+		local n := StrLen(text);
+		foreach one in labels do
+			if at < n and BeginsWith(SubStr(text, at, Min(StrLen(one[0]), n - at)), one[0]) then begin
+				local stop := StrPos(text, "\n", at);
+				if not stop then
+					stop := n;
+				local from := at + StrLen(one[0]);
+				lines.(one[1]) := SubStr(text, from, stop - from);
+				at := stop + 1;
+			end;
+		if not lines.fromLine or not lines.dateLine or not lines.subject or at >= n or text[at] <> $\n then
+			return nil;
+		lines.text := SubStr(text, at + 1, n - at - 1);
+		lines;
+	end,
+
+	// from the transport's ItemPutAway: the Notepad's entry of that body
+	// made a page.  The soup kept a copy of the body, and nobody hands it
+	// on, so it is looked for: the Note of that time with the same text
+	PutAwayPage: func(body)
+	begin
+		if not IsFrame(body) or body.class <> 'paperroll or not body.data or Length(body.data) = 0
+			or not IsString(body.data[0].text) then
+			return nil;
+		local text := body.data[0].text;
+		local when := body.timestamp;
+		local soup := GetUnionSoup("Notes");
+		if not soup then
+			return nil;
+		local cursor := Query(soup, {type: 'index, indexPath: 'timestamp, startKey: when});
+		local note := cursor:Entry();
+		while note and note.timestamp = when do begin
+			if note.class = 'paperroll and note.data and Length(note.data) > 0
+				and IsString(note.data[0].text) and StrExactCompare(note.data[0].text, text) = 0 then
+				return :MakeReceivedPage(note);
+			note := cursor:Next();
+		end;
+		nil;
+	end,
+
+	// a Note of a message, as ReceivedMail made it, made a page of it.  One
+	// changed since so that its lines are not all there stays the Note it is
+	MakeReceivedPage: func(note)
+	begin
+		if not IsFrame(note) or note.class <> 'paperroll or not note.data or Length(note.data) = 0
+			or not IsString(note.data[0].text) then
+			return nil;
+		local lines := :TakeHeader(note.data[0].text);
+		if not lines then
+			return nil;
+		local text := lines.text;
+		RemoveSlot(lines, 'text);
+		local para := Clone(note.data[0]);
+		// (as wide as the page here, under the labels)
+		local width := Max(200, (GetAppParams()).appAreaWidth - 34);
+		local box := TextBounds(text, line.entryFont, SetBounds(0, 0, width, 0));
+		local height := kLine * (1 + (box.bottom - box.top) div FontHeight(line.entryFont));
+		para.text := text;
+		para.viewBounds := SetBounds(22, 8, 22 + width, 8 + height);
+		// (short, to fit its line with the time)
+		if note.timestamp then
+			lines.dateLine := DateNTime(note.timestamp);
+		// (the styles are the old text's)
+		RemoveSlot(para, 'styles);
+		local data := Clone(note.data);
+		data[0] := para;
+		note.data := data;
+		note.|Email:host| := lines;
+		note.class := '|EmailReceived:host|;
+		note.height := kReceivedTop + height + 24;
+		if IsSoupEntry(note) then
+			EntryChange(note);
+		true;
+	end,
+
+	/*----------------------------------------------------------------------
+		The page
+	----------------------------------------------------------------------*/
+
+	// a line of the page: its label and what is written after it, both as
+	// large as the message, over a ruled line the width of the page.  The
+	// label is drawn here, not by SetLabelText's one MakeText: the diamond
+	// of a label with a list is in the system font, not the handwriting one
+	line: {
+		_proto: @422,							// newtLabelInputLine
+		viewBounds: {left: 0, top: 0, right: 0, bottom: 24},
+		viewFormat: 0x2000,						// vfLinesLtGray, as the message's
+		viewLineSpacing: 24,
+		labelFont: {family: 'handwriting, face: 0, size: 18},
+		entryFont: {family: 'handwriting, face: 0, size: 18},
+		kLabelLeft: 22,
+		// Tab and Shift-Tab, as well as newtProtoLineBase's own Command-Return
+		// (the label's list)
+		_keyCommands: [
+			{char: $\u000D, modifiers: 0x2000000, keyMessage: '_popKeyScript, name: "Choose", category: nil},
+			{char: $\u0009, modifiers: 0, keyMessage: '_tabKeyScript, name: "Next line", category: nil},
+			{char: $\u0009, modifiers: 0x4000000, keyMessage: '_tabBackKeyScript, name: "Previous line", category: nil}
+		],
+		_tabKeyScript: func(view)
+			:CaretFrom(role, 1),
+		_tabBackKeyScript: func(view)
+			:CaretFrom(role, -1),
+
+		SetLabelText: func(text)
+		begin
+			local ascent := FontAscent(labelFont);
+			local top := viewLineSpacing - ascent - 4;	// (level with the entry line's text)
+			indent := kLabelLeft + StrFontWidth(text, labelFont) + 6;
+			labelBox := SetBounds(kLabelLeft - 12, top, indent - 2, top + height);
+			pix := [{font: labelFont}, MakeText(text, kLabelLeft, top, indent, top + ascent)];
+			if (labelCommands or filter.picker) and access <> 'readOnly then begin
+				AddArraySlot(pix, {font: @100});	// fontSystem9Bold
+				AddArraySlot(pix, MakeText("\uFC01", kLabelLeft - 13, top, kLabelLeft + 7, top + ascent - 1));
+			end;
+			text;
+		end,
+
+		viewDrawScript: func()
+			if pix then :DrawShape(pix, nil),
+
+		TakeCaret: func()
+			SetKeyView(entryLine, if IsString(entryLine.text) then StrLen(entryLine.text) else 0),
+
+		viewSetupFormScript: func()
+		begin
+			inherited:?viewSetupFormScript();
+			entryLine.viewFormat := 0;			// (the ruled line is this view's)
+		end
+	},
+
+	// To and Cc: a tap on the label opens the Names file's people with an
+	// e-mail address; those picked are added to the line
+	peopleLine: {
+		labelCommands: ["Names"],				// (there is something to pick: the label's diamond)
+		pickerSlip: nil,
+		PopupMenu: func(items, options)
+		begin
+			if not (pickerSlip and pickerSlip.viewCObject) then
+				pickerSlip := @371:New('|nameRef.email|, [], self, nil);		// protoPeoplePopup
+			:Hilite(nil);
+			nil;
+		end,
+		pickActionScript: func(chosen)
+		begin
+			pickerSlip := nil;
+			:Hilite(nil);
+			if not IsArray(chosen) or Length(chosen) = 0 then
+				return nil;
+			local paper := GetGlobalVar('|MailPaper:host|);
+			local lines := target.|Email:host|;
+			local text := if StrFilled(entryLine.text) then TrimString(Clone(entryLine.text)) else "";
+			foreach ref in chosen do begin
+				local name := paper:NameForRef(ref);
+				if StrFilled(name) then begin
+					// (one with no address is left for SetupItem to tell of)
+					if not StrPos(name, "@", 0) and StrFilled(GetDataDefs('|nameRef.email|):Get(ref, 'email, nil)) then begin
+						if not lines.picked then
+							lines.picked := [];
+						AddArraySlot(lines.picked, {name: Clone(name), ref: ref});
+					end;
+					text := text & (if StrFilled(text) and text[StrLen(text) - 1] <> $, then ", "
+						else if StrFilled(text) then " " else "") & name;
+				end;
+			end;
+			:UpdateText(text);
+		end,
+		viewQuitScript: func()
+		begin
+			if pickerSlip and pickerSlip.viewCObject then begin
+				pickerSlip.context := nil;
+				pickerSlip:Close();
+			end;
+			pickerSlip := nil;
+			inherited:?viewQuitScript();
+		end
+	},
+
+	// what a person picked is called on the line: the name, with no comma in
+	// it (a comma parts one from the next), or the address when there is none
+	NameForRef: func(ref)
+	begin
+		local dataDefs := GetDataDefs('|nameRef.email|);
+		local card := try EntryFromObj(ref) onexception |evt.ex| do nil;
+		local name := if card then :NameOf(card) else "";
+		if not StrFilled(name) or Length(:Parts(name)) <> 1 then
+			name := dataDefs:Get(ref, 'email, nil);
+		if IsString(name) then Clone(name) else "";
+	end,
+
+	// the editor; its lines and its page are made by Start
+	editor: {
+		viewClass: 74,							// clView
+		viewBounds: {left: 0, top: 0, right: 0, bottom: 0},
+		viewFlags: 1,
+		viewFormat: 1,							// vfFillWhite
+		viewJustify: 240,						// the parent's width and height
+		name: "Email",
+		symbol: 'default,
+		type: 'editor,
+		viewDefHeight: 108,						// (kTop)
+		protection: 'private,
+		version: 1,
+
+		// Tab's order down the page.  (The automatic one of the ROM's,
+		// NextKeyView, passes over the From line, which is read only.)
+		kTabOrder: ['toLine, 'fromLine, 'ccLine, 'subjectLine, 'message],
+
+		// the caret put on the line after (way 1) or before (-1) that one,
+		// at the end of what is written there
+		CaretFrom: func(role, way)
+		begin
+			local next := ArrayPos(kTabOrder, role, 0, nil) + way;
+			if next < 0 or next >= Length(kTabOrder) then
+				return true;
+			// (sent to a line or the message: the page is its parent)
+			local kids := :Parent():ChildViewFrames();
+			foreach kid in kids do
+				if kid.role = kTabOrder[next] then
+					kid:TakeCaret();
+			true;
+		end,
+		MinimalBounds: func(target)
+		begin
+			local box := {left: 0, top: 0, right: 0, bottom: viewDefHeight};
+			if target.data then
+				foreach item in target.data do
+					box := UnionRect(box, OffsetRect(item.viewBounds, 0, viewDefHeight));
+			box;
+		end
+	},
+
+	// a line of a received message: read only; a tap on one too long for the
+	// page shows all of it
+	receivedLine: {
+		access: 'readOnly,
+		viewStrokeScript: func(unit)
+		begin
+			local text := entryLine.text;
+			if IsString(text) and StrFontWidth(text, entryFont) > (:LocalBox()).right - indent then
+				GetRoot():Notify(3, "Mail", label & " " & text);
+			true;
+		end
+	},
+
+	// the editor of a received message's page: the lines, the line under
+	// them and the message as the other's, a line further down
+	receivedEditor: nil,						// (made by Start)
+
+	ReceivedKids: func()
+	begin
+		local kids := [];
+		foreach one in [["From:", 'fromLine, '|Email:host|.fromLine], ["Date:", 'dateLine, '|Email:host|.dateLine],
+				["To:", 'toLine, '|Email:host|.toLine], ["CC:", 'ccLine, '|Email:host|.ccLine],
+				["Subject:", 'subjectLine, '|Email:host|.subject]] do begin
+			local kid := {_proto: line, role: one[1], label: one[0], path: one[2]};
+			foreach slot, value in receivedLine do
+				kid.(slot) := value;
+			AddArraySlot(kids, kid);
+		end;
+		local own := editor.viewChildren;
+		local rule := Clone(own[4]);
+		rule.viewBounds := OffsetRect(rule.viewBounds, 0, kReceivedTop - kTop);
+		local message := Clone(own[5]);
+		message.viewBounds := Clone(message.viewBounds);
+		message.viewBounds.top := kReceivedTop;
+		AddArraySlot(kids, rule);
+		AddArraySlot(kids, message);
+		kids;
+	end,
+
+	EditorKids: func()
+	begin
+		local makeLine := func(role, label, path, more) begin
+			local kid := {_proto: line, role: role, label: label, path: path};
+			if more then
+				foreach slot, value in more do
+					kid.(slot) := value;
+			kid;
+		end;
+		[call makeLine with ('toLine, "To:", '|Email:host|.toLine, peopleLine),
+		 // (one of the accounts, not written)
+		 call makeLine with ('fromLine, "From:", '|Email:host|.fromLine, {
+			access: 'pickOnly,
+			viewSetupFormScript: func()
+			begin
+				local addresses := GetGlobalVar('|Mail:host|):AccountAddresses();
+				labelCommands := if Length(addresses) > 0 then addresses;
+				inherited:?viewSetupFormScript();
+			end}),
+		 call makeLine with ('ccLine, "CC:", '|Email:host|.ccLine, peopleLine),
+		 call makeLine with ('subjectLine, "Subject:", '|Email:host|.subject, nil),
+		 // the line under them
+		 {viewClass: 74, viewFlags: 1, viewFormat: 5,		// vfFillBlack
+		  viewBounds: {left: 16, top: 102, right: -16, bottom: 104}, viewJustify: 48},
+		 // the message
+		 {_proto: @413,							// newtEditView
+		  role: 'message,
+		  viewBounds: {left: 0, top: 108, right: 0, bottom: 0},
+		  viewJustify: 240,
+		  viewFont: {family: 'handwriting, face: 0, size: 18},
+		  viewLineSpacing: kLine,
+		  // (Tab itself is the message's to write)
+		  _keyCommands: [
+			{char: $\u0009, modifiers: 0x4000000, keyMessage: '_tabBackKeyScript, name: "Previous line", category: nil}
+		  ],
+		  _tabBackKeyScript: func(view)
+			:CaretFrom(role, -1),
+		  // after the last of the message's text, or at its first line
+		  TakeCaret: func()
+		  begin
+			local last := nil;
+			foreach kid in :ChildViewFrames() do
+				if IsString(kid.text) and (not last or kid.viewBounds.top >= last.viewBounds.top) then
+					last := kid;
+			if last then
+				SetKeyView(last, StrLen(last.text))
+			else
+				:PositionCaret(22, viewLineSpacing, nil);
+		  end,
+		  path: 'data}];
+	end,
+
+	/*----------------------------------------------------------------------
+		Routing
+	----------------------------------------------------------------------*/
+
+	// as data and as text: Mail, beaming and the rest
+	format: {
+		_proto: @52,							// protoFrameFormat
+		symbol: 'emailFormat,
+		title: "Email",
+		storeAlias: true,
+
+		// the routing slip's fields, from the note's lines
+		SetupItem: func(fields, info)
+		begin
+			local result := inherited:SetupItem(fields, info);
+			if fields.category <> '|Mail:host| or not info.target then
+				return result;
+			local lines := info.target.|Email:host|;
+			if not lines then
+				return result;
+			// one that was received is passed on: who to is left to the slip
+			if info.target.class = '|EmailReceived:host| then begin
+				fields.title := Clone(lines.subject);
+				return result;
+			end;
+			local paper := GetGlobalVar('|MailPaper:host|);
+			local unknown := [];
+			local toRefs := paper:NameRefs(lines.toLine, lines.picked, unknown);
+			local ccRefs := paper:NameRefs(lines.ccLine, lines.picked, unknown);
+			if Length(toRefs) > 0 then
+				fields.toRef := toRefs;
+			if Length(ccRefs) > 0 then
+				fields.cc := ccRefs;
+			if StrFilled(lines.subject) then
+				fields.title := Clone(lines.subject);
+			if StrFilled(lines.fromLine) and GetGlobalVar('|Mail:host|):Account(lines.fromLine) then
+				fields.mailAccount := Clone(lines.fromLine);
+			if Length(unknown) > 0 then begin
+				local text := "";
+				foreach one in unknown do
+					text := text & (if StrFilled(text) then ", " else "") & one;
+				GetRoot():Notify(3, "Mail", "There is no e-mail address in Names for: " & text & ". Write the address, or pick the name.");
+			end;
+			result;
+		end
+	},
+
+	Start: func()
+	begin
+		// an envelope on a page, the size of the other stationeries' icons
+		// (15 by 15): a wider one (routeMailBitmap, 21) stands out of line
+		// with them in the New menu
+		dataDef.icon := GetGlobalVar('|Mail:host|):IconFromRows(
+					  [0x7FFC, 0xFFFE, 0xC006, 0xC006, 0xDFF6, 0xD836, 0xD456, 0xD296,
+					   0xD116, 0xD016, 0xDFF6, 0xC006, 0xC006, 0xFFFE, 0x7FFC], 15);
+		editor.viewChildren := :EditorKids();
+		RegDataDef(kClass, dataDef);
+		RegisterViewDef(editor, kClass);
+		RegisterViewDef(format, kClass);
+		// (printed and faxed as a note is)
+		RegisterViewDef(@869, kClass);			// prPlainFormat
+		receivedDef.icon := dataDef.icon;
+		receivedEditor := {_proto: editor, viewDefHeight: kReceivedTop, viewChildren: :ReceivedKids(),
+			kTabOrder: ['fromLine, 'dateLine, 'toLine, 'ccLine, 'subjectLine, 'message]};
+		RegDataDef(receivedDef.symbol, receivedDef);
+		RegisterViewDef(receivedEditor, receivedDef.symbol);
+		RegisterViewDef(format, receivedDef.symbol);
+		RegisterViewDef(@869, receivedDef.symbol);
+	end
+}

@@ -1,0 +1,1696 @@
+// Internet mail as a transport of the In/Out Box: SMTP through the host's
+// email engine (comms/host/mail/HostMail.h, its natives
+// host/HostMailNatives.cpp), compiled into the host (HostMailSource.cpp,
+// made by src/cmake/EmbedText.cmake), evaluated at boot by HostMailStart
+// and registered with RegTransport; the frame is kept in the global
+// Mail:host.
+//
+// DEVIATION (host addition): the ROM's own mail transport is America
+// Online's (mailSlip, romsrc/objects/slips/mailSlip.ns), which dials an AOL
+// access number over the modem - a service long gone.  This one sits beside
+// it in the same transport group, 'mail, so an application's Mail action
+// (the group's: its title and icon, @732) routes through whichever of the
+// two the group has current; it is made current the first time it starts
+// (the user configuration's transportGroups), and the routing slip's
+// transport pop-up switches between them.  It is made as the Text Message
+// transport is (comms/host/HostText.ns), from the ROM's own protos:
+//   protoTransport @389, its routing slip protoFullRouteSlip @655, the To
+//   and Cc lines protoAddressPicker @259 over the Names file's e-mail
+//   addresses ('|nameRef.email|, the AOL transport's own class).
+//
+// Sending: anything routed with a 'text format (Notes, Names, Dates, ...)
+// can be mailed.  The Out Box hands each item over in SendRequest; its
+// subject is its title, its text its format's TextScript, its recipients
+// the To and Cc lines' addresses (a group's members each); it is sent from
+// the account chosen in the slip (the first, when there is one only), and
+// completed sent, or kept in the Out Box with the server's own words for
+// why not.
+//
+// Receiving: the In Box's Receive asks each account's incoming server for
+// what is new there (HostMailFetch: IMAP or POP), the oldest
+// first, kFetchMost at a time.  Nothing is deleted on the server: the ids
+// of the last messages had are kept with the accounts (the received slot),
+// so that each comes once.  A message comes into the In Box as a Note - who
+// it is from, when, its text, what is attached - and stays there
+// until Put Away files it in the Notepad, as a page of HostMailPaper.ns's.
+//
+// The accounts are kept where the ROM keeps an application's settings, the
+// transport's entry in the System soup (GetAppPrefs '|Mail:host|, its
+// accounts slot), chosen in the Mail preferences panel (RegPrefs, after the
+// ROM's own) and set in the account slip it opens over the whole screen:
+// the incoming server (IMAP or POP) and the outgoing (SMTP), each with its
+// port, security, login method, user name and password.  The password is
+// kept there sealed, with a key in a file of its own beside the store
+// (docs/comms/mail.md, "The password"), and opened only as a connection is
+// made or the user asks to see it.  It is never put on the owner's card,
+// which is beamed and printed.
+
+{
+	kAppSymbol: '|Mail:host|,
+
+	transport: {
+		_proto: @389,							// protoTransport
+		appSymbol: '|Mail:host|,
+		title: "Mail",
+		actionTitle: "Mail",
+		group: 'mail,
+		groupTitle: "Mail",
+		groupIcon: @732,						// routeMailBitmap (the AOL transport's)
+		icon: @732,
+		dataTypes: ['text],
+		addressingClass: '|nameRef.email|,
+		kSendPollMs: 100,						// (also what each of several waits after the one before)
+		kSendFailed: -54101,
+		kNoAccount: -54102,
+		kStopped: -16005,						// kCommErrRequestCanceled: no error to report (ignoreError)
+
+		servedRequest: nil,						// the Out Box's request being served
+		sending: nil,							// the item being sent
+		sendId: nil,							// its sending (HostMailSend's id)
+		sendWaiting: nil,						// the status slip says it waits for the server
+		mailError: nil,							// why the last item was not sent
+
+		sendStopped: nil,						// the user's Stop, while sending ...
+		receiveStopped: nil,					// ... and receiving
+
+		kFetchMost: 25,							// messages received from an account at one go
+		kFetchPollMs: 300,
+		kKnownKept: 60,							// ids remembered for each account
+		receiving: nil,							// the accounts still to ask, while receiving
+		fetchAccount: nil,						// the one being asked
+		fetchId: nil,							// its fetch (HostMailFetch's id)
+		fetchTrouble: nil,						// or why it could not start (PasswordTrouble)
+		receivedCount: 0,						// what has come
+		receiveNotes: nil,						// what to say at the end
+
+		// mail stays in the In Box until the owner puts it away: the Notepad
+		// takes a received Note at once unless the transport says 'never (the
+		// In Box's AutoFunction)
+		InstallScript: func(symbol)
+		begin
+			if self:GetConfig('dontAutoPutAway) <> 'never then
+				self:SetConfig('dontAutoPutAway, 'never);
+		end,
+
+		routingSlip: {
+			_proto: @655,						// protoFullRouteSlip
+			envelopeHeight: 160,				// (protoRouteSlip's 115, and the Subject's two lines)
+			viewSetupFormScript: func()
+			begin
+				self:ToRefCheck('|nameRef.email|);
+				if not fields.cc then
+					fields.cc := [];
+				if not fields.mailAccount then
+					fields.mailAccount := GetGlobalVar('|Mail:host|):DefaultAddress();
+				// (wider than protoRouteSlip's 230 where the screen is: more room
+				// for the Subject)
+				envelopeWidth := Max(230, Min(300, (GetAppParams()).appAreaWidth - 16));
+				inherited:?viewSetupFormScript();
+			end,
+			// what is written on the Subject lines is the item's title (one
+			// line of it, however it was written)
+			PrepareToSend: func(when)
+			begin
+				// (base, the slip: from the Send button self is the button, and
+				// self.slot does not look in its parents)
+				local line := base.subjectLine;
+				if line and line.entryLine and IsString(line.entryLine.text) then
+				begin
+					fields.title := Clone(line.entryLine.text);
+					StrReplace(fields.title, "\n", " ", nil);
+				end;
+				inherited:PrepareToSend(when);
+			end,
+			stepChildren: [
+				{
+					_proto: @259,				// protoAddressPicker
+					viewBounds: {left: 30, top: 46, right: -20, bottom: 59},
+					text: "To",
+					class: '|nameRef.email|,
+					path: 'toRef,
+					selected: nil,
+					alternatives: nil,
+					useMemory: nil,
+					viewSetupFormScript: func()
+					begin
+						selected := fields.(path);
+						alternatives := fields.alternatives;
+						inherited:?viewSetupFormScript();
+					end,
+					pickActionScript: func(index)
+					begin
+						inherited:?pickActionScript(index);
+						fields.(path) := selected;
+					end
+				},
+				{
+					_proto: @259,				// protoAddressPicker
+					viewBounds: {left: 30, top: 64, right: -20, bottom: 77},
+					text: "Cc",
+					class: '|nameRef.email|,
+					path: 'cc,
+					selected: nil,
+					useMemory: nil,
+					viewSetupFormScript: func()
+					begin
+						selected := fields.(path);
+						inherited:?viewSetupFormScript();
+					end,
+					pickActionScript: func(index)
+					begin
+						inherited:?pickActionScript(index);
+						fields.(path) := selected;
+					end
+				},
+				{
+					_proto: @190,				// protoLabelPicker
+					viewBounds: {left: 30, top: 84, right: -20, bottom: 100},
+					viewJustify: 48,			// (right: from the slip's right)
+					text: "From",
+					labelCommands: nil,
+					viewSetupFormScript: func()
+					begin
+						labelCommands := GetGlobalVar('|Mail:host|):AccountAddresses();
+						if Length(labelCommands) = 0 then
+							labelCommands := ["None: add one in Prefs, Mail"];
+						inherited:?viewSetupFormScript();
+					end,
+					TextSetup: func()
+						if fields.mailAccount then fields.mailAccount else labelCommands[0],
+					LabelActionScript: func(index)
+					begin
+						if GetGlobalVar('|Mail:host|):Account(labelCommands[index]) then
+							fields.mailAccount := Clone(labelCommands[index]);
+					end
+				},
+				{
+					_proto: @189,				// protoLabelInputLine
+					viewBounds: {left: 10, top: 104, right: -10, bottom: 152},	// two lines
+					viewJustify: 48,
+					viewLineSpacing: 22,
+					label: "Subject",
+					labelCommands: nil,
+					viewSetupDoneScript: func()
+					begin
+						inherited:?viewSetupDoneScript();
+						// (the slip finds it by this)
+						base.subjectLine := self;
+						if StrFilled(fields.title) then
+							SetValue(entryLine, 'text, Clone(fields.title));
+					end
+				}
+			]
+		},
+
+		TranslateError: func(error)
+		begin
+			if error = kSendFailed then
+				"The mail could not be sent: " & (if mailError then mailError else "the server would not take it.")
+			else if error = kNoAccount then
+				"There is no mail account to send from: add one in Prefs, under Mail."
+			else
+				inherited:TranslateError(error);
+		end,
+
+		// the status slip's Stop (and the Newton turned off): what is waiting
+		// to go stays in the Out Box, what has come stays in the In Box.
+		// SendingDone and FetchDone end it, soon: ==> true when there is
+		// nothing to wait for
+		CancelRequest: func(why)
+		begin
+			if not sending and not receiving then
+				return true;
+			if sending then begin
+				sendStopped := true;
+				HostMailSendStop();
+			end;
+			if receiving then begin
+				receiveStopped := true;
+				if fetchId then
+					HostMailFetchStop(fetchId);
+			end;
+			// (without its Stop button)
+			self:SetStatusDialog('Canceling, 'vStatus, {primary: nil});
+			nil;
+		end,
+
+		/*------------------------------------------------------------------
+			Receiving
+		------------------------------------------------------------------*/
+
+		// the In Box's Receive
+		ReceiveRequest: func(request)
+		begin
+			if receiving or request.cause <> 'user then
+				return nil;
+			local accounts := GetGlobalVar('|Mail:host|):ReceivingAccounts();
+			if Length(accounts) = 0 then begin
+				GetRoot():Notify(3, title, "There is no mail account to receive from: add one in Prefs, under Mail.");
+				return nil;
+			end;
+			receiving := accounts;
+			receiveStopped := nil;
+			receivedCount := 0;
+			receiveNotes := [];
+			self:FetchNext();
+			nil;
+		end,
+
+		FetchNext: func()
+		begin
+			if Length(receiving) = 0 then
+				return self:ReceiveEnded();
+			fetchAccount := receiving[0];
+			ArrayRemoveCount(receiving, 0, 1);
+			self:SetStatusDialog('Receiving, 'vStatusTitle, {statusText: "Looking for new mail\u2026\u", titleText: fetchAccount.address});
+			local mail := GetGlobalVar('|Mail:host|);
+			fetchTrouble := mail:PasswordTrouble(fetchAccount.inPassword);
+			fetchId := if not fetchTrouble then
+				HostMailFetch(fetchAccount, mail:KnownIds(fetchAccount.address), kFetchMost);
+			AddDelayedSend(self, 'FetchDone, [], kFetchPollMs);
+		end,
+
+		FetchDone: func()
+		begin
+			local state := if fetchId then HostMailFetchState(fetchId) else {count: 0, left: 0,
+				error: if fetchTrouble then fetchTrouble else "receiving could not start"};
+			if state = 'busy then begin
+				AddDelayedSend(self, 'FetchDone, [], kFetchPollMs);
+				return nil;
+			end;
+			if receiveStopped then begin
+				// (what came before it is kept; the rest is new next time)
+				state := {count: state.count, left: 0, error: nil};
+				receiving := [];
+			end;
+			// (an id is known only once its message is in the In Box)
+			local had := [];
+			try
+				for i := 0 to state.count - 1 do begin
+					local message := HostMailFetched(fetchId, i);
+					self:ReceivedMail(message, fetchAccount.address);
+					AddArraySlot(had, message.id);
+					receivedCount := receivedCount + 1;
+				end
+			onexception |evt.ex| do
+				state.error := "a message could not be kept in the In Box (is the store full?)";
+			if Length(had) > 0 then
+				GetGlobalVar('|Mail:host|):AddKnownIds(fetchAccount.address, had, kKnownKept);
+			if state.error then
+				AddArraySlot(receiveNotes, fetchAccount.address & ": " & state.error &
+					(if state.fingerprint then ". Test the account in Prefs, under Mail, to look at its certificate." else ""))
+			else if state.left > 0 then
+				AddArraySlot(receiveNotes, fetchAccount.address & ": " & state.left & " more on the server. Receive again for more.");
+			if fetchId then
+				HostMailFetchEnd(fetchId);
+			fetchId := nil;
+			self:FetchNext();
+		end,
+
+		ReceiveEnded: func()
+		begin
+			receiving := nil;
+			fetchAccount := nil;
+			self:SetStatusDialog('idle, nil, nil);
+			local text := "";
+			foreach note in receiveNotes do
+				text := text & (if StrFilled(text) then "\n" else "") & note;
+			receiveNotes := nil;
+			if not StrFilled(text) and receivedCount = 0 and not receiveStopped then
+				text := "There is no new mail.";
+			receiveStopped := nil;
+			if StrFilled(text) then
+				GetRoot():Notify(3, title, text);
+			nil;
+		end,
+
+		// a message into the In Box, as a Note
+		ReceivedMail: func(message, address)
+		begin
+			local card := self:CardForAddress(message.fromAddress);
+			local who := if StrFilled(message.fromName) then message.fromName else message.fromAddress;
+			if not StrFilled(who) then
+				who := "(no sender)";
+			local subject := if StrFilled(message.subject) then message.subject else "(no subject)";
+			local when := if message.age then Time() - message.age else Time();
+			local text := "From: " & who & (if StrFilled(message.fromName) then " <" & message.fromAddress & ">" else "")
+				& "\nDate: " & LongDateStr(when, 0) & " " & TimeStr(when, 0)
+				& (if StrFilled(message.toLine) then "\nTo: " & message.toLine else "")
+				& (if StrFilled(message.ccLine) then "\nCc: " & message.ccLine else "")
+				& "\nSubject: " & subject
+				& "\n\n" & message.text
+				& (if message.cut then "\n\n[The message goes on. The rest of it is on the server.]" else "");
+			if StrFilled(message.attachments) then begin
+				local names := Clone(message.attachments);
+				StrReplace(names, "\n", ", ", nil);
+				text := text & "\n\n[Attached, and left on the server: " & names & "]";
+			end;
+			local nameRefs := GetDataDefs('|nameRef.email|);
+			local from := if card then nameRefs:MakeNameRef(card, '|nameRef.email|)
+				else nameRefs:MakeNameRef({name: {first: Clone(who)}, email: Clone(message.fromAddress)}, '|nameRef.email|);
+			local height := self:TextHeight(text);
+			local body := {viewStationery: 'paperroll, class: 'paperroll, height: height + 16,
+				timestamp: when, title: Clone(subject), _version: 2,
+				data: [{viewStationery: 'para, viewBounds: SetBounds(0, 0, 230, height), text: text}]};
+			local item := self:NewFromItem({appSymbol: 'paperroll, title: Clone(subject), body: body, timestamp: when,
+				fromName: Clone(who), mailAccount: Clone(address), mailId: Clone(message.id)});
+			item.fromRef := from;
+			self:ItemCompleted(item, 'Received, nil);
+		end,
+
+		// the In/Out Box has put a message away (PutAwayCompleted): the
+		// Notepad's entry of it is made a page of the received kind
+		// (HostMailPaper.ns).  The item is left as it is: it stays in the
+		// In Box when "Delete from inbox" is not checked
+		ItemPutAway: func(item)
+		begin
+			if item.appSymbol = 'paperroll and item.mailId then
+				try
+					GetGlobalVar('|MailPaper:host|):PutAwayPage(item.body)
+				onexception |evt.ex| do
+					nil;						// (it stays a Note)
+			nil;
+		end,
+
+		// how tall a Note's paragraph of it is (its lines 230 pixels wide)
+		TextHeight: func(text)
+		begin
+			local lines := 1;
+			local column := 0;
+			for i := 0 to StrLen(text) - 1 do
+				if text[i] = $\n then begin
+					lines := lines + 1;
+					column := 0;
+				end else begin
+					column := column + 1;
+					if column > 30 then begin
+						lines := lines + 1;
+						column := 1;
+					end;
+				end;
+			lines * 16 + 8;
+		end,
+
+		// the card in the Names file with this e-mail address, or nil
+		CardForAddress: func(address)
+		begin
+			if not StrFilled(address) then
+				return nil;
+			local soup := GetUnionSoup("Names");
+			if not soup then
+				return nil;
+			local same := func(email)
+				IsString(email) and StrCompare(email, address) = 0;
+			local cursor := Query(soup, {type: 'index});
+			local entry;
+			while entry := cursor:Entry() do begin
+				if call same with (entry.email) then
+					return entry;
+				if IsArray(entry.emailAddrs) then
+					foreach one in entry.emailAddrs do
+						if call same with (if IsFrame(one) then one.email else one) then
+							return entry;
+				cursor:Next();
+			end;
+			nil;
+		end,
+
+		/*------------------------------------------------------------------
+			Sending
+		------------------------------------------------------------------*/
+
+		SendRequest: func(request)
+		begin
+			if request.cause = 'submit or sending then
+				return nil;
+			servedRequest := request;
+			sendStopped := nil;
+			self:SendNextItem();
+		end,
+
+		// (an account's items go over one connection, which the engine keeps
+		// until there are no more: HostMailSendEnd)
+		SendNextItem: func()
+		begin
+			local item;
+			try
+				item := if not sendStopped then self:ItemRequest(servedRequest)
+			onexception |evt.ex| do begin
+				self:HandleThrow();
+				item := nil;
+			end;
+			if not item then begin
+				sending := nil;
+				servedRequest := nil;
+				HostMailSendEnd();
+				self:SetStatusDialog('idle, nil, nil);
+				return nil;
+			end;
+			sending := item;
+			sendId := nil;
+			mailError := nil;
+			local mail := GetGlobalVar('|Mail:host|);
+			local account := mail:Account(item.mailAccount);
+			if not account then begin
+				sending := nil;
+				self:ItemCompleted(item, nil, kNoAccount);
+				return self:SendNextItem();
+			end;
+			local message := {toList: self:ItemAddresses(item, 'toRef), ccList: self:ItemAddresses(item, 'cc),
+				bccList: self:ItemAddresses(item, 'bcc), subject: self:ItemSubject(item), text: self:ItemText(item)};
+			if Length(message.toList) + Length(message.ccList) + Length(message.bccList) = 0 then
+				mailError := "it has no one to go to (a name with no e-mail address?)"
+			else
+				mailError := mail:PasswordTrouble(mail:SendingAccount(account).password);
+			if not mailError then begin
+				sendId := HostMailSend(mail:SendingAccount(account), message);
+				if sendId then
+					self:ShowSending(HostMailSendWaiting(sendId))
+				else
+					mailError := "the sending could not start";
+			end;
+			AddDelayedSend(self, 'SendingDone, [], if sendId then kSendPollMs else 0);
+		end,
+
+		// the status slip: a server may take many seconds to greet
+		ShowSending: func(waiting)
+		begin
+			sendWaiting := waiting;
+			self:SetStatusDialog('Sending, 'vStatusTitle, {statusText:
+				if waiting then "Waiting for the mail server\u2026\u" else "Sending\u2026\u", titleText: sending.title});
+		end,
+
+		// the item's sending finished: completed sent, or kept with an error
+		SendingDone: func()
+		begin
+			if not sending then
+				return nil;
+			local state := if sendId then HostMailSendState(sendId);
+			if state = 'busy then begin
+				if sendWaiting and not sendStopped and not HostMailSendWaiting(sendId) then
+					self:ShowSending(nil);
+				AddDelayedSend(self, 'SendingDone, [], kSendPollMs);
+				return nil;
+			end;
+			local item := sending;
+			sending := nil;
+			sendId := nil;
+			if state = 'sent then
+				self:ItemCompleted(item, 'sent, nil)
+			else if sendStopped then
+				self:ItemCompleted(item, nil, kStopped)
+			else begin
+				if IsString(state) then
+					mailError := state;
+				self:ItemCompleted(item, nil, kSendFailed);
+			end;
+			self:SendNextItem();
+		end,
+
+		// the subject: the item's title (the slip's Subject line), or when it
+		// has none the start of its first line, as Apple's mail did
+		// (mailSlip's GetItemTitle: 32 characters)
+		ItemSubject: func(item)
+		begin
+			if StrFilled(item.title) then
+				return Clone(item.title);
+			local text := TrimString(Clone(self:ItemText(item)));
+			local lineEnd := StrPos(text, "\n", 0);
+			if lineEnd then
+				text := SubStr(text, 0, lineEnd);
+			if StrLen(text) > 32 then
+				SubStr(text, 0, 31) & "\u2026\u"
+			else
+				text;
+		end,
+
+		// the item's text: its format's TextScript (a string body, or a mail
+		// item's text, as it is) - as the Text Message transport has it
+		ItemText: func(item)
+		begin
+			local text;
+			if IsString(item.body) then
+				return Clone(item.body);
+			if IsString(item.text) then
+				return Clone(item.text);
+			local format := GetCurrentFormat(item);
+			try
+				if format then
+					text := format:TextScript(item, if format.ResolveBody then format:ResolveBody(item) else item.body)
+			onexception |evt.ex| do
+				text := nil;
+			if text then Clone(text) else "";
+		end,
+
+		// the e-mail addresses of a slot's name references (a group's members
+		// each; a plain string as it is)
+		ItemAddresses: func(item, slot)
+		begin
+			local addresses := [];
+			local refs := item.(slot);
+			if not refs then
+				return addresses;
+			if not IsArray(refs) then
+				refs := [refs];
+			local dataDefs := GetDataDefs('|nameRef.email|);
+			foreach ref in refs do
+				self:AddAddress(addresses, if IsString(ref) then ref else dataDefs:Get(ref, 'email, nil), dataDefs);
+			addresses;
+		end,
+
+		AddAddress: func(addresses, email, dataDefs)
+		begin
+			if IsArray(email) then
+				foreach member in email do
+					self:AddAddress(addresses, if IsString(member) then member else dataDefs:Get(member, 'email, nil), dataDefs)
+			else if IsString(email) and StrFilled(email) and not IsRichString(email) then
+				AddArraySlot(addresses, Clone(email));
+		end
+	},
+
+	/*----------------------------------------------------------------------
+		Accounts
+	----------------------------------------------------------------------*/
+
+	Prefs: func()
+		GetAppPrefs(kAppSymbol, {accounts: []}),
+
+	Accounts: func()
+	begin
+		local prefs := :Prefs();
+		if prefs.accounts then prefs.accounts else [];
+	end,
+
+	AccountAddresses: func()
+		foreach a in :Accounts() collect Clone(a.address),
+
+	// the account of that address, or nil (no address: the first), in
+	// today's shape (Normalize)
+	Account: func(address)
+	begin
+		local accounts := :Accounts();
+		if not address then
+			return if Length(accounts) > 0 then :Normalize(accounts[0]);
+		foreach a in accounts do
+			if StrEqual(a.address, address) then
+				return :Normalize(a);
+		nil;
+	end,
+
+	// an account kept before the incoming settings were (2026-12-04: imapHost
+	// and imapPort, the one login the sending's) in today's shape: a copy
+	Normalize: func(account)
+	begin
+		local a := Clone(account);
+		if not a.inType then begin
+			a.inType := 'imap;
+			a.inHost := a.imapHost;
+			a.inPort := if a.imapPort then a.imapPort else 993;
+			a.inSecurity := 'tls;
+			a.inAuth := 'password;
+			a.inUser := if a.user then a.user else a.address;
+			a.inPassword := if a.password then a.password else "";
+			a.smtpAuth := 'password;
+			a.smtpSameLogin := true;
+			RemoveSlot(a, 'imapHost);
+			RemoveSlot(a, 'imapPort);
+		end;
+		a;
+	end,
+
+	// the account as the engine wants it for sending: the outgoing login
+	// the incoming one when the settings say they are the same
+	SendingAccount: func(account)
+	begin
+		local a := Clone(account);
+		if a.smtpSameLogin then begin
+			a.user := a.inUser;
+			a.password := a.inPassword;
+		end;
+		a;
+	end,
+
+	// whether a password slot has one: a string as written, or sealed
+	HasPassword: func(password)
+		if IsString(password) then StrFilled(password) else password <> nil,
+
+	// why an account's kept password is of no use here, or nil: sealed with
+	// a key that is not beside this store (a store copied without it)
+	PasswordTrouble: func(password)
+		if :HasPassword(password) and not HostMailOpenPassword(password) then
+			"the password kept for it cannot be opened on this Newton: write it again in Prefs, under Mail",
+
+	// an account's passwords sealed, as the store has them: a copy
+	Sealed: func(account)
+	begin
+		local a := Clone(account);
+		foreach slot in ['inPassword, 'password] do
+			if IsString(a.(slot)) and StrFilled(a.(slot)) then begin
+				local sealed := HostMailSealPassword(a.(slot));
+				a.(slot) := if sealed then sealed else "";
+			end;
+		a;
+	end,
+
+	// the accounts written back, and what the entry's older versions left in
+	// the store's file blanked: a password among it
+	AccountsChanged: func(prefs)
+	begin
+		EntryChange(prefs);
+		HostStoreWipeDeleted();
+	end,
+
+	// accounts kept before passwords were sealed (2026-12-13)
+	SealAccounts: func()
+	begin
+		local prefs := :Prefs();
+		local changed := nil;
+		if prefs.accounts then
+			foreach j, a in prefs.accounts do
+				if (IsString(a.inPassword) and StrFilled(a.inPassword))
+						or (IsString(a.password) and StrFilled(a.password)) then begin
+					prefs.accounts[j] := :Sealed(a);
+					changed := true;
+				end;
+		if changed then begin
+			:AccountsChanged(prefs);
+			Print("mail: the passwords kept are sealed now");
+		end;
+		changed;
+	end,
+
+	// the accounts with a server to receive from
+	ReceivingAccounts: func()
+	begin
+		local all := [];
+		foreach a in :Accounts() do begin
+			local account := :Normalize(a);
+			if StrFilled(account.inHost) then
+				AddArraySlot(all, account);
+		end;
+		all;
+	end,
+
+	// the ids of the messages had from an account, the newest last: in the
+	// transport's entry's received slot, [{address, ids}]
+	KnownIds: func(address)
+	begin
+		local prefs := :Prefs();
+		if prefs.received then
+			foreach r in prefs.received do
+				if StrEqual(r.address, address) then
+					return r.ids;
+		[];
+	end,
+
+	AddKnownIds: func(address, ids, most)
+	begin
+		local prefs := :Prefs();
+		if not prefs.received then
+			prefs.received := [];
+		local kept;
+		foreach r in prefs.received do
+			if StrEqual(r.address, address) then
+				kept := r;
+		if not kept then begin
+			kept := {address: Clone(address), ids: []};
+			AddArraySlot(prefs.received, kept);
+		end;
+		foreach id in ids do
+			AddArraySlot(kept.ids, Clone(id));
+		if Length(kept.ids) > most then
+			ArrayRemoveCount(kept.ids, 0, Length(kept.ids) - most);
+		EntryChange(prefs);
+	end,
+
+	// a server's usual port: kind 'smtp, 'imap or 'pop, for its security
+	UsualPort: func(kind, security)
+		if kind = 'smtp then (if security = 'tls then 465 else if security = 'starttls then 587 else 25)
+		else if kind = 'pop then (if security = 'tls then 995 else 110)
+		else (if security = 'tls then 993 else 143),
+
+	// the POP server of a provider whose IMAP server is known, else
+	// pop.<domain>
+	kPOPHosts: {gmail: "pop.gmail.com", comcast: "pop3.comcast.net", yahoo: "pop.mail.yahoo.com",
+		fastmail: "pop.fastmail.com"},
+	POPHost: func(account)
+	begin
+		local host := if account.inHost then account.inHost else "";
+		foreach key, pop in kPOPHosts do
+			if StrPos(host, SPrintObject(key), 0) then
+				return pop;
+		local at := StrPos(account.address, "@", 0);
+		if at then "pop." & SubStr(account.address, at + 1, StrLen(account.address) - at - 1);
+	end,
+
+	// the server a well-known provider's addresses use, 'incoming (IMAP or
+	// POP, as the account has it) or 'outgoing, or nil
+	KnownHost: func(account, which)
+	begin
+		local known := HostMailKnownServers(account.address);
+		if not known then
+			return nil;
+		if which = 'outgoing then
+			return known.smtpHost;
+		if account.inType <> 'pop then
+			return known.imapHost;
+		foreach key, pop in kPOPHosts do
+			if StrPos(known.imapHost, SPrintObject(key), 0) then
+				return pop;
+		nil;
+	end,
+
+	DefaultAddress: func()
+	begin
+		local a := :Account(nil);
+		if a then Clone(a.address);
+	end,
+
+	// an account kept (one of that address replaced)
+	SaveAccount: func(account)
+	begin
+		local prefs := :Prefs();
+		if not prefs.accounts then
+			prefs.accounts := [];
+		local kept := nil;
+		foreach j, a in prefs.accounts do
+			if StrEqual(a.address, account.address) then begin
+				prefs.accounts[j] := :Sealed(account);
+				kept := true;
+			end;
+		if not kept then
+			AddArraySlot(prefs.accounts, :Sealed(account));
+		:AccountsChanged(prefs);
+	end,
+
+	RemoveAccount: func(address)
+	begin
+		local prefs := :Prefs();
+		local i := 0;
+		while prefs.accounts and i < Length(prefs.accounts) do
+			if StrEqual(prefs.accounts[i].address, address) then
+				ArrayRemoveCount(prefs.accounts, i, 1)
+			else
+				i := i + 1;
+		:AccountsChanged(prefs);
+	end,
+
+	// a new account's servers: a well-known provider's (gmail.com,
+	// comcast.net, ...), else imap.<domain> and smtp.<domain> with TLS; the
+	// login the address and one password for both
+	NewAccount: func(address)
+	begin
+		local account := {address: Clone(address), name: nil,
+			inType: 'imap, inHost: nil, inPort: 993, inSecurity: 'tls, inAuth: 'password,
+			inUser: Clone(address), inPassword: "",
+			smtpHost: nil, smtpPort: 465, smtpSecurity: 'tls, smtpAuth: 'password,
+			smtpSameLogin: true, user: Clone(address), password: "", pin: nil};
+		local known := HostMailKnownServers(address);
+		if known then begin
+			account.smtpHost := known.smtpHost;
+			account.smtpPort := known.smtpPort;
+			account.smtpSecurity := known.smtpSecurity;
+			account.inHost := known.imapHost;
+			account.inPort := known.imapPort;
+		end else begin
+			local at := StrPos(address, "@", 0);
+			if at then begin
+				account.smtpHost := "smtp." & SubStr(address, at + 1, StrLen(address) - at - 1);
+				account.inHost := "imap." & SubStr(address, at + 1, StrLen(address) - at - 1);
+			end;
+		end;
+		// (the owner's name, from the owner's card: the From's name)
+		local owner := GetUserConfig('currentPersona);
+		local card := nil;
+		if owner and IsEntryAlias(owner) then
+			try
+				card := ResolveEntryAlias(owner)
+			onexception |evt.ex| do
+				card := nil;
+		if card and IsFrame(card.name) then begin
+			local first := if IsString(card.name.first) then card.name.first else "";
+			local last := if IsString(card.name.last) then card.name.last else "";
+			account.name := if StrFilled(first) and StrFilled(last) then first & " " & last else first & last;
+		end;
+		account;
+	end,
+
+	/*----------------------------------------------------------------------
+		The preferences panel (the accounts, one shown in brief) and its
+		icon
+	----------------------------------------------------------------------*/
+
+	// the panel's icon, an envelope (a 16x12 'bits frame, as Network
+	// Printers' is)
+	MakeIcon: func()
+		:IconFromRows([0x0000, 0x7FFE, 0x6006, 0x500A, 0x4812, 0x4422,
+					   0x4A52, 0x518A, 0x6006, 0x7FFE, 0x0000, 0x0000], 16),
+
+	// a picture of those rows (the top bit of 16 the left), width wide
+	IconFromRows: func(rows, width)
+	begin
+		local b := MakeBinary(16 + 4 * Length(rows), 'bits);
+		for i := 0 to 15 do StuffByte(b, i, 0);
+		StuffByte(b, 5, 4);								// rowBytes
+		StuffByte(b, 13, Length(rows));					// bounds.bottom
+		StuffByte(b, 15, width);						// bounds.right
+		foreach i, r in rows do begin
+			StuffByte(b, 16 + 4 * i, r div 256);
+			StuffByte(b, 17 + 4 * i, r mod 256);
+			StuffByte(b, 18 + 4 * i, 0);
+			StuffByte(b, 19 + 4 * i, 0);
+		end;
+		{bits: b, bounds: {left: 0, top: 0, right: width, bottom: Length(rows)}};
+	end,
+
+	// the choices of the account slip's pickers: what each says, and the
+	// value it keeps
+	kSecurityNames: ["TLS/SSL", "STARTTLS", "None (not encrypted)"],
+	kSecurityValues: ['tls, 'starttls, 'plain],
+	kInTypeNames: ["IMAP", "POP"],
+	kInTypeValues: ['imap, 'pop],
+	kInAuthNames: ["Password", "MD5 Challenge-Response", "Authenticated POP (APOP)",
+		"External (TLS client certificate)", "Kerberos Version 5 (GSSAPI)", "NTLM"],
+	kInAuthValues: ['password, 'md5, 'apop, 'external, 'gssapi, 'ntlm],
+	kOutAuthNames: ["None", "Password", "MD5 Challenge-Response",
+		"External (TLS client certificate)", "Kerberos Version 5 (GSSAPI)", "NTLM"],
+	kOutAuthValues: ['none, 'password, 'md5, 'external, 'gssapi, 'ntlm],
+
+	// a port written as text: its number, or nil (not one)
+	ParsePort: func(text)
+	begin
+		local port := 0;
+		if not StrFilled(text) then
+			return nil;
+		for i := 0 to StrLen(text) - 1 do begin
+			local c := text[i];
+			if c < $0 or c > $9 then
+				return nil;
+			port := port * 10 + (Ord(c) - Ord($0));
+		end;
+		if port > 0 and port < 65536 then port;
+	end,
+
+	// an account in a few lines, for the panel
+	Summary: func(a)
+	begin
+		local inName := if a.inType = 'pop then "POP" else "IMAP";
+		"Receiving: " & inName & ", " & (if a.inHost then a.inHost else "(no server)")
+			& "\nSending: " & (if a.smtpHost then a.smtpHost else "(no server)")
+			& (if a.pin then " (its certificate trusted)" else "");
+	end,
+
+	// The Prefs panel: the accounts, one shown in a few lines; Settings
+	// opens the account slip, where everything is set.
+	panel: {
+		_proto: @385,							// protoPrefsRollItem
+		overview: "Mail",
+		icon: nil,
+		height: 150,
+		viewBounds: {left: 0, top: 0, right: 0, bottom: 150},
+		shown: nil,								// the account shown (its address; nil none)
+		stepChildren: [
+			{_proto: @190, role: 'accountPicker,	// protoLabelPicker
+			 viewBounds: {left: 10, top: 20, right: -10, bottom: 36}, viewJustify: 48,
+			 text: "Account", labelCommands: ["New account"],
+			 TextSetup: func() begin
+				labelCommands := GetGlobalVar('|Mail:host|):AccountAddresses();
+				AddArraySlot(labelCommands, "New account");
+				if shown then shown else "(none yet)";
+			 end,
+			 LabelActionScript: func(index) begin
+				if index < Length(labelCommands) - 1 then
+					:Parent():Show(labelCommands[index])
+				else
+					:Parent():OpenSettings(nil);
+				true;
+			 end},
+			{_proto: @218, role: 'summaryText, viewBounds: {left: 10, top: 40, right: -10, bottom: 104},	// protoStaticText
+			 viewJustify: 48, viewFont: {family: 'espy, face: 0, size: 9}, text: ""},
+			{_proto: @226, viewBounds: {left: 10, top: 110, right: 74, bottom: 126},	// protoTextButton
+			 text: "Settings\u2026\u", buttonClickScript: func() :Parent():OpenSettings(shown)},
+			{_proto: @226, viewBounds: {left: 80, top: 110, right: 164, bottom: 126},
+			 text: "New account", buttonClickScript: func() :Parent():OpenSettings(nil)},
+		],
+
+		Child: func(role) begin
+			foreach c in :ChildViewFrames() do
+				if c.role = role then return c;
+			nil;
+		end,
+
+		viewSetupDoneScript: func() begin
+			inherited:?viewSetupDoneScript();
+			:Show(GetGlobalVar('|Mail:host|):DefaultAddress());
+		end,
+
+		// an account shown (nil: none kept yet)
+		Show: func(address) begin
+			local mail := GetGlobalVar('|Mail:host|);
+			local account := if address then mail:Account(address);
+			shown := if account then Clone(account.address);
+			local picker := :Child('accountPicker);
+			if picker then picker:?UpdateText(picker:TextSetup());
+			local summary := :Child('summaryText);
+			if summary then
+				SetValue(summary, 'text, if account then mail:Summary(account)
+					else "No account yet: tap New account, and write your e-mail address (name@comcast.net, name@gmail.com).");
+		end,
+
+		// the account slip opened, over the whole screen, on an account
+		// (nil: a new one)
+		OpenSettings: func(address) begin
+			local slip := BuildContext({_proto: GetGlobalVar('|Mail:host|).accountSlip,
+				editing: address, prefsPanel: self});
+			slip:Open();
+			slip;
+		end,
+	},
+
+	/*----------------------------------------------------------------------
+		The account slip: everything about an account, over the whole
+		screen - its address and name; the incoming server (IMAP or POP)
+		and the outgoing (SMTP), each with its port, security, login method,
+		user name and password; Keyboard, Test, Save, Close, and Remove
+		apart from them at the right
+	----------------------------------------------------------------------*/
+
+	// the slip's views, made once (Start): a row's top runs down the slip
+	AccountSlipKids: func()
+	begin
+		local kids := [];
+		local y := 6;
+		local kLine := 22;						// a row's pitch
+		local kIndent := 92;					// where the entries begin, past the labels
+		local Add := func(kid) AddArraySlot(kids, kid);
+		local Line := func(role, label) begin
+			call Add with ({_proto: @189, role: role, label: label, indent: kIndent,	// protoLabelInputLine
+				viewBounds: {left: 8, top: y, right: -8, bottom: y + 18}, viewJustify: 48});
+			y := y + kLine;
+		end;
+		// a password, with a button to show the one kept (ShowPassword)
+		local PasswordLine := func(role, buttonRole) begin
+			call Add with ({_proto: @189, role: role, label: "Password", indent: kIndent,
+				viewBounds: {left: 8, top: y, right: -56, bottom: y + 18}, viewJustify: 48,
+				passwordLine: true,
+				kept: nil,						// the account's password, as kept
+				state: nil,						// 'masked, 'shown, or nil: what is there is the user's
+				buttonRole: buttonRole,
+				// (sent to the entry line, whose parent this is)
+				textChanged: func() begin
+					local line := self;
+					while line and not line.passwordLine do line := line:Parent();
+					if line then line:Parent():PasswordChanged(line);
+				end});
+			call Add with ({_proto: @226, role: buttonRole, text: "Show",		// protoTextButton
+				viewBounds: {left: -48, top: y + 2, right: -8, bottom: y + 16}, viewJustify: 8388646,
+				lineRole: role,
+				buttonClickScript: func() :Parent():ShowPassword(lineRole)});
+			y := y + kLine;
+		end;
+		// a server and its port, on one row
+		local ServerRow := func(serverRole, portRole) begin
+			call Add with ({_proto: @189, role: serverRole, label: "Server", indent: kIndent,
+				viewBounds: {left: 8, top: y, right: -90, bottom: y + 18}, viewJustify: 48});
+			call Add with ({_proto: @189, role: portRole, label: "Port",
+				viewBounds: {left: -86, top: y, right: -8, bottom: y + 18}, viewJustify: 32});
+			y := y + kLine;
+		end;
+		local Picker := func(role, label, names, values) begin
+			call Add with ({_proto: @190, role: role, text: label, indent: kIndent,	// protoLabelPicker
+				viewBounds: {left: 8, top: y, right: -8, bottom: y + 18}, viewJustify: 48,
+				labelCommands: names, values: values, chosen: 0,
+				viewLineSpacing: 20,			// (an input line's: label and choice level with the lines round it)
+				TextSetup: func() labelCommands[chosen],
+				LabelActionScript: func(index) begin
+					chosen := index;
+					:UpdateText(labelCommands[index]);
+					:Parent():Changed(role);
+					true;
+				end});
+			y := y + kLine;
+		end;
+		local Heading := func(text) begin
+			y := y + 3;
+			call Add with ({_proto: @218, text: text,					// protoStaticText
+				viewBounds: {left: 8, top: y + 2, right: -8, bottom: y + 16}, viewJustify: 48,
+				viewFont: {family: 'espy, face: 1, size: 10}});
+			y := y + 18;
+		end;
+
+		call Add with ({_proto: @218, text: "Mail account",
+			viewBounds: {left: 8, top: y, right: -8, bottom: y + 16}, viewJustify: 48,
+			viewFont: {family: 'espy, face: 1, size: 12}});
+		y := y + 18;
+		call Line with ('addressLine, "Email address");
+		call Add with ({_proto: @218, text: "Your whole address, e.g. name@comcast.net",
+			viewBounds: {left: kIndent + 8, top: y - 3, right: -8, bottom: y + 9}, viewJustify: 48,
+			viewFont: {family: 'espy, face: 0, size: 9}});
+		y := y + 10;
+		call Line with ('nameLine, "Your name");
+
+		call Heading with ("Incoming mail");
+		call Picker with ('inTypePicker, "Type", kInTypeNames, kInTypeValues);
+		call ServerRow with ('inServerLine, 'inPortLine);
+		call Picker with ('inSecurityPicker, "Security", kSecurityNames, kSecurityValues);
+		call Picker with ('inAuthPicker, "Login", kInAuthNames, kInAuthValues);
+		call Line with ('inUserLine, "User name");
+		call PasswordLine with ('inPasswordLine, 'inShowButton);
+
+		call Heading with ("Outgoing mail (SMTP)");
+		call ServerRow with ('outServerLine, 'outPortLine);
+		call Picker with ('outSecurityPicker, "Security", kSecurityNames, kSecurityValues);
+		call Picker with ('outAuthPicker, "Login", kOutAuthNames, kOutAuthValues);
+		call Add with ({_proto: @164, role: 'sameLoginBox,			// protoCheckbox
+			text: "Same user name and password as incoming",
+			viewBounds: {left: 8, top: y + 4, right: -8, bottom: y + 20}, viewJustify: 48,
+			valueChanged: func() :Parent():Changed('sameLoginBox)});
+		y := y + kLine;
+		call Line with ('outUserLine, "User name");
+		call PasswordLine with ('outPasswordLine, 'outShowButton);
+
+		y := y + 5;
+		foreach b in [["Keyboard", 'OpenKeyboard, 62], ["Test", 'Test, 36],
+					  ["Save", 'Save, 40], ["Close", 'CloseSlip, 44]] do begin
+			call Add with ({_proto: @226, text: b[0], action: b[1],		// protoTextButton
+				viewBounds: {left: 0, top: y, right: b[2], bottom: y + 16},
+				buttonClickScript: func() Perform(:Parent(), action, [])});
+		end;
+		// (the buttons side by side from the left)
+		local x := 8;
+		foreach kid in kids do
+			if kid.action then begin
+				local w := kid.viewBounds.right;
+				kid.viewBounds := {left: x, top: kid.viewBounds.top, right: x + w, bottom: kid.viewBounds.bottom};
+				x := x + w + 6;
+			end;
+		// (Remove apart from them, at the slip's right edge)
+		call Add with ({_proto: @226, text: "Remove", action: 'AskToRemove,
+			viewBounds: {left: -60, top: y, right: -8, bottom: y + 16}, viewJustify: 38,	// (vjParentRightH, its text centred)
+			buttonClickScript: func() :Parent():AskToRemove()});
+		y := y + 19;
+		call Add with ({_proto: @218, role: 'statusLine, text: "",
+			viewBounds: {left: 8, top: y, right: -8, bottom: y + 26}, viewJustify: 48,
+			viewFont: {family: 'espy, face: 0, size: 9}});
+		kids;
+	end,
+
+	accountSlip: {
+		_proto: @179,							// protoFloater
+		viewFlags: 580,
+		viewBounds: {left: 0, top: 0, right: 320, bottom: 440},
+		mailAccountSlip: true,
+		editing: nil,							// the account's address (nil: a new one)
+		prefsPanel: nil,						// the Prefs panel that opened it
+		checkId: nil,
+		stepChildren: nil,						// (AccountSlipKids, at Start)
+
+		// over the whole application area
+		viewSetupFormScript: func() begin
+			local p := GetAppParams();
+			viewBounds := RelBounds(p.appAreaLeft, p.appAreaTop, p.appAreaWidth, p.appAreaHeight);
+			inherited:?viewSetupFormScript();
+		end,
+
+		viewSetupDoneScript: func() begin
+			inherited:?viewSetupDoneScript();
+			:Load(editing);
+		end,
+
+		Child: func(role) begin
+			foreach c in :ChildViewFrames() do
+				if c.role = role then return c;
+			nil;
+		end,
+		LineText: func(role) begin
+			local line := :Child(role);
+			local text := if line and line.entryLine then line.entryLine.text;
+			if IsString(text) then TrimString(Clone(text)) else "";
+		end,
+		SetLine: func(role, text) begin
+			local line := :Child(role);
+			if line and line.entryLine then
+				SetValue(line.entryLine, 'text, if IsString(text) then Clone(text)
+					else if text then NumberStr(text) else "");
+		end,
+		// a password line: one kept shows as kMask, with a button to show it;
+		// one being written is seen as it is written
+		kMask: "*****",
+		SetPassword: func(role, kept) begin
+			local line := :Child(role);
+			if not line then return;
+			local mail := GetGlobalVar('|Mail:host|);
+			line.kept := if mail:HasPassword(kept) and not mail:PasswordTrouble(kept) then kept;
+			line.state := nil;							// (while the text is changed)
+			:SetLine(role, if line.kept then kMask else "");
+			line.state := if line.kept then 'masked;
+			:ShowPasswordButton(line);
+		end,
+		ShowPasswordButton: func(line) begin
+			local button := :Child(line.buttonRole);
+			if not button then return;
+			if line.state and not (line.role = 'outPasswordLine and :SameLogin()) then begin
+				SetValue(button, 'text, if line.state = 'shown then "Hide" else "Show");
+				button:Show();
+			end else
+				button:Hide();
+		end,
+		// the button: the kept password shown, or masked again
+		ShowPassword: func(role) begin
+			local line := :Child(role);
+			if not line or not line.state then return;
+			local shown := line.state = 'shown;
+			line.state := nil;
+			:SetLine(role, if shown then kMask else HostMailOpenPassword(line.kept));
+			line.state := if shown then 'masked else 'shown;
+			:ShowPasswordButton(line);
+		end,
+		// the user wrote in it: what is there is theirs now, without the mask
+		// they wrote into
+		PasswordChanged: func(line) begin
+			if not line.state then return;
+			local text := line.entryLine.text;
+			if not IsString(text) then text := "";
+			local masked := line.state = 'masked;
+			if StrEqual(text, if masked then kMask else HostMailOpenPassword(line.kept)) then return;
+			line.state := nil;
+			:ShowPasswordButton(line);
+			if masked then
+				AddDeferredSend(self, 'Unmask, [line]);
+		end,
+		Unmask: func(line) begin
+			if not line.viewCObject or line.state then return;
+			local text := :WithoutMask(line.entryLine.text);
+			SetValue(line.entryLine, 'text, text);
+			SetKeyView(line.entryLine, StrLen(text));
+		end,
+		// what was written into the mask: its stars before and after it gone
+		WithoutMask: func(text) begin
+			local stars := StrLen(kMask);
+			local first := 0, last := if IsString(text) then StrLen(text) else 0;
+			while stars > 0 and first < last and text[first] = $* do begin
+				first := first + 1;
+				stars := stars - 1;
+			end;
+			while stars > 0 and last > first and text[last - 1] = $* do begin
+				last := last - 1;
+				stars := stars - 1;
+			end;
+			if last > first then SubStr(text, first, last - first) else "";
+		end,
+		// the password the line says: a new one written, else the one kept
+		PasswordOf: func(role) begin
+			local line := :Child(role);
+			local text := :LineText(role);
+			if not line then ""
+			else if line.state then line.kept
+			else if StrFilled(text) then text
+			else if line.kept then line.kept
+			else "";
+		end,
+		SetStatus: func(text) begin
+			local status := :Child('statusLine);
+			if status then SetValue(status, 'text, text);
+		end,
+		PickerValue: func(role) begin
+			local picker := :Child(role);
+			if picker then picker.values[picker.chosen];
+		end,
+		SetPicker: func(role, value) begin
+			local picker := :Child(role);
+			if not picker then return;
+			picker.chosen := 0;
+			foreach i, v in picker.values do
+				if v = value then picker.chosen := i;
+			picker:?UpdateText(picker:TextSetup());
+		end,
+		SameLogin: func() begin
+			local box := :Child('sameLoginBox);
+			box and box.viewValue;
+		end,
+
+		// an account's settings shown (nil: a new one, empty)
+		Load: func(address) begin
+			local mail := GetGlobalVar('|Mail:host|);
+			local a := if address then mail:Account(address);
+			editing := if a then Clone(a.address);
+			:SetLine('addressLine, if a then a.address else "");
+			:SetLine('nameLine, if a then a.name else "");
+			:SetPicker('inTypePicker, if a then a.inType else 'imap);
+			:SetLine('inServerLine, if a then a.inHost else "");
+			:SetLine('inPortLine, if a then a.inPort else "");
+			:SetPicker('inSecurityPicker, if a then a.inSecurity else 'tls);
+			:SetPicker('inAuthPicker, if a then a.inAuth else 'password);
+			:SetLine('inUserLine, if a then a.inUser else "");
+			:SetPassword('inPasswordLine, if a then a.inPassword);
+			:SetLine('outServerLine, if a then a.smtpHost else "");
+			:SetLine('outPortLine, if a then a.smtpPort else "");
+			:SetPicker('outSecurityPicker, if a then a.smtpSecurity else 'tls);
+			:SetPicker('outAuthPicker, if a then a.smtpAuth else 'password);
+			local box := :Child('sameLoginBox);
+			if box then box:SetCheck(if a then a.smtpSameLogin else true);
+			:SetLine('outUserLine, if a then a.user else "");
+			:SetPassword('outPasswordLine, if a then a.password);
+			:ShowLoginLines();
+			:SetStatus(if a then
+				(if not mail:HasPassword(a.inPassword) then "No password kept yet."
+				 else if mail:PasswordTrouble(a.inPassword) then "The password kept cannot be opened on this Newton: write it again."
+				 else "The password is kept. To change it, write a new one over the stars.")
+				& (if a.pin then " Its certificate is trusted." else "")
+			else "Write your e-mail address and tap Save or Test: the servers are filled in for Gmail, Xfinity (comcast.net), Yahoo, iCloud and Fastmail.");
+		end,
+
+		// the outgoing user name and password shown only when they are not
+		// the incoming ones
+		ShowLoginLines: func() begin
+			foreach role in ['outUserLine, 'outPasswordLine] do begin
+				local line := :Child(role);
+				if line then
+					if :SameLogin() then line:Hide() else line:Show();
+			end;
+			local line := :Child('outPasswordLine);
+			if line then :ShowPasswordButton(line);
+		end,
+
+		// a picker or the checkbox changed: a security's usual port put in
+		// when the port was the old one's; POP's server for IMAP's
+		Changed: func(role) begin
+			local mail := GetGlobalVar('|Mail:host|);
+			if role = 'sameLoginBox then
+				:ShowLoginLines()
+			else if role = 'inSecurityPicker or role = 'inTypePicker then begin
+				local kind := :PickerValue('inTypePicker);
+				local port := mail:ParsePort(:LineText('inPortLine));
+				local usual := mail:UsualPort(kind, :PickerValue('inSecurityPicker));
+				if not port or port = 993 or port = 143 or port = 995 or port = 110 then
+					:SetLine('inPortLine, usual);
+				if role = 'inTypePicker then begin
+					local address := :LineText('addressLine);
+					local known := if StrPos(address, "@", 0) then HostMailKnownServers(address);
+					if kind = 'pop then
+						:SetLine('inServerLine, mail:POPHost({address: address, inHost: :LineText('inServerLine)}))
+					else if known then
+						:SetLine('inServerLine, known.imapHost);
+				end;
+			end else if role = 'outSecurityPicker then begin
+				local port := mail:ParsePort(:LineText('outPortLine));
+				if not port or port = 465 or port = 587 or port = 25 then
+					:SetLine('outPortLine, mail:UsualPort('smtp, :PickerValue('outSecurityPicker)));
+			end;
+		end,
+
+		// the account the fields say: a new one's servers from its address,
+		// the rest from the fields where they are written
+		FromFields: func() begin
+			local mail := GetGlobalVar('|Mail:host|);
+			local address := :LineText('addressLine);
+			if not StrPos(address, "@", 0) then
+				return nil;
+			local old := mail:Account(address);
+			local a := if old then old else mail:NewAccount(address);
+			local fresh := not old and not editing;
+			local name := :LineText('nameLine);
+			if StrFilled(name) then a.name := name;
+			// (a new account's servers its address's, unless written)
+			local Text := func(role, slot) begin
+				local t := :LineText(role);
+				if StrFilled(t) then SetSlot(a, slot, t);
+			end;
+			a.inType := :PickerValue('inTypePicker);
+			call Text with ('inServerLine, 'inHost);
+			local port := mail:ParsePort(:LineText('inPortLine));
+			a.inSecurity := :PickerValue('inSecurityPicker);
+			a.inPort := if port then port else mail:UsualPort(a.inType, a.inSecurity);
+			a.inAuth := :PickerValue('inAuthPicker);
+			call Text with ('inUserLine, 'inUser);
+			if not StrFilled(a.inUser) then a.inUser := Clone(address);
+			a.inPassword := :PasswordOf('inPasswordLine);
+			local host := :LineText('outServerLine);
+			if StrFilled(host) and not StrEqual(host, a.smtpHost) then
+				a.pin := nil;
+			call Text with ('outServerLine, 'smtpHost);
+			port := mail:ParsePort(:LineText('outPortLine));
+			a.smtpSecurity := :PickerValue('outSecurityPicker);
+			if fresh and not StrFilled(:LineText('outPortLine)) then
+				nil											// (the provider's own)
+			else
+				a.smtpPort := if port then port else mail:UsualPort('smtp, a.smtpSecurity);
+			a.smtpAuth := :PickerValue('outAuthPicker);
+			a.smtpSameLogin := :SameLogin();
+			call Text with ('outUserLine, 'user);
+			if not StrFilled(a.user) then a.user := Clone(address);
+			a.password := :PasswordOf('outPasswordLine);
+			a;
+		end,
+
+		Save: func() begin
+			local account := :FromFields();
+			if not account then begin
+				:SetStatus("Write the account's whole e-mail address first (name@comcast.net).");
+				return;
+			end;
+			local mail := GetGlobalVar('|Mail:host|);
+			mail:SaveAccount(account);
+			Print("mail: saved the account " & account.address & " (" & account.smtpHost & ")");
+			:Load(account.address);
+			:SetStatus("Saved " & account.address & ". Tap Test to try its servers.");
+			if prefsPanel and prefsPanel.viewCObject then prefsPanel:Show(account.address);
+		end,
+
+		// the Remove button: the account removed once confirmed; ==> the
+		// slip that asks (nil: there is nothing to remove)
+		AskToRemove: func() begin
+			if not editing then begin
+				:SetStatus("This account has not been saved: there is nothing to remove.");
+				return nil;
+			end;
+			local slip := self;
+			local address := Clone(editing);
+			AsyncConfirm("Remove the account " & address & "? Messages already received are kept.",
+				[{value: true, text: "Remove"}, {value: nil, text: "Cancel"}],
+				func(confirmed) if confirmed then slip:Remove(address));
+		end,
+
+		Remove: func(gone) begin
+			local mail := GetGlobalVar('|Mail:host|);
+			mail:RemoveAccount(gone);
+			:Load(nil);
+			:SetStatus("Removed " & gone & ".");
+			if prefsPanel and prefsPanel.viewCObject then prefsPanel:Show(mail:DefaultAddress());
+		end,
+
+		CloseSlip: func() :Close(),
+
+		// the keyboard opened for the field with the caret (Email address
+		// when none of the slip's has it), the caret put at its end.  (The
+		// ROM's own way, a double tap on a field, is not one a user finds.)
+		OpenKeyboard: func() begin
+			local key := GetKeyView();
+			local field := nil;
+			foreach c in :ChildViewFrames() do
+				if c.entryLine and key = c.entryLine then
+					field := key;
+			if not field then begin
+				local address := :Child('addressLine);
+				field := if address then address.entryLine;
+			end;
+			if not field then return;
+			SetKeyView(field, StrLen(if IsString(field.text) then field.text else ""));
+			OpenKeypadFor(field);
+		end,
+
+		// the Test window opened on the account as the fields say it: both
+		// servers' certificates and logins tried, each said as it goes
+		Test: func() begin
+			local account := :FromFields();
+			if not account then begin
+				:SetStatus("Write the account's whole e-mail address first (name@comcast.net).");
+				return;
+			end;
+			local window := BuildContext({_proto: GetGlobalVar('|Mail:host|).testSlip,
+				account: account, accountSlip: self});
+			window:Open();
+			window;
+		end,
+	},
+
+	/*----------------------------------------------------------------------
+		The Test window: the outgoing and the incoming server tried at
+		once, each with what is being done and how it ended, until the
+		user closes it.  A certificate the system does not vouch for is
+		asked about (trustSlip) and, trusted, pinned to the account and
+		tried again.
+	----------------------------------------------------------------------*/
+
+	testSlip: {
+		_proto: @179,							// protoFloater
+		viewFlags: 580,
+		viewBounds: {left: 8, top: 60, right: 312, bottom: 380},
+		mailTestSlip: true,
+		account: nil,							// the account tried (a copy: the fields')
+		accountSlip: nil,						// the account slip that opened it
+		outId: nil,								// the checks under way (HostMailCheck's ids)
+		inId: nil,
+		outDone: nil,							// how each ended: 'ok, 'failed, 'untrusted
+		inDone: nil,
+		polling: nil,							// a Poll waiting (one at a time)
+		kPollMs: 300,
+		stepChildren: [
+			{_proto: @218, text: "Testing your mail account",			// protoStaticText
+			 viewBounds: {left: 10, top: 8, right: -10, bottom: 24}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 1, size: 12}},
+			// (in the order and the words of the account slip)
+			{_proto: @218, role: 'inHeading, text: "Incoming mail",
+			 viewBounds: {left: 10, top: 32, right: -10, bottom: 46}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 1, size: 10}},
+			{_proto: @218, role: 'inServer, text: "",
+			 viewBounds: {left: 18, top: 48, right: -10, bottom: 60}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 0, size: 9}},
+			{_proto: @218, role: 'inResult, text: "",
+			 viewBounds: {left: 18, top: 62, right: -10, bottom: 118}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 0, size: 10}},
+			{_proto: @218, role: 'outHeading, text: "Outgoing mail (SMTP)",
+			 viewBounds: {left: 10, top: 124, right: -10, bottom: 138}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 1, size: 10}},
+			{_proto: @218, role: 'outServer, text: "",
+			 viewBounds: {left: 18, top: 140, right: -10, bottom: 152}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 0, size: 9}},
+			{_proto: @218, role: 'outResult, text: "",
+			 viewBounds: {left: 18, top: 154, right: -10, bottom: 210}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 0, size: 10}},
+			{_proto: @218, role: 'summary, text: "",
+			 viewBounds: {left: 10, top: 216, right: -10, bottom: 280}, viewJustify: 48,
+			 viewFont: {family: 'espy, face: 1, size: 10}},
+			{_proto: @226, text: "Test again",						// protoTextButton
+			 viewBounds: {left: -150, top: -26, right: -76, bottom: -10}, viewJustify: 8388774,
+			 buttonClickScript: func() :Parent():Run()},
+			{_proto: @226, text: "Close",
+			 viewBounds: {left: -68, top: -26, right: -8, bottom: -10}, viewJustify: 8388774,
+			 buttonClickScript: func() :Parent():Close()},
+		],
+
+		// centred in the application area, as wide as it allows
+		viewSetupFormScript: func() begin
+			local p := GetAppParams();
+			local w := Min(p.appAreaWidth - 16, 304), h := Min(p.appAreaHeight - 16, 320);
+			viewBounds := RelBounds(p.appAreaLeft + (p.appAreaWidth - w) div 2,
+				p.appAreaTop + (p.appAreaHeight - h) div 2, w, h);
+			inherited:?viewSetupFormScript();
+		end,
+
+		viewSetupDoneScript: func() begin
+			inherited:?viewSetupDoneScript();
+			:Run();
+		end,
+
+		viewQuitScript: func() begin
+			outId := nil;
+			inId := nil;
+			inherited:?viewQuitScript();
+		end,
+
+		Child: func(role) begin
+			foreach c in :ChildViewFrames() do
+				if c.role = role then return c;
+			nil;
+		end,
+		Say: func(role, text) begin
+			local v := :Child(role);
+			if v then SetValue(v, 'text, text);
+		end,
+
+		SecurityText: func(security)
+			if security = 'starttls then "STARTTLS" else if security = 'plain then "not encrypted" else "TLS/SSL",
+
+		// both tried, from the start
+		Run: func() begin
+			local mail := GetGlobalVar('|Mail:host|);
+			:Say('summary, "");
+			outDone := nil;
+			inDone := nil;
+			:Say('outServer, account.smtpHost & ", port " & NumberStr(account.smtpPort) & ", "
+				& :SecurityText(account.smtpSecurity));
+			:Say('inHeading, "Incoming mail (" & (if account.inType = 'pop then "POP" else "IMAP") & ")");
+			if not HostMailAvailable() then begin
+				:Say('outResult, "Not working: this Newton has no TLS.");
+				:Say('inResult, "Not working: this Newton has no TLS.");
+				outDone := 'failed;
+				inDone := 'failed;
+				:Sum();
+				return;
+			end;
+			:TryOut();
+			if StrFilled(account.inHost) then begin
+				:Say('inServer, account.inHost & ", port " & NumberStr(account.inPort) & ", "
+					& :SecurityText(account.inSecurity));
+				:TryIn();
+			end else begin
+				:Say('inServer, "(no server written)");
+				:Say('inResult, "Not tried: write the incoming server.");
+				inDone := 'failed;
+			end;
+			:StartPolling();
+		end,
+
+		StartPolling: func() begin
+			if polling then return;
+			polling := true;
+			AddDelayedSend(self, 'Poll, [], kPollMs);
+		end,
+
+		TryOut: func() begin
+			outDone := nil;
+			:Say('outResult, "Connecting and logging in\u2026\u");
+			local mail := GetGlobalVar('|Mail:host|);
+			local trouble := mail:PasswordTrouble(mail:SendingAccount(account).password);
+			outId := if not trouble then HostMailCheck(mail:SendingAccount(account));
+			if not outId then begin
+				:Say('outResult, "Not working: " & (if trouble then trouble else "the test could not start."));
+				outDone := 'failed;
+			end;
+		end,
+
+		TryIn: func() begin
+			inDone := nil;
+			:Say('inResult, "Connecting and logging in\u2026\u");
+			local trouble := GetGlobalVar('|Mail:host|):PasswordTrouble(account.inPassword);
+			inId := if not trouble then HostMailCheckIncoming(account);
+			if not inId then begin
+				:Say('inResult, "Not working: " & (if trouble then trouble else "the test could not start."));
+				inDone := 'failed;
+			end;
+		end,
+
+		// each check asked how it is going, until both have ended
+		Poll: func() begin
+			polling := nil;
+			if not self.viewCObject then return;
+			if outId then
+				outId := :Ended(outId, 'outgoing, account.smtpHost, 'pin);
+			if inId then
+				inId := :Ended(inId, 'incoming, account.inHost, 'inPin);
+			if outId or inId then
+				:StartPolling()
+			else
+				:Sum();
+		end,
+
+		// a check's state said in its lines; ==> its id while it goes on, nil
+		// when it has ended
+		Ended: func(id, which, host, pinSlot) begin
+			local state := HostMailCheckState(id);
+			if state = 'busy then
+				return id;
+			local result := if which = 'outgoing then 'outResult else 'inResult;
+			local done := 'failed;
+			if state = 'ok then begin
+				Print("mail: test of " & host & ": the login was taken");
+				:Say(result, "Works: " & host & " took your user name and password.");
+				done := 'ok;
+			end else if IsFrame(state) and state.fingerprint then begin
+				Print("mail: test of " & host & ": " & state.error);
+				:Say(result, "Waiting: " & host & "'s certificate is not one this Newton knows.");
+				done := 'untrusted;
+				AddDelayedSend(self, 'AskTrust, [which, host, pinSlot, state.fingerprint], 0);
+			end else begin
+				local why := if IsFrame(state) then state.error else "no answer";
+				Print("mail: test of " & host & ": " & why);
+				// (a name written wrong, where the right one is known)
+				if StrPos(why, "cannot find ", 0) = 0 then begin
+					local known := GetGlobalVar('|Mail:host|):KnownHost(account, which);
+					if known and not StrEqual(known, host) then
+						why := why & ". Did you mean " & known & "?";
+				end;
+				:Say(result, "Not working: " & why);
+			end;
+			if which = 'outgoing then outDone := done else inDone := done;
+			nil;
+		end,
+
+		// how it went, in a line
+		Sum: func() begin
+			if outDone = 'untrusted or inDone = 'untrusted then
+				return;
+			:Say('summary,
+				if outDone = 'ok and inDone = 'ok then
+					"Both servers work. Tap Save in the account slip to keep the settings, then Close."
+				else if outDone = 'ok then
+					"Outgoing mail works; incoming mail does not: see above."
+				else if inDone = 'ok then
+					"Incoming mail works; outgoing mail does not: see above."
+				else
+					"Neither works: see above. Check the user name, password and servers.");
+		end,
+
+		// a certificate the system does not vouch for (a server of one's
+		// own): trusted only when the user says so, pinned to the account
+		// and tried again
+		AskTrust: func(which, host, pinSlot, fingerprint) begin
+			local window := self;
+			local trust := BuildContext({_proto: GetGlobalVar('|Mail:host|).trustSlip,
+				message: host & " has a certificate this Newton does not know:\n" & fingerprint
+					& "\nTrust it? (Only for a server of your own: Gmail's and Xfinity's are known.)",
+				title: "Unknown certificate",
+				Answered: func(answer) begin
+					if answer = 'trust then begin
+						local mail := GetGlobalVar('|Mail:host|);
+						SetSlot(window.account, pinSlot, fingerprint);
+						mail:SaveAccount(window.account);
+						Print("mail: trusted the certificate of " & host);
+						if which = 'outgoing then window:TryOut() else window:TryIn();
+						window:StartPolling();
+					end else begin
+						window:Say(if which = 'outgoing then 'outResult else 'inResult,
+							"Not working: " & host & "'s certificate is not trusted.");
+						if which = 'outgoing then window.outDone := 'failed else window.inDone := 'failed;
+						window:Sum();
+					end;
+				end});
+			trust:Open();
+		end,
+	},
+
+	trustSlip: {
+		_proto: @179,
+		viewFlags: 580,
+		viewBounds: {left: 0, top: 110, right: 250, bottom: 310},
+		mailTrustSlip: true,
+		message: "",
+		title: "",
+		stepChildren: [
+			{_proto: @218, viewBounds: {left: 10, top: 8, right: 240, bottom: 24}, viewJustify: 0,
+			 viewFont: {family: 'espy, face: 1, size: 10},
+			 viewSetupFormScript: func() text := title},
+			{_proto: @218, viewBounds: {left: 10, top: 26, right: 240, bottom: 166}, viewJustify: 0,
+			 viewSetupFormScript: func() text := message},
+			{_proto: @226, viewBounds: {left: -136, top: -26, right: -76, bottom: -10}, viewJustify: 8388774,
+			 text: "Cancel", buttonClickScript: func() :Parent():Reply('cancel)},
+			{_proto: @226, viewBounds: {left: -68, top: -26, right: -8, bottom: -10}, viewJustify: 8388774,
+			 text: "Trust", buttonClickScript: func() :Parent():Reply('trust)}
+		],
+		Reply: func(what) begin
+			:Close();
+			:Answered(what);
+		end,
+	},
+
+	Start: func()
+	begin
+		:SealAccounts();
+		RegTransport(transport.appSymbol, transport);
+		// (the 'mail group's current transport this one, the first time:
+		// the AOL transport has nothing to dial)
+		local prefs := :Prefs();
+		if not prefs.groupChosen then begin
+			local groups := GetUserConfig('transportGroups);
+			groups := if groups then Clone(groups) else {};
+			groups.mail := transport.appSymbol;
+			SetUserConfig('transportGroups, groups);
+			prefs.groupChosen := true;
+			EntryChange(prefs);
+		end;
+		panel.icon := :MakeIcon();
+		accountSlip.stepChildren := :AccountSlipKids();
+		RegPrefs(kAppSymbol, panel);
+	end
+}

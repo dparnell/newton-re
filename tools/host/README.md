@@ -668,6 +668,27 @@ on its undefined-behaviour checks in a build without a type, so a
 found two of the bugs below.  What it found is in `docs/host-lp64.md`,
 "The 32-bit build under WSL".
 
+## wincheck.sh - whether the tree builds for Windows, asked on Linux
+
+    tools/host/wincheck.sh build/host/host/newtonscript [dir]
+
+Copies the working tree's files to `dir` (default `tmp/wincheck`) and
+cross-builds everything for x86-64 Windows with zig, as the release does
+(Schannel for TLS). The copy imitates a case-insensitive file system: a
+lower-case link stands beside each header whose name has a capital. Without
+them Linux hides a whole kind of failure - `<chrono>`, `<thread>`, `<map>`,
+`<string>` and `<vector>` reach `<locale.h>`, which on Windows finds
+`src/intl/Locale.h` when that directory is on the include path (`RecogTrace.cpp`
+before 47d876fe: it fails here as it did there). Run it before a pull request
+that adds or moves C++.
+
+- The first argument is a `newtonscript` built for this machine; it compiles
+  `romsrc/`. zig 0.16, cmake, ninja, rsync and python3 are wanted on `PATH`.
+- Output: `<dir>/build/host/newton.exe`, the log in `<dir>/build.log`, and each
+  failed step with its errors (exit status 1). The directory is kept, so the
+  next check builds only what changed; the first takes about ten minutes.
+- It builds; nothing is run on Windows.
+
 ## macicon.py - Newton.app's icon
 
 macOS's Newton.app (`docs/host-macos.md`) has an icon made from the ROM's

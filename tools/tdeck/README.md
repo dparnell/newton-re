@@ -263,9 +263,21 @@ Writes the list of the tree's sources the ESP-IDF component builds
 (`src/host/esp32`), each with the include directories the desktop build
 gives it, grouped - from a 32-bit build's compile commands (configure
 `src/cmake/zig-arm-linux.cmake` with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`).
-Left out: tests, generated sources, `src/host/` but for `HostNatives.cpp`,
-and the host's task runtime and sockets.  Sources whose file name another
+Left out: tests, programs beside an area's library (`recognition/tools/`),
+generated sources, and `src/host/` but for its portable parts (the script's
+`KEPT_IN_HOST`: the natives, the display, the stores, the mail).  Sources whose file name another
 shares are compiled through `src/host/esp32/main/forwarded/<dir>_<name>`
 (PlatformIO names objects by file name alone).  Run it again when sources
 are added or taken away; its output is generated, not edited.
+
+## idf_check.py - whether that list is whole, without an ESP-IDF build
+
+    python tools/tdeck/idf_check.py build/host [--component src/host/esp32/main]
+
+Reads the listed sources' symbols from a built Linux desktop build's objects
+(`nm`) and prints each source they ask for that neither the list nor the
+component's own files and `CMakeLists.txt` have; exit status 1 when there is
+one. Run it after `idf_sources.py`. It reads the desktop's code - what differs
+under `ESP_PLATFORM` is not seen - and compiles nothing, so it does not stand
+in for building the board.
 

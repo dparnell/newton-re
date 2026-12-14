@@ -850,23 +850,26 @@ TKeyboardView::HandleKeyPress(TVisKeyIterator& /*iter*/, RefArg result)
 		}
 		if (ch != 0)
 		{
-			TView* receiver = GetKeyReceiver(fContext, fKeyReceiverView);
+			// (the context held here, not read from the view again after the
+			//  key down: handling that may have closed this very keyboard)
+			RefVar context(fContext);
+			TView* receiver = GetKeyReceiver(context, fKeyReceiverView);
 			if (receiver == nil)
 				gRootView->RunScript(RSSYMsysbeep, RefVar(MakeArray(0)), false, nil);
 			else
 			{
 				// the keyboard's keySound, when its context has one
 				if (fHasKeySound)
-					FPlaySound(RefVar(fContext), RefVar(GetProtoVariable(RefVar(fContext), RSSYMkeysound, nil)));
+					FPlaySound(context, RefVar(GetProtoVariable(context, RSSYMkeysound, nil)));
 				ULong parameter = (ULong) ch | ((ULong) code << 16)
 								| (modifiers << 25) | 0x1000000;
 				RefVar cmd(MakeCommand(aeKeyDown, receiver, (Long) parameter));
 				gApplication->DispatchCommand(cmd);
 				// (the view may have gone, and the caret may have moved,
 				//  while the key was being handled)
-				if (GetView(fContext) != nil)
+				if (GetView(context) != nil)
 				{
-					receiver = GetKeyReceiver(fContext, fKeyReceiverView);
+					receiver = GetKeyReceiver(context, fKeyReceiverView);
 					if (receiver != nil)
 					{
 						cmd = MakeCommand(aeKeyUp, receiver, (Long) parameter);
