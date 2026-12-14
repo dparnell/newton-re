@@ -10,7 +10,8 @@ Every library source of the build (configure a 32-bit one -
 src/cmake/zig-arm-linux.cmake - with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON),
 less what a device does not build:
 
-  - tests, and the sources a build generates (the host's NewtonScript
+  - tests, programs beside an area's library (recognition/tools/), and the
+    sources a build generates (the host's NewtonScript
     panels: HostSettingsSource.cpp and its kind);
   - src/host/ - the desktop's programs, windows and services - but for its
     portable parts: HostNatives.cpp (every area's natives registered),
@@ -58,7 +59,9 @@ KEPT_IN_HOST = {"host/HostNatives.cpp", "host/HostViews.cpp", "host/HostStores.c
                 "host/HostMeshNatives.cpp", "host/HostUTF8.cpp",
                 # the GPS receiver's natives (the receiver is hal/host's,
                 # on the serial port; HostViews.cpp registers them)
-                "host/HostGPSNatives.cpp"}
+                "host/HostGPSNatives.cpp",
+                # the Mail transport's natives (comms/host/mail's client)
+                "host/HostMailNatives.cpp"}
 
 
 def main(argv):
@@ -82,7 +85,7 @@ def main(argv):
         if not f.startswith(src + "/"):
             continue					# (a generated source, in the build directory)
         rel = f[len(src) + 1:]
-        if "/tests/" in rel or rel.startswith("tests/"):
+        if "/tests/" in rel or rel.startswith("tests/") or "/tools/" in rel:
             continue
         if rel.startswith("host/") and rel not in KEPT_IN_HOST:
             continue

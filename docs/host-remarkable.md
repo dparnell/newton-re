@@ -359,6 +359,40 @@ What the cross build found (all fixed on the branch):
    other host the reconstruction runs on has a signed `char` (see
    `docs/host-macos.md`).
 
+### TLS on the tablet (2026-12-04)
+
+The tablet has OpenSSL 3 of its own (`/usr/lib/libssl.so.3`,
+`libcrypto.so.3`: 3.5.7 on the Move's OS 6.0.112) and a CA bundle
+(`/etc/ssl/certs/ca-certificates.crt`, 120 certificates). So the cross
+build links newton against those libraries by name, and nothing is
+installed on the tablet. This gives the tablet ipps:// printers and the
+Mail transport, whose servers need TLS (`docs/comms/mail.md`).
+
+- `tools/remarkable/openssl-arm64.sh [dir]` fetches Ubuntu's arm64
+  `libssl-dev` and `libssl3t64` (`libssl3` before Ubuntu 24.04) from
+  Launchpad over https, unpacks them
+  (no root, no apt architecture added) into `tmp/openssl-arm64`, and
+  prints the CMake options:
+
+      -DOPENSSL_ROOT_DIR=<dir> -DOPENSSL_INCLUDE_DIR=<dir>/include
+      -DOPENSSL_SSL_LIBRARY=<dir>/lib/libssl.so -DOPENSSL_CRYPTO_LIBRARY=<dir>/lib/libcrypto.so
+
+  - `OPENSSL_ROOT_DIR` is what makes `src/CMakeLists.txt` look for
+    OpenSSL in a cross build at all.
+  - The three files are given directly because the toolchain's find-root
+    mode would look for them only under a target root.
+- newton asks only for `OPENSSL_3.0.0` symbols (`readelf -V`). OpenSSL keeps
+  one ABI across 3.x, so 3.0's headers serve the tablet's 3.5.
+- Ubuntu's libcrypto wants glibc 2.34 (`dlopen@GLIBC_2.34`), above the
+  build's 2.31 floor. A cross build therefore links with
+  `--allow-shlib-undefined` (`print_host_tls`): only the shared library's
+  own references are left to the device, where its own libcrypto answers
+  them. newton itself still needs no glibc above 2.30.
+- Without these options the cross build has no TLS (`NEWTON_HOST_TLS` OFF),
+  as before: no ipps, and the Mail panel's Test says so.
+- The release workflow's reMarkable job passes them (2026-12-13), and fails
+  if newton comes out without `libssl.so.3`.
+
 ## Tools (`tools/remarkable/`)
 
 | | |

@@ -16,6 +16,9 @@ fixtures/** binary
 *.exe binary
 *.dll binary
 
+# Mail as it comes from a server, its lines CRLF (tools/mail/fakemail.py)
+tools/mail/samples/** -text
+
 # The ROM source tree (romsrc/, docs/rom-free/README.md): its resources byte
 # for byte, its source and manifests LF on every system (the builder reads
 # them, and the byte-identical build must not depend on the checkout)

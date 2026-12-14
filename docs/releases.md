@@ -65,8 +65,10 @@ The workflow's steps were run before it was first pushed:
   on Linux found two things a cross build from Windows never met:
   - CMake found the build machine's own x86-64 OpenSSL for the aarch64
     newton (`openssl/opensslconf.h` not found): a cross build now looks for
-    OpenSSL only where `OPENSSL_ROOT_DIR` says (`src/print/CMakeLists.txt`),
-    and the reMarkable has no ipps printing, as before;
+    OpenSSL only where `OPENSSL_ROOT_DIR` says (`src/CMakeLists.txt`),
+    and the reMarkable has no ipps printing, as before (it has TLS since
+    2026-12-13: the job fetches the OpenSSL to link against,
+    `tools/remarkable/openssl-arm64.sh`);
   - zig's linker crashed (segmentation fault) on the
     `-Xlinker --dependency-file` CMake adds on a Linux build machine:
     `CMAKE_LINK_DEPENDS_USE_LINKER OFF` in `src/cmake/zig-toolchain.cmake`.

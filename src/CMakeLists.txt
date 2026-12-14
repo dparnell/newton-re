@@ -244,6 +244,32 @@ if(APPLE)
     add_link_options(LINKER:-no_warn_duplicate_libraries)
 endif()
 
+# The host's TLS library (print/host/tls/HostTLS.cpp), for ipps:// printers and
+# Internet mail: Windows' own, or OpenSSL.  It is looked for before any
+# subdirectory, as each registers its tests of it by NEWTON_HOST_TLS.
+if(NOT WIN32)
+    # (a cross build looks only where OPENSSL_ROOT_DIR says: otherwise it
+    # finds the build machine's own - an x86-64 OpenSSL for the reMarkable's
+    # aarch64 newton on a Linux runner - and fails; without one it has no
+    # ipps, as on a cross build from Windows)
+    # (likewise a macOS build of more than one architecture - a fat binary,
+    # docs/host-macos.md - unless OPENSSL_ROOT_DIR names a universal
+    # OpenSSL: Homebrew's has the build machine's architecture alone, and
+    # the link of the other slice fails)
+    list(LENGTH CMAKE_OSX_ARCHITECTURES osx_architectures)
+    if((NOT CMAKE_CROSSCOMPILING AND osx_architectures LESS 2) OR OPENSSL_ROOT_DIR)
+        find_package(OpenSSL)
+    endif()
+endif()
+# (without a TLS library HostTLSNew answers nil and there is no ipps: the
+# tests of it are not registered - the 32-bit x86 build under WSL has none)
+if(WIN32 OR OpenSSL_FOUND)
+    set(NEWTON_HOST_TLS ON CACHE INTERNAL "the host has TLS for ipps://")
+else()
+    set(NEWTON_HOST_TLS OFF CACHE INTERNAL "the host has TLS for ipps://")
+    message(STATUS "no TLS library: no ipps:// (print.HostTLS, host.NewtonIPPS* and mail's tests of it are not registered)")
+endif()
+
 enable_testing()
 add_subdirectory(toolbox)
 add_subdirectory(hal)
@@ -275,3 +301,27 @@ add_subdirectory(frames)
 add_subdirectory(os600)
 add_subdirectory(host)
 add_subdirectory(newt)
+
+# No test opens a window on the desktop of whoever runs ctest, nor makes a
+# sound: every test runs with NEWTON_SILENT (newton keeps off the
+# loudspeaker, src/host/newton.cpp) and, on X11 hosts, with DISPLAY (and
+# WAYLAND_DISPLAY) unset, so newton runs headless; the few that want a
+# window run on a private Xvfb display of their own (src/host/CMakeLists.txt's
+# NEWTON_WINDOW_RUN, tools/host/xvfbrun.sh, which sets DISPLAY again for the
+# command it runs).
+function(NewtonTestsQuiet dir)
+    get_property(tests DIRECTORY ${dir} PROPERTY TESTS)
+    if(tests)
+        set_property(TEST ${tests} DIRECTORY ${dir} APPEND PROPERTY
+                     ENVIRONMENT_MODIFICATION "NEWTON_SILENT=set:1")
+        if(UNIX AND NOT APPLE)
+            set_property(TEST ${tests} DIRECTORY ${dir} APPEND PROPERTY
+                         ENVIRONMENT_MODIFICATION "DISPLAY=unset:" "WAYLAND_DISPLAY=unset:")
+        endif()
+    endif()
+    get_property(subdirs DIRECTORY ${dir} PROPERTY SUBDIRECTORIES)
+    foreach(sub IN LISTS subdirs)
+        NewtonTestsQuiet(${sub})
+    endforeach()
+endfunction()
+NewtonTestsQuiet(${CMAKE_CURRENT_SOURCE_DIR})

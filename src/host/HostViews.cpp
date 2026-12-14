@@ -36,6 +36,7 @@
 #include "HostInterconnect.h"
 #include "HostWifi.h"
 #include "HostCellular.h"
+#include "HostMailNatives.h"
 #include "HostMesh.h"
 #include "HostGPS.h"
 #include "HostTablet.h"
@@ -282,6 +283,7 @@ HostRegisterViewFunctions(void)
 	HostRegisterInterconnectFunctions();
 	HostRegisterWifiFunctions();
 	HostRegisterCellularFunctions();
+	HostRegisterMailFunctions();
 	HostRegisterMeshFunctions();
 	HostRegisterGPSFunctions();
 }

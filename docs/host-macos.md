@@ -30,7 +30,7 @@ A **fat binary** is a build of both architectures:
 
 - the whole tree builds for both; the object file (`romsrc.py` running the
   fat `newtonscript`, natively) is the same bytes either way;
-- `print/CMakeLists.txt` looks for no OpenSSL in a build of more than one
+- `src/CMakeLists.txt` looks for no OpenSSL in a build of more than one
   architecture (Homebrew's is the machine's own architecture only, and the
   other slice's link fails), so a fat newton has no `ipps://` printing
   unless `OPENSSL_ROOT_DIR` names a universal OpenSSL - see "Left to do";

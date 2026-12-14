@@ -418,7 +418,7 @@ FPostCommand(RefArg rcvr, RefArg name, RefArg id)
 		RefVar cmd(MakeCommand(commandId, responder, kNoParameter));
 		gApplication->DispatchCommand(cmd);
 	}
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -430,7 +430,7 @@ FPostCommandParam(RefArg rcvr, RefArg name, RefArg id, RefArg parameter)
 {
 	TResponder* responder = FailGetResponder(rcvr, name);
 	if (!ISINT(id) || RVALUE(id) == 0)
-		return NILREF;
+		return TRUEREF;
 	RefVar cmd;
 	if (ISINT(parameter))
 		cmd = MakeCommand((ULong) RVALUE(id), responder, RVALUE(parameter));
@@ -440,7 +440,7 @@ FPostCommandParam(RefArg rcvr, RefArg name, RefArg id, RefArg parameter)
 		CommandSetFrameParameter(cmd, parameter);
 	}
 	gApplication->DispatchCommand(cmd);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -449,16 +449,19 @@ static Ref
 FPostAndDo(RefArg /*rcvr*/, RefArg cmd)
 {
 	gApplication->DispatchCommand(cmd);
-	return NILREF;
+	return TRUEREF;
 }
 
 
 // ROM 0x000af648 FAddDelayedAction__FRC6RefVarN31
+// ==> true, as the rest of these answer (mov r0,#0x1a): a key script that
+// ends in AddDeferredSend has so taken the key (Newt's Cape's Return on its
+// location line).
 static Ref
 FAddDelayedAction(RefArg receiver, RefArg action, RefArg args, RefArg delay)
 {
 	gApplication->AddDelayedAction(receiver, action, args, delay);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -467,7 +470,7 @@ static Ref
 FAddDelayedCall(RefArg /*rcvr*/, RefArg fn, RefArg args, RefArg delay)
 {
 	gApplication->AddDelayedAction(RefVar(NILREF), fn, args, delay);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -476,7 +479,7 @@ static Ref
 FAddDelayedSend(RefArg /*rcvr*/, RefArg receiver, RefArg message, RefArg args, RefArg delay)
 {
 	gApplication->AddDelayedAction(receiver, message, args, delay);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -512,7 +515,7 @@ FAddUndoAction(RefArg rcvr, RefArg script, RefArg args)
 {
 	RefVar cmd(MakeRunScriptCommand(rcvr, script, args));
 	gApplication->PostUndoCommand(cmd);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -522,7 +525,7 @@ FAddUndoCall(RefArg /*rcvr*/, RefArg fn, RefArg args)
 {
 	RefVar cmd(MakeUndoCommand(RefVar(NILREF), fn, args));
 	gApplication->PostUndoCommand(cmd);
-	return NILREF;
+	return TRUEREF;
 }
 
 
@@ -532,7 +535,7 @@ FAddUndoSend(RefArg /*rcvr*/, RefArg receiver, RefArg message, RefArg args)
 {
 	RefVar cmd(MakeUndoCommand(receiver, message, args));
 	gApplication->PostUndoCommand(cmd);
-	return NILREF;
+	return TRUEREF;
 }
 
 

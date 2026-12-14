@@ -12,12 +12,9 @@
 // whose addFile hands it to scanImages).  So that command is then sent,
 // and the picture chosen from the list it opens and loaded (ncImages).
 //
-// (Return on the location line would do Open Location too - the bar's
-// ViewKeyDownScript - but Newt's Cape's currentURL trims the line's own
-// string in place and answers it, the Return then goes into that same
-// string, and the page is cached under its URL with a return on the end,
-// where Load with Images's trimmed URL no longer finds it: Newt's Cape's
-// own doing, as on a MessagePad.)
+// (Return on the location line does Open Location too: the bar's
+// ViewKeyDownScript, whose answer - AddDeferredSend's true - keeps the
+// return itself out of the line.)
 //
 //   python tools/host/httpserve.py --dir src/host/demo/www --port 0 -- \
 //       build/host/host/newton --display 320x480 --erase --store tmp/newtscape.store \
