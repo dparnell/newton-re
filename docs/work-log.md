@@ -10,6 +10,16 @@ work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
 
+## 2026-12-13: "Shutdown Newton" on the Extras Drawer's "i" button (branch shutdown_menu)
+
+A third way to the shut down, beside the quick sheet's button and the Host
+page's, at the owner's request.  It needs no change to the drawer: the ROM
+adds a licensee's one item (`LicenseeInfoItem`) to that menu, and the host
+gives it.  It asks first, then says "End Of Line" (`docs/host-lock-screen.md`,
+"Shutting down"; ctest `host.NewtonShutDown.menu`).  Found on the way, not
+looked into: centred text (`vjCenterH`) is drawn some 7 pixels right of the
+middle of its view, whatever the font; the box places its text by its width.
+
 ## 2026-12-04: Rosetta against the ROM; SegmentWordXGap's size scaling (branch hwr_changes)
 
 A way to compare the printing recogniser with the ROM's own code on the

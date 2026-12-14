@@ -78,13 +78,17 @@
 // the ROM's PowerOff, so that the applications are asked and told as for a
 // sleep, with the host's end in place of the sleep (HostPowerOff(true)).  An
 // application that says no, or a board that will not go, leaves the machine up
-// and the user told why.
+// and the user told why.  The Extras Drawer's "i" button has it too (infoItem):
+// that one asks first, then says "End Of Line" (AskToShutDown).
 
 {
 	kFont: 10240,							// the system font, 10 point
 	kBold: 1058816,							// ... bold (face 1: 1 << 20)
 	offView: nil,							// the off screen (ShowOff), while it is up
 	shuttingDown: nil,						// (ShutDown: on the way)
+	endView: nil,							// the "End Of Line" box (ShowEnd), while it is up
+	kStraightBox: 849,						// (a viewFormat: white, in a black frame 3 wide: 1 + (5 << 4) + (3 << 8))
+	kEndMs: 1500,							// (ms it can be read before the shut down starts)
 	kBig: 1067008,							// ... 18 point, bold
 	kSmall: 9216,							// ... 9 point
 	kRowHeight: 22,
@@ -127,6 +131,11 @@
 		DefGlobalFn('DoNotDisturbAllow, func(card, allow) GetGlobalVar('|QuickSheet:host|):DNDAllow(card, allow));
 		DefGlobalFn('DoNotDisturbSchedule, func() GetGlobalVar('|QuickSheet:host|):DNDSchedule());
 		DefGlobalFn('DoNotDisturbSetSchedule, func(schedule) GetGlobalVar('|QuickSheet:host|):SetDNDSchedule(schedule));
+		// "Shutdown Newton" on the Extras Drawer's "i" button: the drawer adds
+		// the LicenseeInfoItem, a licensee's one item, if there is one (a
+		// host addition, DEVIATION; one there already is left alone)
+		if not GlobalVarExists('LicenseeInfoItem) then
+			DefGlobalVar('LicenseeInfoItem, infoItem);
 		// a Names card's Do not disturb item (host/HostCardItems.ns)
 		if GetGlobalFn('RegCardItem) then
 			call GetGlobalFn('RegCardItem) with (dndCardItem, nil);
@@ -667,7 +676,10 @@
 	begin
 		if shuttingDown then return;
 		:CloseSheet();
-		if not HostPowerOff(nil) then return :CannotPowerOff();
+		if not HostPowerOff(nil) then begin
+			:HideEnd();
+			return :CannotPowerOff();
+		end;
 		shuttingDown := true;
 		local hint := HostPowerOffHint();
 		if hint then begin
@@ -675,6 +687,70 @@
 			RefreshViews();
 		end;
 		AddDelayedCall(func() GetGlobalVar('|QuickSheet:host|):ShutDownNow(), nil, 200);
+	end,
+
+	// the Extras Drawer's "i" item (Start)
+	infoItem: {item: "Shutdown Newton", action: func() GetGlobalVar('|QuickSheet:host|):AskToShutDown()},
+
+	// asked first; then "End Of Line", long enough to be read, and the shut
+	// down.  ==> the slip that asks (nil: on the way already)
+	// (AsyncConfirm's slip, but smaller, and for its edge: straight black
+	// lines, not the wavy ones of protoNotifyForm's picture)
+	AskToShutDown: func()
+	begin
+		if shuttingDown or endView then return nil;
+		local slip := BuildContext({
+			_proto: @544,													// protoConfirm
+			icon: nil,
+			gyreOn: nil,
+			viewFormat: kStraightBox,
+			viewBounds: {left: 0, top: 0, right: 160, bottom: 70},			// (centred: room for its one line)
+			message: "Shutdown Newton?",
+			buttonList: [{value: true, text: "Shutdown"}, {value: nil, text: "Cancel"}],
+			viewQuitScript: func() begin
+				inherited:?viewQuitScript();
+				if confirmedValue then
+					AddDeferredCall(func() GetGlobalVar('|QuickSheet:host|):EndOfLine(), nil);
+			end});
+		slip:FilterDialog();
+		slip;
+	end,
+
+	EndOfLine: func()
+	begin
+		if shuttingDown or endView then return;
+		if not HostPowerOff(nil) then return :CannotPowerOff();
+		:ShowEnd();
+		RefreshViews();
+		AddDelayedCall(func() GetGlobalVar('|QuickSheet:host|):ShutDown(), nil, kEndMs);
+	end,
+
+	// the asking slip's own box (protoConfirm's proto), without buttons; no
+	// key or tap closes it, and nothing behind it is tapped (FilterDialog)
+	ShowEnd: func()
+	begin
+		// (centred by its width: vjCenterH puts a paragraph a few pixels to
+		// the right of the middle)
+		local said := "End Of Line";
+		local left := (@542.viewBounds.right - StrFontWidth(said, kBig)) div 2;
+		endView := BuildContext({
+			_proto: @542,													// protoNotifyForm
+			icon: nil,
+			gyreOn: nil,
+			viewFormat: kStraightBox,
+			viewKeyDownScript: func(char, flags) true,
+			stepChildren: [
+				{_proto: @218, viewBounds: {left: left, top: 0, right: @542.viewBounds.right, bottom: 0},	// protoStaticText
+				 viewJustify: 8388804,										// vjParentFullV + vjCenterV + oneLineOnly
+				 viewFont: kBig, text: said}]});
+		endView:FilterDialog();
+		endView;
+	end,
+
+	HideEnd: func()
+	begin
+		if endView then endView:Close();
+		endView := nil;
 	end,
 
 	ShutDownNow: func()
@@ -695,6 +771,7 @@
 		if not HostPowerOffStopped() then return;						// (going)
 		shuttingDown := nil;
 		:HideOff();
+		:HideEnd();
 		if HostPowerOff(nil) then
 			GetRoot():Notify(3, "Shut down", "An application would not let the machine shut down.")
 		else
