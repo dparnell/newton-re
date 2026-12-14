@@ -189,6 +189,24 @@ else()
         target_link_libraries(host_window PUBLIC ${ALSA_LIBRARY})
     endif()
 endif()
+# The tests that want newton's X11 window run on a private, invisible
+# display (tools/host/xvfbrun.sh: an Xvfb of their own, so none opens a window
+# on the desktop and parallel runs never meet); every other test runs with
+# no DISPLAY at all (src/CMakeLists.txt's NewtonTestsQuiet), so
+# newton runs headless.  Without Xvfb the window tests run headless too
+# (host.NewtonWindowDrop is skipped).  -DNEWTON_TEST_XVFB=OFF to not use it.
+set(NEWTON_WINDOW_RUN "")
+if(X11_FOUND AND UNIX AND NOT APPLE AND NOT ANDROID)
+    option(NEWTON_TEST_XVFB "run the window tests on a private Xvfb display" ON)
+    find_program(NEWTON_XVFB Xvfb)
+    if(NEWTON_TEST_XVFB AND NEWTON_XVFB)
+        set(NEWTON_WINDOW_RUN ${CMAKE_COMMAND} -E env XVFB=${NEWTON_XVFB}
+            sh ${CMAKE_SOURCE_DIR}/../tools/host/xvfbrun.sh)
+    elseif(NEWTON_TEST_XVFB)
+        message(STATUS "no Xvfb: the window tests run headless (install Xvfb to test the X11 window)")
+    endif()
+endif()
+
 # host/HostSettings.ns, the Host preferences panel, compiled in as a string
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp
@@ -952,7 +970,7 @@ set_tests_properties(host.NewtonAlignPen.restart PROPERTIES TIMEOUT 180
 # targets (demo/windowpen.ns).  On a host with no window the shims are
 # called as the window's event loop would.
 add_test(NAME host.NewtonWindowPen
-         COMMAND newton --display 320x480 --erase
+         COMMAND ${NEWTON_WINDOW_RUN} $<TARGET_FILE:newton> --display 320x480 --erase
                  --store ${CMAKE_CURRENT_BINARY_DIR}/windowpen.store --limit 150 --window-pen
                  --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/windowpen.ns
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
@@ -968,7 +986,7 @@ if(X11_FOUND AND NOT WIN32)
     target_include_directories(xdnddrop PRIVATE ${X11_INCLUDE_DIR})
     target_link_libraries(xdnddrop PRIVATE ${X11_LIBRARIES})
     add_test(NAME host.NewtonWindowDrop
-             COMMAND xdnddrop ${CMAKE_SOURCE_DIR}/../fixtures/packages/fonts/monaco.pkg --
+             COMMAND ${NEWTON_WINDOW_RUN} $<TARGET_FILE:xdnddrop> ${CMAKE_SOURCE_DIR}/../fixtures/packages/fonts/monaco.pkg --
                      $<TARGET_FILE:newton> --display 320x480 --store none --limit 120
                      --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/windowdrop.ns
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
@@ -1359,11 +1377,20 @@ set_tests_properties(host.NewtonShutDown PROPERTIES TIMEOUT 240
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception|FAILED")
 
 # the same with a window, which closes (no window on a host without a display)
-add_test(NAME host.NewtonShutDown.window COMMAND newton --display 320x480 --limit 600 --erase
+add_test(NAME host.NewtonShutDown.window COMMAND ${NEWTON_WINDOW_RUN} $<TARGET_FILE:newton> --display 320x480 --limit 600 --erase
          --store ${CMAKE_CURRENT_BINARY_DIR}/shutdownwindow.store
          --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/shutdown.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonShutDown.window PROPERTIES TIMEOUT 240
                      PASS_REGULAR_EXPRESSION "shutdown: told, held.*shutdown: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception|FAILED")
+
+# "Shutdown Newton" on the Extras Drawer's "i" button (demo/shutdownmenu.ns): it
+# asks; Cancel leaves the machine up, Shutdown says "End Of Line" and ends the run
+add_test(NAME host.NewtonShutDown.menu COMMAND newton --display 320x480 --headless 600 --erase
+         --store ${CMAKE_CURRENT_BINARY_DIR}/shutdownmenu.store
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/shutdownmenu.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonShutDown.menu PROPERTIES TIMEOUT 240
+                     PASS_REGULAR_EXPRESSION "the menu has Shutdown Newton.*asked Shutdown Newton.*cancelled, still up.*the box says End Of Line.*refused, the box gone.*going, the box up. shutdownmenu: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception|FAILED")
 
 # the lock screen's notifications and the sleep's lock (HostQuickSheet.h,
@@ -2698,7 +2725,9 @@ if(Python3_FOUND AND EXISTS ${NEWTON_ROM_BUILD_DIR}/symbols.json)
                      roundtrip ${NEWTON_ROM_BUILD_DIR} -o ${CMAKE_BINARY_DIR}/romsrc-extracted
                      --newtonscript $<TARGET_FILE:newtonscript>
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
-    set_tests_properties(host.ROMSourceRoundTrip PROPERTIES TIMEOUT 300)
+    # (single-threaded Python: 278 s alone on one machine, 379 s on another
+    # beside other work - so 900, as host.NewtonROMFreeFidelity has)
+    set_tests_properties(host.ROMSourceRoundTrip PROPERTIES TIMEOUT 900)
 
     # whether the tree tagged NEWTON_ROMSRC_ROM_TAG (romsrc/ as it was when
     # it last built the ROM), less what was added to it on purpose

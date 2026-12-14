@@ -69,17 +69,67 @@
 static int failures = 0;
 #define EXPECT(cond) do { if (!(cond)) { failures++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
 
-// the packages of the ROM extension (packages.py --parts)
-const ULong kCardfile = 0x7201f4;
-const ULong kHelpBook = 0x773f60;
-const ULong kScreenBuffer = 0x7a5554;
-const ULong kSetup = 0x7a67fc;
-const ULong kWorldData = 0x7b4d20;
-
 // the ROM's bytes at a ROM address: out of the image, or out of the object
 // file's copy of the extension (frames/ROMImport.h's ROMBytesAt)
 static const UByte*	ROMAt(ULong address) { return (const UByte*) ROMBytesAt(address, 1); }
 static volatile Boolean	gDone = false;
+
+// The packages of the ROM extension, found by name (packages.py --parts):
+// they sit where the ROM has them in its image, but the object file lays
+// the extension out afresh, so a package that grows (romsrc/rex/Cardfile)
+// moves every one after it.
+const ULong kRExStart = 0x71fc4c;	// layout.json: rex.start; the extension's first piece stays put
+static ULong		gCardfile = 0;
+static ULong		gHelpBook = 0;
+static ULong		gScreenBuffer = 0;
+static ULong		gSetup = 0;
+static ULong		gWorldData = 0;
+
+// the address of the extension's package of this name, or 0
+static ULong
+ExtensionPackage(const char* name)
+{
+	for (long i = 0; i < ROMRegionCount(); i++)
+	{
+		ULong start, size;
+		const UByte* region = (const UByte*) ROMRegion(i, &start, &size);
+		if (region == nil || kRExStart < start || kRExStart >= start + size)
+			continue;
+		for (ULong at = kRExStart - start; at + 0x34 <= size; at += 4)
+		{
+			const UByte* p = region + at;
+			if (memcmp(p, "package", 7) != 0 || (p[7] != '0' && p[7] != '1'))
+				continue;
+			// the directory: its parts' entries, then the variable data the
+			// name (an InfoRef at +0x18) is in, as big-endian UniChars
+			ULong parts = GetBigEndianWord(p + 0x30);
+			ULong offset = GetBigEndianHalf(p + 0x18);
+			ULong length = GetBigEndianHalf(p + 0x1a);
+			ULong name0 = at + 0x34 + parts * 32 + offset;
+			if (name0 + length > size)
+				continue;
+			ULong k = 0;
+			for (; name[k] != 0 && 2 * k + 1 < length; k++)
+				if (GetBigEndianHalf(region + name0 + 2 * k) != (UniChar) (UByte) name[k])
+					break;
+			if (name[k] == 0 && 2 * k + 2 == length)		// with its terminating zero
+				return start + at;
+		}
+	}
+	return 0;
+}
+
+// the five packages the tests use ==> whether all were found
+static Boolean
+FindExtensionPackages(void)
+{
+	gCardfile = ExtensionPackage("Cardfile");
+	gHelpBook = ExtensionPackage("help book");
+	gScreenBuffer = ExtensionPackage("ScreenBuffer");
+	gSetup = ExtensionPackage("Setup");
+	gWorldData = ExtensionPackage("WorldData");
+	return gCardfile != 0 && gHelpBook != 0 && gScreenBuffer != 0 && gSetup != 0 && gWorldData != 0;
+}
 
 
 // a UniChar string against ASCII
@@ -171,7 +221,7 @@ TestListEntries(void)
 static void
 TestPackagePipe(void)
 {
-	const UByte* package = ROMAt(kSetup);
+	const UByte* package = ROMAt(gSetup);
 	ULong size = GetBigEndianWord(package + 0x1c);
 	ULong directorySize = GetBigEndianWord(package + 0x2c);
 	CTestPipe source(size);
@@ -182,11 +232,12 @@ TestPackagePipe(void)
 	pipe.Init(&source);
 	EXPECT(pipe.fSize == (long) directorySize);
 	UByte* bytes = (UByte*) malloc(size);
-	// ROM BUG: a read served from the copy alone says it read nothing
+	// ROM BUG (fixed): a read served from the copy alone says it read
+	// nothing (NEWTON_ROM_BUGS=1); fixed, it says what it read
 	count = directorySize;
 	Boolean eof = false;
 	pipe.ReadChunk(bytes, count, eof);
-	EXPECT(count == 0);
+	EXPECT(count == (RomBugFixed() ? (long) directorySize : 0));
 	EXPECT(memcmp(bytes, package, directorySize) == 0);
 	count = size - directorySize;
 	pipe.ReadChunk(bytes + directorySize, count, eof);
@@ -344,7 +395,7 @@ TestManager(void)
 
 	// Cardfile and Setup, where they lie in the ROM
 	ULong cardfile = 0, setup = 0, id = 0;
-	EXPECT(Load(ROMAt(kCardfile), &cardfile) == noErr && cardfile != 0);
+	EXPECT(Load(ROMAt(gCardfile), &cardfile) == noErr && cardfile != 0);
 	Given* given = GivenFor(cardfile);
 	EXPECT(given != nil && given->fType == 'auto' && given->fPartId.partIndex == 0 && !given->fRemoved);
 	if (given != nil)
@@ -352,18 +403,18 @@ TestManager(void)
 		RefVar frame(*given->fFrame);
 		EXPECT(IsFrame(frame) && NOTNIL(GetFrameSlotRef(frame, RSSYMinstallscript)) && NOTNIL(GetFrameSlotRef(frame, RSSYMremovescript)));
 	}
-	EXPECT(Load(ROMAt(kSetup), &setup) == noErr && setup != 0 && setup != cardfile);
+	EXPECT(Load(ROMAt(gSetup), &setup) == noErr && setup != 0 && setup != cardfile);
 	given = GivenFor(setup);
 	EXPECT(given != nil && given->fType == 'form');
 	if (given != nil)
 		EXPECT(IsFrame(RefVar(*given->fFrame)));
 	long before = gGivenCount;
-	EXPECT(Load(ROMAt(kSetup), &id) == kError_Package_Already_Exists && id == setup && gGivenCount == before);
+	EXPECT(Load(ROMAt(gSetup), &id) == kError_Package_Already_Exists && id == setup && gGivenCount == before);
 
 	// WorldData from memory of its own: a package store
-	ULong worldDataSize = GetBigEndianWord(ROMAt(kWorldData) + 0x1c);
+	ULong worldDataSize = GetBigEndianWord(ROMAt(gWorldData) + 0x1c);
 	void* worldData = malloc(worldDataSize);
-	memcpy(worldData, ROMAt(kWorldData), worldDataSize);
+	memcpy(worldData, ROMAt(gWorldData), worldDataSize);
 	long stores = Length(gPackageStores);
 	ULong worldDataId = 0;
 	EXPECT(Load(worldData, &worldDataId) == noErr && worldDataId != 0);
@@ -371,8 +422,8 @@ TestManager(void)
 
 	// nobody takes a 'book part; a protocol part needs nobody
 	ULong helpBook = 0, screenBuffer = 0;
-	EXPECT(Load(ROMAt(kHelpBook), &helpBook) == kError_PartType_Not_Registered);
-	EXPECT(Load(ROMAt(kScreenBuffer), &screenBuffer) == noErr && screenBuffer != 0);
+	EXPECT(Load(ROMAt(gHelpBook), &helpBook) == kError_PartType_Not_Registered);
+	EXPECT(Load(ROMAt(gScreenBuffer), &screenBuffer) == noErr && screenBuffer != 0);
 	EXPECT(Known(screenBuffer) == noErr && Known(helpBook) == kError_No_Such_Package);
 
 	// the list, as GetPackages walks it
@@ -384,9 +435,9 @@ TestManager(void)
 	{
 		count++;
 		if (iter.PackageId() == cardfile)
-			sawCardfile = Same(iter.PackageName(), "Cardfile") && iter.PackageSize() == 144604 && iter.fVersion == 1;
+			sawCardfile = Same(iter.PackageName(), "Cardfile") && iter.PackageSize() == GetBigEndianWord(ROMAt(gCardfile) + 0x1c) && iter.fVersion == 1;
 		if (iter.PackageId() == setup)
-			sawSetup = Same(iter.PackageName(), "Setup") && iter.PackageSize() == 58660;
+			sawSetup = Same(iter.PackageName(), "Setup") && iter.PackageSize() == GetBigEndianWord(ROMAt(gSetup) + 0x1c);
 		if (iter.PackageId() == worldDataId)
 			sawWorldData = Same(iter.PackageName(), "WorldData");
 		if (iter.PackageId() == screenBuffer)
@@ -410,7 +461,7 @@ TestManager(void)
 	EXPECT(DeinstallPackage(cardfile) == noErr);
 	EXPECT(given != nil && given->fRemoved);
 	EXPECT(Known(cardfile) == kError_No_Such_Package);
-	UByte* ntk = AsNTKWritesIt(kCardfile);
+	UByte* ntk = AsNTKWritesIt(gCardfile);
 	ULong again = 0;
 	EXPECT(Load(ntk, &again) == noErr && again != 0);
 	Given* reloaded = GivenFor(again);
@@ -572,8 +623,8 @@ TestStreamed(void)
 	iter.Done();
 	EXPECT(screenBuffer != 0 && DeinstallPackage(screenBuffer) == noErr && Known(screenBuffer) == kError_No_Such_Package);
 	ULong streamedScreen = 0;
-	ULong screenSize = GetBigEndianWord(ROMAt(kScreenBuffer) + 0x1c);
-	EXPECT(StreamLoad(ROMAt(kScreenBuffer), screenSize, &streamedScreen) == noErr && streamedScreen != 0);
+	ULong screenSize = GetBigEndianWord(ROMAt(gScreenBuffer) + 0x1c);
+	EXPECT(StreamLoad(ROMAt(gScreenBuffer), screenSize, &streamedScreen) == noErr && streamedScreen != 0);
 	EXPECT(Known(streamedScreen) == noErr);
 
 	// a frames part streamed: read as one flattened frame by its handler
@@ -605,8 +656,8 @@ TestStreamed(void)
 		if (Same(list.PackageName(), "Setup"))
 			setup = list.PackageId();
 	list.Done();
-	ULong setupSize = GetBigEndianWord(ROMAt(kSetup) + 0x1c);
-	EXPECT(setup != 0 && StreamLoad(ROMAt(kSetup), setupSize, &id) == kError_Package_Already_Exists && id == setup);
+	ULong setupSize = GetBigEndianWord(ROMAt(gSetup) + 0x1c);
+	EXPECT(setup != 0 && StreamLoad(ROMAt(gSetup), setupSize, &id) == kError_Package_Already_Exists && id == setup);
 	free(package);
 }
 
@@ -768,7 +819,7 @@ TestOnStore(void)
 	if (cardfile != 0)
 		EXPECT(DeinstallPackage(cardfile) == noErr);
 	InitializeStoreDecompressors();
-	UByte* ntk = AsNTKWritesIt(kCardfile);
+	UByte* ntk = AsNTKWritesIt(gCardfile);
 	ULong size = GetBigEndianWord(ntk + 0x1c);
 	// (flagged uncompressed, it would be stored by the simple one whatever
 	// was asked for)
@@ -1044,7 +1095,7 @@ extern const ExceptionName exPipeException;
 static void
 TestSegmented(void)
 {
-	UByte* ntk = AsNTKWritesIt(kCardfile);
+	UByte* ntk = AsNTKWritesIt(gCardfile);
 	ULong size = GetBigEndianWord(ntk + 0x1c);
 	TStore* store = (TStore*) THostStore::ClassInfo()->New();
 	EXPECT(store != nil && store->Init(nil, 0x200000, 0, 0, kStoreIsInternal, nil) == noErr);
@@ -1151,8 +1202,9 @@ public:
 	virtual long		PreMain()
 	{
 		TestValidator();
-		EXPECT(ROMAt(kCardfile) != nil);
-		if (ROMAt(kCardfile) != nil)
+		Boolean found = FindExtensionPackages();
+		EXPECT(found);
+		if (found)
 		{
 			TestPackagePipe();
 			TestManager();

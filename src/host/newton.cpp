@@ -56,6 +56,11 @@
 	person's clicks go (host/HostWindow.h's HostWindowPostPen; ctest
 	host.NewtonWindowPen).
 
+	NEWTON_SILENT in the environment keeps newton off the loudspeaker and
+	the microphone even with a window, as --headless does: what is played
+	is kept by the null backend.  ctest sets it for every test
+	(src/CMakeLists.txt), so that a test run makes no sound.
+
 	--headless runs without a window for the seconds (a snapshot of the
 	display can be written by the script: ScreenSnapshot), or until the
 	script calls HostQuit() - so the seconds are a limit, and a test that
@@ -1434,12 +1439,12 @@ main(int argc, char** argv)
 	NewtInstallUserMain();
 	gHostKernelServicesTask = KernelServices;
 	// the sound hardware (hal/host/HostSoundDriver.h): with a window, the
-	// loudspeaker (HostAudio.h); headless, or with no audio device,
+	// loudspeaker (HostAudio.h); headless, NEWTON_SILENT, or with no audio device,
 	// the null backend, which keeps what was played
 	// and the microphone (the same file's waveIn), when there is one
 	static const HostSoundBackend kLoudspeaker = { HostAudioPlay, nil };
 	static const HostSoundBackend kLoudspeakerAndMicrophone = { HostAudioPlay, HostMicrophoneRecord };
-	gLoud = gWindowed && HostAudioOpen(kHostSoundRate);
+	gLoud = gWindowed && getenv("NEWTON_SILENT") == nil && HostAudioOpen(kHostSoundRate);
 	gHearing = gLoud && HostMicrophoneOpen(kHostSoundRate);
 	HostInstallSoundDriver(gHearing ? &kLoudspeakerAndMicrophone : gLoud ? &kLoudspeaker : nil);
 	// headless, the null microphone can hear a test tone: a minute of it

@@ -103,6 +103,7 @@ THostCellTool::ProcessOptionStart(TOption* theOption, ULong label, ULong opcode)
 	case 'outg':
 		if (!set || !PhoneNumberOption(number, sizeof(number)))
 			return opFailure;
+		ForgetLastCall();
 		return HostCellularDial(number) ? opSuccess : opFailure;
 
 	case 'answ':
@@ -174,6 +175,27 @@ THostCellTool::Queue(ULong event)
 		fEventCount--;
 	}
 	fEvents[fEventCount++] = event;
+}
+
+
+// A call about to be made: what is still to come about the last one - its
+// end, above all, which the engine reports when the module says so, after
+// the hang-up that ended it - forgotten, so that it is not taken for the new
+// call's (the transport hung up its second call at once when the poll that
+// picks up the first one's end came after the dial: ctest host.NewtonPhoneCall
+// under load); a ring still to be told is kept
+void
+THostCellTool::ForgetLastCall()
+{
+	HostCellEvent stale;
+	while (HostCellularNextEvent(&stale, kHostCellReaderTool))
+		if (stale.kind == kHostCellEventRing)
+			Queue(kTAPIEventIncoming);
+	long kept = 0;
+	for (long i = 0; i < fEventCount; i++)
+		if (fEvents[i] == kTAPIEventIncoming)
+			fEvents[kept++] = fEvents[i];
+	fEventCount = kept;
 }
 
 
