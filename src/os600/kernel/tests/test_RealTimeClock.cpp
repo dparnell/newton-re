@@ -8,6 +8,7 @@
 #include "hal/RealTimeClock.h"
 #include "hal/Timer.h"
 #include "hal/host/Host.h"
+#include "hal/host/HostIdleWait.h"
 #include "CompMath.h"
 #include "OSErrors.h"
 #include "host/RomBugs.h"
@@ -102,6 +103,26 @@ main()
 	EXPECT(TRealTimeClock::SetRealTimeClock(GetRealTimeClock() + 3600) == noErr);
 	EXPECT(gHostRTCAlarmSeconds == due + 3600);
 	EXPECT(TRealTimeClock::ClearAlarm(first) == noErr);
+
+	// the host suspended for eight minutes: the count has gone on, the timers'
+	// clock has not, and an alarm that came due meanwhile is due now
+	ULong before = GetRealTimeClock();
+	Int64 ticksBefore, ticksAfter;
+	GetClock(&ticksBefore);
+	EXPECT(TRealTimeClock::SetAlarm('test', 60, Handler, (void*) 7, true, true) == noErr);
+	int firedBefore = numFired;
+	HostAddSuspended(480 * 1000000000ULL);
+	ULong slept = GetRealTimeClock() - before;
+	EXPECT(slept >= 480 && slept <= 481);
+	GetClock(&ticksAfter);
+	EXPECT(CompCompare(&ticksBefore, &ticksAfter) == 0);
+	Int64 deadline;
+	EXPECT(HostRTCAlarmDeadline(&deadline) && CompCompare(&deadline, &ticksAfter) <= 0);
+	Advance(0);
+	EXPECT(numFired == firedBefore + 1 && fired[firedBefore] == 7);
+	// and it can be set again as before
+	WriteRealTimeClock(5000);
+	EXPECT(GetRealTimeClock() == 5000);
 
 	// checking out frees the slot and disarms it
 	TRealTimeClock::CheckOut('test');

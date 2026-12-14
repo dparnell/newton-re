@@ -351,6 +351,33 @@ WaitForBaton(TTask* task, std::unique_lock<std::mutex>& lock)
 // ESP32-S3 a catch in a FreeRTOS task's outermost function is never reached
 // (the Xtensa unwinder cannot step through that frame, and the throw ends in
 // std::terminate), while one a call further in is - docs/host-tdeck-pro.md.
+// The calling thread named after its task, "nt-" and the kernel's four
+// characters ("nt-inkr"), so that top -H, ps -T or a debugger tells the
+// tasks apart (docs/host-runtime.md).  Where the host has no names for
+// threads, nothing.
+static void
+NameTaskThread(TTask* task)
+{
+#if (defined(__linux__) || defined(__APPLE__)) && !defined(ESP_PLATFORM)
+	char name[8] = "nt-";
+	ULong code = task != nil ? task->fName : 0;
+	for (long i = 0; i < 4; i++)
+	{
+		char c = (char) (code >> (24 - i * 8));
+		name[3 + i] = (c > 32 && c < 127) ? c : '_';
+	}
+	name[7] = 0;
+#if defined(__APPLE__)
+	pthread_setname_np(name);
+#else
+	pthread_setname_np(pthread_self(), name);
+#endif
+#else
+	(void) task;
+#endif
+}
+
+
 static void __attribute__((noinline))
 Trampoline(TTask* task, HostTaskContext* ctx)
 {
@@ -359,6 +386,7 @@ Trampoline(TTask* task, HostTaskContext* ctx)
 		std::unique_lock<std::mutex> lock(gBaton);
 		WaitForBaton(task, lock);
 	}
+	NameTaskThread(task);		// (its name is set by now: the task has been made)
 	Resume(task);
 	for (;;)
 	{
@@ -670,6 +698,11 @@ HostTaskBusy()
 static void
 WatchdogMain(long seconds)
 {
+#if defined(__linux__) && !defined(ESP_PLATFORM)
+	pthread_setname_np(pthread_self(), "nt-watchdog");
+#elif defined(__APPLE__)
+	pthread_setname_np("nt-watchdog");
+#endif
 	unsigned long was = gHandovers.load();
 	long quiet = 0;
 	Boolean told = false;

@@ -3668,8 +3668,9 @@ goes down and the ten readings that come back.
 
 ### Tracing a session
 
-The three traces - `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`,
-`NEWTON_TRACE_ARBITER` - can also be switched on and off while newton runs,
+The four traces - `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`,
+`NEWTON_TRACE_ARBITER`, `NEWTON_TRACE_INKWORDS` (writing nobody reads, as with
+Ink Text: each stroke, and each word of ink closed with its strokes) - can also be switched on and off while newton runs,
 all together, by the Developer panel's **Log handwriting**
 (`recognition/RecogTrace.h`; `HostLogHandwriting(true)` from a script),
 so that a writer's session on a tablet can be looked at afterwards.
@@ -3698,6 +3699,12 @@ the pen to stop: `gRecognitionTimeout`).  Each session's `run.sh` also
 copies the store as it was to `store-<stamp>.store` beside
 `pen-<stamp>.log`, which is what `src/host/demo/penreplay.ns` replays the
 pen over to get the same reading on the desktop.
+
+On Android there is no `run.sh`: "Log handwriting" itself records the pen and
+the traces, in `pen-*.log` and `words-*.log` (`host/HostPenRecord.h`,
+`docs/host-android.md`, "Recording a session of writing").  The pen log's times
+are the host clock's own there, so nothing need be subtracted.  The store is not
+copied.
 
 Level 6 in the table above turned out not to be Rosetta's: nothing
 reachable from `RosettaClassify` calls into it
@@ -4480,8 +4487,19 @@ carries on over the values that are not the lowest and into the next
 stretch, so two short stretches with a gap between them can be taken
 for one long one.  And `ListAppendEntry` answers true whatever
 `ListAddEntry` said, so a caller cannot tell that the list was nil.
-Both are fixed by default now (`NEWTON_ROM_BUGS=1` for the ROM's
-behaviour).
+The second is fixed by default (`NEWTON_ROM_BUGS=1` for the ROM's
+behaviour).  The first was too, from 2026-10-06, and is the ROM's again
+since 2026-12-12, because the fix read worse.  The owner's three
+paragraphs written on the Boox, many of the t's with the bar and the next
+letter in one stroke, were replayed (`penreplay.ns`) and put to both
+engines ("Rosetta against the ROM" above).  With `NEWTON_ROM_BUGS=1` all
+163 readings were the ROM's, scores and all, and 128 of the 154 words came
+first; with the fixes 124.  Each of the engine's fixes was turned off in
+turn, and this one alone made the difference: it lost or moved the cut
+between the bar and the letter, so that "the" read as "Me" (twice), "to"
+as "Io" and "winter," as "winbr,".  What is still misread there ("the" as
+"Me" twice, "to" as "IO" and "ly") the ROM misreads as well.  It is one
+writer's sample.
 
 `test_Fragment` writes three `u`s without lifting the pen and gets back
 four pieces: the cut lands on the rising right-hand side of each one,

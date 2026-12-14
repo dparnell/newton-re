@@ -175,6 +175,8 @@ SoundDeliver(void)
 }
 
 
+static Int64	gInLength;			// how long the input buffer filling takes (StartRecording's)
+
 // The input's: a buffer filled.
 static Boolean
 RecordDeadline(Int64* when)
@@ -198,7 +200,20 @@ RecordDeliver(void)
 	driver->fInQueueSize[0] = driver->fInQueueSize[1];
 	driver->fInQueue[1] = -1;
 	driver->fInQueued--;
+	Int64 due = driver->fInEnd;
 	driver->StartRecording();
+	// the next one is timed from when this one was full, not from when its
+	// interrupt was delivered: a microphone does not wait, and the delays of
+	// a long recording would add up until the backend had samples to throw
+	// away (unless it is a whole buffer late already)
+	Int64 now;
+	GetClock(&now);
+	if (driver->fRecording)
+	{
+		CompAdd(&gInLength, &due);
+		if (CompCompare(&due, &now) > 0)
+			driver->fInEnd = due;
+	}
 	driver->InputIntHandlerDispatcher();
 }
 
@@ -353,6 +368,23 @@ PMainSoundDriver::ScheduleInputBuffer(ULong which, ULong size)
 }
 
 
+// DEVIATION: the input gain ("Recording volume", 0 to 255) as a factor on
+// the samples, in 4096ths - the ROM's PCirrusSoundDriver::InputVolume
+// (0x0005a18c) looks the setting's high four bits up in a table (0x003777cc)
+// and gives the codec the step it finds; the host's backends have no such
+// amplifier.  The steps are taken for the 1.5 dB usual in such a codec (not
+// established), and the setting the machine starts with, 128, for a factor
+// of one: up to 4.5 dB louder, 18 dB softer.
+static long
+InputGainFactor(long gain)
+{
+	static const unsigned char kGainSteps[16] = { 0, 1, 3, 5, 7, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15 };	// ROM 0x003777cc
+	gain = gain < 0 ? 0 : gain > 255 ? 255 : gain;
+	long steps = kGainSteps[gain >> 4] - kGainSteps[0x80 >> 4];
+	return steps == 0 ? 4096 : (long) (pow(10.0, steps * 1.5 / 20.0) * 4096.0 + 0.5);
+}
+
+
 // The buffer at the head of the queue filled, as the hardware would fill
 // it over the time it takes: the samples are taken from the backend now,
 // and the interrupt falls due when the last of them would have arrived.
@@ -369,14 +401,19 @@ PMainSoundDriver::StartRecording(void)
 	if (gHostSoundBackend->record != nil)
 	{
 		gHostSoundBackend->record(buffer, samples);
+		long gain = InputGainFactor(fInGain);
 		for (long i = 0; i < samples; i++)
-			PutSampleAt(buffer, i, buffer[i]);
+		{
+			long sample = buffer[i] * gain / 4096;
+			PutSampleAt(buffer, i, (short) (sample > 32767 ? 32767 : sample < -32768 ? -32768 : sample));
+		}
 	}
 	else
 		memset(buffer, 0, samples * sizeof(short));
 	GetClock(&fInEnd);
-	Int64 length = { 0, (ULong) (((long long) samples * kSeconds) / kHostSoundRate) };
-	CompAdd(&length, &fInEnd);
+	gInLength.hi = 0;
+	gInLength.lo = (ULong) (((long long) samples * kSeconds) / kHostSoundRate);
+	CompAdd(&gInLength, &fInEnd);
 	fRecording = true;
 }
 

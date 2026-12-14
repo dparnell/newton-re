@@ -413,6 +413,7 @@ public:
 	Boolean				PrepOutputChannels(void);								// ROM 0x001e8fdc PrepOutputChannels__12TSoundServerFv
 	ULong				FillDMABuffer(void);									// ROM 0x001e901c FillDMABuffer__12TSoundServerFv
 	long				SetOutputVolume(long decibels);							// ROM 0x001e9568 SetOutputVolume__12TSoundServerFl
+	void				VolumeChanged(long decibels);							// (not the ROM's: the volume slider's fix, SoundServer.cpp)
 	static long			SoundOutputIH(void* server);							// ROM 0x001e95a8 SoundOutputIH__12TSoundServerFv
 	long				SetOutputDevice(ULong id, long device);					// ROM 0x001e9694 SetOutputDevice__12TSoundServerFUll
 	NewtonErr			OpenDecompressorChannel(ULong* id, ULong outputId);		// ROM 0x001e96b4 OpenDecompressorChannel__12TSoundServerFPUlUl

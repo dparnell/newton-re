@@ -26,6 +26,7 @@
 #include "NewtonMemory.h"
 #include "NewtonExceptions.h"
 #include "objects.h"
+#include "host/RomBugs.h"
 #include <string.h>
 
 
@@ -233,6 +234,29 @@ TAnimate::PostSetup(const Rect& bounds, const Rect& from, const Rect& to)
 		TRegion mask(parent->GetFrontMask());
 		TRegionVar rgn(mask);
 		UnionRgn(fMask, rgn, fMask);
+	}
+	// ROM BUG (fixed): the front mask leaves out a view in front that has no
+	// fill, so a slide takes its picture along with the contents and draws
+	// over where it is: the Preferences' close box lost its upper half to a
+	// place further up when the list was scrolled.  The fix counts it as in
+	// front of a slide: the sprite is drawn without it, its own place is left
+	// alone, and the update that follows (the contents having been laid out
+	// afresh) draws that place.
+	if (RomBugFixed() && fKind == kSlideEffect)
+	{
+		for (TView* view = fView; view != gRootView; view = view->fParent)
+		{
+			TBackwardViewListLoop loop(view->fParent->fChildren);
+			for (TView* front = loop.Next(); front != nil && front != view; front = loop.Next())
+			{
+				if ((front->fFlags & vVisible) == 0)
+					continue;
+				Rect box;
+				front->OuterBounds(&box);
+				TRectangularRegion boxRgn(box);
+				UnionRgn(fMask, boxRgn, fMask);
+			}
+		}
 	}
 	Rect screen;
 	SetRect(&screen, 0, 0, screenWidth, screenHeight);

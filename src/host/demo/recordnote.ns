@@ -1,0 +1,92 @@
+// A note with a recording in it, made as a user makes one: after the Setup
+// walk the Notepad's New button is tapped and "Recording" picked, which puts
+// a recorded note (the stationery |SoundPaper:NSG|) on the page; its Rec
+// button is tapped, two seconds of the microphone are recorded, Stop is
+// tapped, and the Notes soup is looked at for the note and its sounds; then
+// Play.  Headless, the microphone is the null sound backend's test tone
+// (newton's --microphone-tone) and newton says at the end how much of the
+// playback was that tone.  build/recordnote.pgm is the page.
+//
+//   build/host/host/newton --rom build/MP2x00US/rom.bin --display 320x480 \
+//       --script src/host/demo/recordnote.ns --headless 60 --microphone-tone 1000
+//
+// New is at (97, 424) on a 320x480 screen; the rest is found by its view.
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+
+// the view in `view` whose debug name is `name`, or nil (some have a number there)
+recordNoteRecorder := nil;
+recordNoteFind := func(view, name) begin
+	if IsString(view.debug) and StrEqual(view.debug, name) then return view;
+	foreach child in view:ChildViewFrames() do begin
+		local found := call recordNoteFind with (child, name);
+		if found then return found;
+	end;
+	nil
+end;
+
+recordNoteView := func(name) call recordNoteFind with (GetRoot().paperroll, name);
+
+recordNoteTap := func(view) begin
+	local box := view:GlobalBox();
+	call tapAt with ((box.left + box.right) div 2, (box.top + box.bottom) div 2);
+end;
+
+recordNoteSays := func(text) begin
+	local now := (call recordNoteView with ("recordStatus")).text;
+	IsString(now) and StrPos(now, text, 0) = 0;
+end;
+
+// the recorded note in the Notes soup, with its sounds, or nil
+recordNoteEntry := func() begin
+	local cursor := GetUnionSoup("Notes"):Query(nil);
+	local entry := cursor:Entry();
+	while entry and entry.class <> '|SoundPaper:NSG| do entry := cursor:Next();
+	if entry and entry.|SoundPaper:NSG|.soundData.sounds then entry;
+end;
+
+// (the pen's clicks and the action sounds off, since the test tone must be
+// most of what is heard)
+SetUserConfig('penSoundEffects, nil);
+SetUserConfig('actionSoundEffects, nil);
+
+// the menu's "Recording" is there once a popup is over the Notepad
+recordNoteKids := func() Length(GetRoot():ChildViewFrames());
+recordNoteBefore := 0;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], func() begin		// "Daniel"
+	recordNoteBefore := call recordNoteKids with ();
+	call tapAt with (97, 424);										// New
+	call waitFor with ("recordnote: the New menu", func() call recordNoteKids with () > recordNoteBefore, func() begin
+		call tapAt with (130, 407);									// Recording
+		call waitFor with ("recordnote: the recorded note", func() call recordNoteSays with ("Ready to record"), func() begin
+			Print("recordnote: a recorded note is on the page");
+			recordNoteRecorder := call recordNoteView with ("soundRecorder");
+			call recordNoteTap with (recordNoteRecorder.recordButton);
+			call waitFor with ("recordnote: recording", func() call recordNoteSays with ("Recording"), func() begin
+				AddDelayedCall(func() begin
+					call recordNoteTap with (recordNoteRecorder.stopButton);
+					call waitFor with ("recordnote: stopped", func() call recordNoteSays with ("Ready to play or record"), func() begin
+						call waitFor with ("recordnote: the note's sounds", func() call recordNoteEntry with (), func() begin
+							local data := (call recordNoteEntry with ()).|SoundPaper:NSG|.soundData;
+							local seconds := 0;
+							foreach sound in data.sounds do
+								seconds := seconds + sound:GetPlayingTime();
+							Print("recordnote: the note has a recording of" && data.description & ", " &
+								(if seconds > 1 and seconds < 4 then "about as long as was recorded" else "NOT as long:" && seconds));
+							ScreenSnapshot("build/recordnote.pgm");
+							call recordNoteTap with (recordNoteRecorder.playButton);
+							call waitFor with ("recordnote: playing", func() call recordNoteSays with ("Playing"), func() begin
+								call waitFor with ("recordnote: played to the end", func() call recordNoteSays with ("Ready to play"), func() begin
+									Print("recordnote: done");
+									HostQuit();
+								end, 60);
+							end, 60);
+						end, 60);
+					end, 60);
+				end, nil, 2000);							// (the recording's length, not a wait)
+			end, 60);
+		end, 60);
+	end, 60);
+end);
+Print("recordnote: the script is loaded");

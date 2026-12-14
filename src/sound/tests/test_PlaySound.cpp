@@ -12,6 +12,7 @@
 // without waiting, and the frame's callback method called with the state
 // and error when the click has been played; Close.
 
+#include "host/RomBugs.h"
 #include "SampleOrder.h"
 #include "NewtWorld.h"
 #include "HostViews.h"
@@ -341,6 +342,60 @@ Correlation(const short* played, long count)
 }
 
 
+// The volume turned up while a recording plays: four blocks of kRecordSamples
+// (the script's `sound`) scheduled at volume 1, all at once as the recorder
+// schedules them, and volume 4 set in the first.  The ROM goes back to volume
+// 1 with the next buffer; fixed (host/RomBugs.h), the rest of the recording
+// plays at volume 4 - and turned down to nothing, the recording goes on unheard
+static void
+VolumeWhilePlaying(TUPort& port, const char* sound)
+{
+	static char source[1000];
+	for (long pass = 0; pass < 3; pass++)
+	{
+		SetRomBugFixed(pass != 0);
+		EXPECT(Send(port, "begin SetVolume(1); 1 end") == 1);
+		HostSoundClearCapture();
+		snprintf(source, sizeof(source),
+			"begin "
+			"  local ch := {_proto: vars.protoSoundChannel}; "
+			"  ch:Open(); "
+			"  for i := 1 to 4 do ch:Schedule({_proto: %s, callback: nil, volume: VolumeToDecibels(1)}); "
+			"  ch:Start(true); "
+			"  GetRoot().volumeTest := ch; "
+			"  1 "
+			"end", sound);
+		EXPECT(Send(port, source) == 1);
+		Sleep(200 * kMilliseconds);
+		EXPECT(Send(port, pass == 2 ? "begin SetVolume(0); 1 end" : "begin SetVolume(4); 1 end") == 1);
+		WaitForSilence();
+		long count;
+		const short* played = HostSoundCaptured(&count);
+		long peak = 0;
+		for (long i = 3 * kRecordSamples; i < count; i++)
+			peak = labs(played[i]) > peak ? labs(played[i]) : peak;
+		printf("volume %d set while playing at 1 (%s): %ld samples, the last block's peak %ld\n",
+			   pass == 2 ? 0 : 4, pass == 0 ? "the ROM's bug" : "fixed", count, peak);
+		EXPECT(count >= 4 * kRecordSamples - 4096);
+		if (pass == 0)
+		{
+			EXPECT(peak > 1000 && peak < 2000);
+		}
+		else if (pass == 1)
+		{
+			EXPECT(peak > 11000);
+		}
+		else
+		{
+			EXPECT(peak == 0);
+		}
+		EXPECT(Send(port, "begin GetRoot().volumeTest:Close(); 1 end") == 1);
+	}
+	SetRomBugFixed(true);
+	EXPECT(Send(port, "begin SetVolume(4); 1 end") == 1);
+}
+
+
 static void
 Scenario(void)
 {
@@ -482,6 +537,8 @@ Scenario(void)
 	printf("recorded and played back: %ld samples, %ld the same as the source\n", count, same);
 	EXPECT(count == kRecordSamples && same == kRecordSamples);
 
+	VolumeWhilePlaying(newtPort, "GetRoot().rec.snd");
+
 	// the recording kept in a soup entry and read back: the samples binary
 	// holds them big-endian, as the ROM keeps them (the persistent form, the
 	// same on every host), and plays the same
@@ -533,6 +590,11 @@ Scenario(void)
 		"end") == 1);
 	EXPECT(Send(newtPort, kIMACheckSource) == 1);
 
+	// (and so with coded blocks, which are played through the codec channel)
+	VolumeWhilePlaying(newtPort,
+		"{sndFrameType: 'codec, codecName: \"TIMACodec\", samples: vars.recIMA, compressionType: 6, dataType: 16, "
+		"samplingRate: 21600, bufferSize: 4096, bufferCount: 4}");
+
 	// a channel of the script's own, and its callback
 	HostSoundClearCapture();
 	EXPECT(Send(newtPort,
@@ -556,6 +618,30 @@ Scenario(void)
 		"end") == 1);
 	HostSoundCaptured(&count);
 	EXPECT(labs(count - expected) <= 4);
+
+	// the input gain ("Recording volume"): recorded at the lowest, the source
+	// is 18 dB down (HostSoundDriver.cpp, InputGainFactor)
+	HostSoundSetSource(gRecordSource, kRecordSamples);
+	EXPECT(Send(newtPort,
+		"begin "
+		"  local ch := {_proto: vars.protoSoundChannel, direction: 'record, inputGain: 0}; "
+		"  ch:Open(); "
+		"  ch:Schedule({sndFrameType: 'simpleSound, samples: vars.recBuffer, compressionType: 6, dataType: 16, samplingRate: 21600}); "
+		"  ch:Start(true); "
+		"  GetRoot().rec.chan := ch; "
+		"  1 "
+		"end") == 1);
+	Sleep(1000 * kMilliseconds);
+	HostSoundClearCapture();
+	EXPECT(Send(newtPort, "begin GetRoot().rec.chan:Close(); "
+		"PlaySoundSync({sndFrameType: 'simpleSound, samples: vars.recBuffer, compressionType: 6, dataType: 16, samplingRate: 21600}); 1 end") == 1);
+	WaitForSilence();
+	played = HostSoundCaptured(&count);
+	long softPeak = 0;
+	for (long i = 0; i < count; i++)
+		softPeak = labs(played[i]) > softPeak ? labs(played[i]) : softPeak;
+	printf("recorded at the lowest input gain: peak %ld\n", softPeak);
+	EXPECT(softPeak > 1400 && softPeak < 1600);
 
 	TAEvent quit;
 	quit.fAEventClass = 'host';

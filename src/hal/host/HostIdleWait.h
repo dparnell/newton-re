@@ -28,4 +28,11 @@
 bool	HostIdleWaitNanoseconds(unsigned long long ns);
 void	HostIdleWake(void);
 
+// How long this machine has been suspended since it came up, in nanoseconds:
+// the steady clock the Newton's timers run on stands still meanwhile on Linux
+// and Android, and the real-time clock must not (RealTimeClock.cpp).  It never
+// goes back; 0 where it is not known (Windows, macOS, a device).
+unsigned long long	HostSuspendedNanoseconds(void);
+void	HostAddSuspended(unsigned long long ns);	// a test's suspend
+
 #endif	/* __HAL_HOST_IDLEWAIT_H */

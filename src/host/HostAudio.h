@@ -16,8 +16,9 @@
 				One implementation per host answers these six calls, and
 				the host's CMakeLists picks it: host/win32/HostAudio.cpp
 				over waveOut and waveIn, host/alsa/HostAudio.cpp over ALSA
-				(a Linux host).  Where there is no device HostAudioOpen
-				answers false and the null backend is used.
+				(a Linux host), host/android/HostAudio.cpp over AAudio.
+				Where there is no device HostAudioOpen answers
+				false and the null backend is used.
 */
 
 #ifndef __HOSTAUDIO_H

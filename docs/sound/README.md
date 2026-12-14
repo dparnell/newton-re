@@ -459,6 +459,28 @@ and checks its status line at each step and that the playback is the
 tone (98% of it; GSM is lossy, and the pass rule asks for 80%).  The
 Sound Recorder records through `TGSMCodec`.
 
+`demo/recordnote.ns` (ctest `host.NewtonRecordNote`) makes a note with a
+recording in it, through the Notepad's New menu and the recorded note's own
+Rec, Stop and Play, and finds the sounds in the note's soup entry.  The host
+driver times each input buffer from when the one before it was full, not from
+when its interrupt was delivered: the delays added up otherwise, and a long
+recording would in the end have lost samples.
+
+The Newton's "Recording volume" (the input gain, 0 to 255) is a factor on the
+samples in the host driver, by the steps of the ROM driver's own table
+(0x003777cc); the steps' 1.5 dB is assumed.  128, the setting a Newton starts
+with, changes nothing.  A host whose microphone is quiet levels the samples
+first with `host/AutoLevel.h`, and turns its hiss down before that with
+`host/NoiseCleaner.h` (Android does both; `test_AutoLevel`).
+
+**The volume slider while a recording plays.**  The recorder schedules all of a
+recording's blocks as Play is tapped, each with the volume the user had then,
+and `FillDMABuffer` gives the hardware the playing block's volume with every
+buffer: the slider, moved meanwhile, was heard for a moment and undone (found
+by the owner, 2026-12-11).  It is a ROM bug, fixed (`docs/rom-bugs.md`): what
+was scheduled at the user's volume follows it (`TSoundServer::VolumeChanged`).
+`test_PlaySound` plays it both ways, with plain and with coded blocks.
+
 ## GSM 06.10 (`GSM.h`, `GSM.cpp`, `GSMCodec.cpp`)
 
 The Sound Recorder's codec is GSM full rate: 160 samples (20 ms at 8000

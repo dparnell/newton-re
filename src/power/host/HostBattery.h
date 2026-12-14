@@ -13,7 +13,9 @@
 				A reading comes from the first of:
 				  - one pinned by a test or a script (HostSetBattery);
 				  - the board's own gauge, where a board registers one
-				    (the T-Deck Pro's BQ27220, tdeck_battery.cpp);
+				    (the T-Deck Pro's BQ27220, tdeck_battery.cpp), or
+				    Android's battery broadcast, its /sys being closed to
+				    applications (host/android/HostWindow.cpp);
 				  - the host's operating system: Windows'
 				    GetSystemPowerStatus, macOS's IOKit power sources,
 				    Linux's /sys/class/power_supply (a desktop's, the
@@ -65,6 +67,13 @@ void	HostBatteryPin(const HostBatteryReading* reading, bool present = true);
 // test gives a tree of its own): the first supply of type Battery that is
 // present, and whether any Mains or USB supply is online
 bool	HostBatteryReadSysfs(const char* root, HostBatteryReading* reading);
+
+// the battery has changed (plugged in or out, charging, a percent): the
+// application is told, as a MessagePad's battery driver tells it ('pwch: the
+// functions RegPowerStatusChange registered, the battery gauge's among them),
+// rather than looking every ten seconds.  From any thread
+// (power/host/HostBatteryDriver.cpp)
+void	HostBatteryChanged(void);
 
 #if defined(__APPLE__)
 // macOS's IOKit power sources: the first internal battery that is present

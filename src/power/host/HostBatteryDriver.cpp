@@ -8,8 +8,14 @@
 #include "power/host/HostBatteryDriver.h"
 #include "power/host/HostBattery.h"
 #include "power/BatteryDriver.h"
+#include "power/PowerManager.h"
+#include "newt/NewtWorld.h"
+#include "UserPorts.h"
+#include "hal/host/HostInterruptSources.h"
+#include "hal/host/HostIdleWait.h"
 #include "OSErrors.h"
 
+#include <atomic>
 #include <string.h>
 
 PROTOCOL PMainBatteryDriver : public PBatteryDriver
@@ -49,6 +55,49 @@ FixedThousandths(long value)
 	if (value == kHostBatteryUnknown)
 		return -1;
 	return (Fixed) ((long long) value * kFixedOne / 1000);
+}
+
+
+/*------------------------------------------------------------------------------
+	A change told to the application: {'newt, 'idle, 'pwch} from an interrupt
+	source, as the machine's own driver sends it from its interrupt.
+------------------------------------------------------------------------------*/
+
+static std::atomic<bool>	gBatteryChanged(false);
+static TUAsyncMessage*		gBatteryMessage = nil;
+static TPowerNewtEvent		gBatteryEvent;
+
+
+// (due at once: time nought, long past - HostInterruptSources.h)
+static Boolean
+BatteryDeadline(Int64* when)
+{
+	if (!gBatteryChanged.load() || gNewtPort == nil || gBatteryMessage == nil)
+		return false;
+	when->hi = 0;
+	when->lo = 0;
+	return true;
+}
+
+
+static void
+BatteryDeliver(void)
+{
+	if (!gBatteryChanged.exchange(false))
+		return;
+	gBatteryEvent.fAEventClass = kNewtEventClass;
+	gBatteryEvent.fAEventID = kNewtIdleEvent;
+	gBatteryEvent.fType = kNewtPowerChangeEvent;
+	SendForInterrupt(gNewtPort->fId, gBatteryMessage->GetMsgId(), 0, &gBatteryEvent, sizeof(gBatteryEvent),
+					 kMsgType_FromInterrupt, 0, nil, false);
+}
+
+
+void
+HostBatteryChanged(void)
+{
+	gBatteryChanged.store(true);
+	HostIdleWake();
 }
 
 
@@ -143,5 +192,13 @@ PMainBatteryDriver::SetType(ULong which, ULong type)
 void
 HostRegisterBatteryDriver(void)
 {
+	// (a change that comes before the application's port is there waits for it)
+	gBatteryMessage = new TUAsyncMessage;
+	if (gBatteryMessage != nil && gBatteryMessage->Init(false) != noErr)
+	{
+		delete gBatteryMessage;
+		gBatteryMessage = nil;
+	}
+	HostRegisterInterruptSource(BatteryDeadline, BatteryDeliver);
 	PMainBatteryDriver::ClassInfo()->Register();
 }

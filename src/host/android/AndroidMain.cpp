@@ -30,6 +30,8 @@
 #include <android_native_app_glue.h>
 
 #include "HostAndroid.h"
+#include "host/HostPenRecord.h"
+#include "power/host/HostBattery.h"
 
 extern "C" int	main(int argc, char** argv);		// host/newton.cpp's
 
@@ -50,6 +52,7 @@ StartLogPipe(void)
 	setvbuf(stdout, nullptr, _IOLBF, 0);
 	setvbuf(stderr, nullptr, _IONBF, 0);
 	std::thread([] {
+		pthread_setname_np(pthread_self(), "nt-log");
 		std::string line;
 		char buffer[512];
 		for (ssize_t n; (n = read(fds[0], buffer, sizeof(buffer))) > 0; )
@@ -58,6 +61,7 @@ StartLogPipe(void)
 				if (buffer[i] == '\n')
 				{
 					__android_log_write(ANDROID_LOG_INFO, "newton", line.c_str());
+					HostPenRecordLine(line.c_str());	// (while "Log handwriting" is on)
 					line.clear();
 				}
 				else
@@ -110,6 +114,7 @@ static void*
 MachineThread(void* arg)
 {
 	MachineArgs* m = (MachineArgs*) arg;
+	pthread_setname_np(pthread_self(), "nt-machine");	// (newton's main: the boot, then the machine's own loop)
 	std::vector<char*> argv;
 	for (std::string& a : m->args)
 		argv.push_back(const_cast<char*>(a.c_str()));
@@ -164,6 +169,7 @@ android_main(android_app* app)
 		JNIEnv* env = nullptr;
 		if (app->activity->vm->AttachCurrentThread(&env, nullptr) == JNI_OK)
 			HostAndroidSetActivity(app->activity->vm, env, app->activity->clazz);
+		HostBatterySetSource(HostAndroidBattery);
 	}
 
 	// an APK made with --diag shows the display report first
@@ -180,6 +186,9 @@ android_main(android_app* app)
 	std::string dir = app->activity->internalDataPath;
 	mkdir(dir.c_str(), 0700);
 	chdir(dir.c_str());
+	// (the files a computer may copy over USB: the application's own directory
+	// on the shared storage, closed to other applications)
+	HostPenRecordDirectory(app->activity->externalDataPath);
 	std::string objects = dir + "/romsrc-objects.bin";
 	if (!ExtractObjects(app, objects))
 	{

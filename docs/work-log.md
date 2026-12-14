@@ -95,6 +95,100 @@ gives it.  It asks first, then says "End Of Line" (`docs/host-lock-screen.md`,
 looked into: centred text (`vjCenterH`) is drawn some 7 pixels right of the
 middle of its view, whatever the font; the box places its text by its width.
 
+## 2026-12-12: "the" read as "Me": a ROM quirk that was no bug (branch boox_note_c)
+
+The first recording made with the pen log below: the owner's joined "th"
+(the bar of the t and the h in one stroke) read as "Me".  Played through the
+ROM's own engine the same strokes read better than on the host, and the
+difference was one of our fixes of 2026-10-06, in the fragmenter's
+`CheckXProjection`.  The ROM's behaviour is back, as a ROM QUIRK;
+`docs/recognition/README.md`, "Cutting joined-up writing", has the figures.
+
+## 2026-12-12: the clock through a suspend; the pen recorded on Android (branch boox_note_c)
+
+The owner wrote three paragraphs on the Boox with "Log handwriting" on.  Only
+the last six minutes of readings were still in logcat, and no strokes: Android
+had no pen log.  The switch now records both in files a computer can copy
+(`host/HostPenRecord.h`, ctest `host.PenRecord`; `docs/host-android.md`,
+"Recording a session of writing").
+
+The screenshots showed the Newton eight minutes slow: the host's clock stands
+still while the tablet is suspended.  The real-time clock now counts the
+suspends (`HostSuspendedNanoseconds`; `os600.kernel.RealTimeClock` has an
+eight-minute one), as the MessagePad's own clock chip ran on through sleep.
+The timers' clock is left as it was: moved on, a suspend would have been idle
+time, and the Newton gone to sleep at the first touch.
+
+## 2026-12-11: the microphone on Android; a volume slider that holds (branch boox_note_c)
+
+The owner asked for a note with a recording in it on the Boox Note Mini C.
+The ROM has it (the Notepad's New, Recording); the Android host had no
+microphone.  `host/android/HostAudio.cpp` now records through AAudio, only
+while the Newton does, and the user is asked for the permission from C++ the
+first time (`docs/host-android.md`, "The microphone").  Tried by the owner over
+four versions:
+
+- The recordings were whole (74 seconds, nothing dropped) but barely heard:
+  `host/AutoLevel.h` brings speech up.  They hissed: `host/NoiseCleaner.h`
+  turns steady noise down.  Its first version did nothing on the tablet,
+  having taken the noughts Android gives as the microphone starts for the
+  noise; `test_AutoLevel` has that case.
+- The volume slider, moved while a recording played, was undone a moment
+  later: a ROM bug (each block is scheduled with the volume of when Play was
+  tapped), fixed in `TSoundServer::VolumeChanged`; `test_PlaySound` pins both.
+- The Newton's "Recording volume" was kept by the host sound driver and never
+  applied; it is now a factor on the samples, by the ROM driver's table.
+- The driver timed each input buffer from when the last one's interrupt was
+  delivered, so a long recording ran late; it is timed from when it was full.
+
+ctest `host.NewtonRecordNote` makes such a note through its own buttons.
+
+2026-12-14, merged with main: `NoiseCleaner.h` has its own pi, as Windows has
+no `M_PI` (found by `tools/host/wincheck.sh`; `sound.AutoLevel` builds it there).
+
+## 2026-12-11: Ink Text's words whole again (branch boox_note_c)
+
+With Ink Text on, every stroke became a word of its own, spaced out along the
+line and not to be read.  A mis-port, on every host:
+`StrokeCentral::DoneCurrentStroke` (0x00145f14) set the compress time to now,
+where the ROM calls `TimeFromNow` with half a second (0x00145f54-64), so the
+strokes waiting were closed the moment the next one ended.  ctest
+`host.NewtonInkWords` writes "ton" with pauses of 100, 250, 400 and 1200 ms:
+one ink word each for the first three, four for the last (before: four each
+time).  "Log handwriting" now logs ink too (`NEWTON_TRACE_INKWORDS`).
+
+## 2026-12-11: the tablet's battery on Android (branch boox_note_c)
+
+The Newton took the Boox for a machine with no battery: Android closes
+`/sys/class/power_supply` to applications.  `HostAndroidBattery` asks the
+system's battery broadcast instead.  The first version still said "Adapter"
+when the cable was pulled: the gauge looks every ten seconds, and the Boox
+suspends the whole tablet three seconds after the last touch.  The host now
+sends the ROM's own `'pwch` event on a change (`HostBatteryChanged`), from a
+thread that looks once a second; `demo/power.ns` checks that the gauge is told
+(`docs/host-android.md`, "The battery").
+
+## 2026-12-11: the close box left whole by a scrolled list (branch boox_note_c)
+
+On the Boox the Preferences have more panels than fit, and scrolling them
+down cut the X box in two, its upper half moved up with the list.  A ROM bug:
+`TView::GetFrontMask` counts only views with a fill (or a clipper, or filled
+children) as in front, so a slide carried the close box along and drew over
+where it was.  Fixed in `TAnimate::PostSetup`, for slides only
+(`docs/views/README.md`).  ctests `host.NewtonPrefsScroll` (each scroll
+compared with the slip drawn afresh) and `host.NewtonPrefsScrollRomBug`.
+
+## 2026-12-11: the Boox Note Mini C (branch boox_note_c)
+
+The Android app's first day on an ONYX Boox, all of it in
+`docs/host-android.md`: sound through AAudio (`host/android/HostAudio.cpp`);
+the Screen panel's sizes, the MessagePad's and 1x to 4x in half steps; a render
+thread that waits to be told the display changed instead of comparing it 250
+times a second (an idle 20 % of a core to 0.2 %); palm rejection, and "A finger
+is the pen" to turn fingers off; the Newton's Rotate drawn sideways, and "Turn
+with the tablet".  On Linux and macOS too, each task's host thread is named after
+the task (`nt-newt`), so `top -H` tells them apart.
+
 ## 2026-12-12: receiving mail by POP, and a Subject line (branch email_transport)
 
 The owner's first real mail went out from the desktop build and arrived,

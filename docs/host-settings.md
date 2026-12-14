@@ -199,10 +199,12 @@ which the host had nothing behind, is gone from the list
 - **Log handwriting**: the recognisers' traces on the standard error (the
   log, on a reMarkable) while it is ticked - each word Rosetta reads with
   its ten readings and scores, the cursive reader's words, graphs and
-  answers, and each arbitration, stamped in milliseconds of the clock the
+  answers, each arbitration, and with Ink Text each stroke and each word of
+  ink closed, stamped in milliseconds of the clock the
   reMarkable's pen log is reckoned from (`recognition/RecogTrace.h`,
   `docs/recognition/README.md` "Tracing a session"); the same as
-  `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE` and `NEWTON_TRACE_ARBITER`
+  `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`, `NEWTON_TRACE_ARBITER` and
+  `NEWTON_TRACE_INKWORDS`
   together, switched as newton runs.
 
 Nothing on the page is kept: each tool starts off at every boot.  A new

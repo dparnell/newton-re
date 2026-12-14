@@ -14,6 +14,9 @@
 #include "NativeFunctions.h"
 #include "NewtonExceptions.h"
 #include "RecogTrace.h"
+#ifdef __ANDROID__
+#include "HostPenRecord.h"
+#endif
 
 extern const char gHostDeveloperSource[];		// HostDeveloper.ns (HostDeveloperSource.cpp, generated)
 
@@ -42,11 +45,20 @@ FHostDeveloperReportPath(RefArg /*rcvr*/)
 
 
 // HostLogHandwriting(on) - the recognisers' traces on or off (RecogTrace.h);
-// HostLoggingHandwriting() ==> whether they are
+// HostLoggingHandwriting() ==> whether they are.  On Android the pen and what is
+// printed are kept in files too while they are on (HostPenRecord.h)
 static Ref
 FHostLogHandwriting(RefArg /*rcvr*/, RefArg on)
 {
+#ifdef __ANDROID__
+	if (NOTNIL(on))
+		HostPenRecordSwitch(true);		// (first, so that the traces' own first line is in the file)
+#endif
 	RecogTraceSwitch(NOTNIL(on));
+#ifdef __ANDROID__
+	if (ISNIL(on))
+		HostPenRecordSwitch(false);
+#endif
 	return NILREF;
 }
 

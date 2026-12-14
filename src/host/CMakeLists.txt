@@ -132,6 +132,7 @@ set_tests_properties(host.NewtonScriptTrace PROPERTIES TIMEOUT 60
 # Where there is neither, the win32 files' own #else answers the calls and
 # says there is no window and no device, so the world runs headless - which
 # is what a host the port has not reached yet gets.
+#   Android   android/HostWindow.cpp (a NativeActivity's window), android/HostAudio.cpp (AAudio)
 #   reMarkable remarkable/HostWindow.cpp (the e-ink panel through AppLoad's
 #             qtfb), no sound - -DNEWTON_HOST_WINDOW=remarkable
 #             (docs/host-remarkable.md)
@@ -141,7 +142,7 @@ if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     set(host_audio_source win32/HostAudio.cpp)         # its #else: no device (the tablets have no loudspeaker)
 elseif(ANDROID)
     set(host_window_source android/HostWindow.cpp android/EinkDirect.cpp android/Diag.cpp)     # the activity's window and stylus: docs/host-android.md
-    set(host_audio_source win32/HostAudio.cpp)         # its #else: no device yet
+    set(host_audio_source android/HostAudio.cpp)       # AAudio: docs/host-android.md, "Sound"
 elseif(WIN32)
     set(host_window_source win32/HostWindow.cpp)
     set(host_audio_source win32/HostAudio.cpp)
@@ -168,12 +169,13 @@ else()
 endif()
 # the host's fonts (HostFontRaster.h): GDI on Windows, none elsewhere yet
 # (win32/HostFontRaster.cpp's #else)
-add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp win32/HostFontRaster.cpp HostMapping.cpp)
+add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp HostPenRecord.cpp win32/HostFontRaster.cpp HostMapping.cpp)
 target_include_directories(host_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     target_link_libraries(host_window PUBLIC rt pthread dl)
 elseif(ANDROID)
-    target_link_libraries(host_window PUBLIC android log jnigraphics)
+    target_link_libraries(host_window PUBLIC android log jnigraphics aaudio)
+    target_include_directories(host_window PRIVATE ${CMAKE_SOURCE_DIR})      # power/host/HostBattery.h (plain C++)
 elseif(WIN32)
     target_link_libraries(host_window PUBLIC user32 gdi32 shell32 winmm)
 elseif(APPLE AND NOT NEWTON_HOST_WINDOW STREQUAL "x11")
@@ -270,7 +272,7 @@ if(ANDROID)
     # (the entry point in a library of its own: with the Newton include paths its <string> reaches
     # intl/Locale.h, which shadows <locale.h> on a case-insensitive file system)
     add_library(newton_android_main STATIC android/AndroidMain.cpp ${native_app_glue}/android_native_app_glue.c)
-    target_include_directories(newton_android_main PRIVATE ${native_app_glue} ${CMAKE_CURRENT_SOURCE_DIR}/android)
+    target_include_directories(newton_android_main PRIVATE ${native_app_glue} ${CMAKE_CURRENT_SOURCE_DIR}/android ${CMAKE_SOURCE_DIR})
     target_link_libraries(newton_android_main PUBLIC android log)
     add_library(newton_android SHARED
                 newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
@@ -937,7 +939,7 @@ set_tests_properties(host.NewtonBeamNobody PROPERTIES TIMEOUT 400
 # woken by a tap each time, the power-off and power-on functions called
 add_test(NAME host.NewtonPower COMMAND newton --display 320x480 --headless 200 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/power.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonPower PROPERTIES TIMEOUT 300
-                     PASS_REGULAR_EXPRESSION "power: the host's battery [0-9]+%.*power: 1 battery, 80% .*power: the battery gauge shows [0-9]+ .*power: backlight on.*power: the backlight button turned it off.*power: the idle timer put it to sleep, a tap woke it.*power: the switch put it to sleep, a tap woke it. 2 power-off calls, 2 power-on calls.*power: done"
+                     PASS_REGULAR_EXPRESSION "power: the host's battery [0-9]+%.*power: 1 battery, 80% .*power: the battery gauge shows [0-9]+ .*power: the gauge was told: 60 .Charging.*power: backlight on.*power: the backlight button turned it off.*power: the idle timer put it to sleep, a tap woke it.*power: the switch put it to sleep, a tap woke it. 2 power-off calls, 2 power-on calls.*power: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over")
 
 # the tablet's calibration (recognition/Inker.h, hal/host/HostTablet.h;
@@ -1586,6 +1588,19 @@ add_test(NAME host.NewtonRereadInk COMMAND newton --display 320x480 --headless 1
 set_tests_properties(host.NewtonRereadInk PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "in reading order: ok.*rereadink: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "FAILED|waited in vain")
+
+# Ink Text: a word's strokes kept together as one ink word while the pauses
+# between them are short, apart when they are long (demo/inkwords.ns)
+add_test(NAME host.NewtonInkWords COMMAND newton --display 320x480 --headless 90
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/inkwords.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonInkWords PROPERTIES TIMEOUT 150
+                     PASS_REGULAR_EXPRESSION "pauses of 100 ms, ink words: 1.*pauses of 250 ms, ink words: 1.*pauses of 1200 ms, ink words: 4.*inkwords: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# a session of writing kept in files (HostPenRecord.h), as HostPenReplay reads them
+add_executable(test_HostPenRecord test_HostPenRecord.cpp HostPenRecord.cpp)
+target_include_directories(test_HostPenRecord PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME host.PenRecord COMMAND test_HostPenRecord WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 # two ink words joined with the pen (demo/joinink.ns): the join caret
 # drawn upside down between them - TParagraphView::CheckAndDoJoin's ink half
@@ -2405,6 +2420,24 @@ set_tests_properties(host.NewtonTXPages PROPERTIES TIMEOUT 120
 add_test(NAME host.NewtonRecorder COMMAND newton --display 320x480 --headless 120 --microphone-tone 1000 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/recorder.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(host.NewtonRecorder PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "test tone makes up (8[0-9]|9[0-9]|100)% of what was played.*recorder: opened: Ready to record.*recorder: recording: Recording.*recorder: stopped: Ready to play or record.*recorder: played: Playing.*recorder: finished: Ready to play or record.*recorder: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# a note with a recording in it, through the Notepad's own New menu and the
+# recorded note's Rec, Stop and Play: the sounds are in the note's soup entry
+add_test(NAME host.NewtonRecordNote COMMAND newton --display 320x480 --headless 120 --microphone-tone 1000 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/recordnote.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonRecordNote PROPERTIES TIMEOUT 180
+                     PASS_REGULAR_EXPRESSION "test tone makes up (8[0-9]|9[0-9]|100)% of what was played.*recordnote: the note has a recording of 00:0[1-3], about as long as was recorded.*recordnote: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# the Preferences list scrolled, longer than its slip: the close box in front
+# of it stays whole - and with the ROM's bugs kept it does not
+add_test(NAME host.NewtonPrefsScroll COMMAND newton --display 320x480 --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/prefsscroll.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonPrefsScroll PROPERTIES TIMEOUT 120
+                     PASS_REGULAR_EXPRESSION "prefsscroll: down, 0 points wrong.*the list moved by [1-9].*prefsscroll: up, 0 points wrong.*prefsscroll: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain")
+add_test(NAME host.NewtonPrefsScrollRomBug COMMAND newton --display 320x480 --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/prefsscroll.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonPrefsScrollRomBug PROPERTIES TIMEOUT 120 ENVIRONMENT "NEWTON_ROM_BUGS=1"
+                     PASS_REGULAR_EXPRESSION "prefsscroll: down, [1-9][0-9]* points wrong.*prefsscroll: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
 
 # a protoBasicEndpoint over TCP (comms/NewScriptEndpoint.h): the NIE's
