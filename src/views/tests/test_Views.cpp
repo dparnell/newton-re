@@ -797,10 +797,37 @@ TestParagraphView()
 	CorrectAnyBadStyleRuns(RefVar(Eval("runs")), 5);
 	EXPECT(RINT(Eval("runs[0]")) == 5 && TotalRunLength(RefVar(Eval("runs"))) == 5);
 	Eval("runs := [3, espy12, 4, espy12]");
-	CorrectAnyBadStyleRuns(RefVar(Eval("runs")), 5);
-	EXPECT(RINT(Eval("runs[2]")) == 2 && RINT(Eval("Length(runs)")) == 4);
-	CorrectAnyBadStyleRuns(RefVar(Eval("runs")), 3);
+	CorrectAnyBadStyleRuns(RefVar(Eval("runs")), 5);		// longer than the text: left as they are (the ROM)
+	EXPECT(RINT(Eval("runs[2]")) == 4 && RINT(Eval("Length(runs)")) == 4);
+	Eval("runs := [3, espy12]");
+	CorrectAnyBadStyleRuns(RefVar(Eval("runs")), 2);
 	EXPECT(RINT(Eval("Length(runs)")) == 2 && RINT(Eval("runs[0]")) == 3);
+	// read-only runs (a Newton Press book's, in its package): longer ones
+	// are left alone, shorter ones cannot be grown
+	RefVar roRuns(Eval("[9, espy12]"));
+	OBJ(roRuns)->fSizeAndFlags |= kObjReadOnly;
+	newton_try
+	{
+		CorrectAnyBadStyleRuns(roRuns, 4);
+	}
+	newton_catch_all
+	{
+		EXPECT(false);
+	}
+	end_try;
+	EXPECT(RINT(GetArraySlotRef(roRuns, 0)) == 9);
+	bool thrown = false;
+	newton_try
+	{
+		CorrectAnyBadStyleRuns(roRuns, 12);
+	}
+	newton_catch_all
+	{
+		thrown = true;
+	}
+	end_try;
+	EXPECT(thrown);
+	Eval("runs := [3, espy12]");
 	RunsInsert(RefVar(Eval("runs")), 1, 4);
 	EXPECT(RINT(Eval("runs[0]")) == 7);
 	RunsDelete(RefVar(Eval("runs")), 0, 7);

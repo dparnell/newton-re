@@ -9,6 +9,20 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-15: Newton Press books open (branch newton_press_fix)
+
+- Books made with Newton Press (UNNA's *The Rime*, *The Heart of
+  Darkness*) were listed in the library but `OpenBook` threw evt.ex -8009.
+  The cause was a reconstruction mistake in `CorrectAnyBadStyleRuns`
+  (`views/StyleRuns.cpp`), not a ROM bug. The ROM returns as soon as the
+  runs cover the text (`total >= textLength`), so its `RunsDelete` branch
+  is never reached. We cut runs that were longer than the text, and threw
+  -8009 when they were read-only. A Newton Press paragraph's runs are
+  read-only in the package and longer than the text it shows.
+- Now as the ROM: long runs are left alone, short ones grown (read-only:
+  -8009). `views.Views` pins both read-only cases. Both books open and turn
+  to page 3 with their styles (checked by eye on the screen snapshots).
+
 ## 2026-12-13: Mail on the other builds: the ESP32's source list, TLS in the reMarkable release (branch email_transport)
 
 - `newton_sources.cmake` regenerated. `idf_sources.py` now keeps
