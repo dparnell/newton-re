@@ -92,9 +92,13 @@ RunsDelete(RefArg styles, long offset, long count)
 
 
 // ROM 0x0017a8fc CorrectAnyBadStyleRuns__F6RefVarl
-// The runs made to cover the text: the last run grows to the text's
-// length, or the runs past its end are cut; read-only runs cannot be
-// corrected (ErrorNotify -8009, evt.ex).
+// Runs too short for the text: the last run grows to the text's length;
+// read-only runs cannot be grown (ErrorNotify -8009, evt.ex).  Runs that
+// cover the text or reach past its end are left as they are: the ROM
+// tests `total >= textLength` first and returns, so the RunsDelete that
+// follows the grow (for a negative difference) is never reached.  Newton
+// Press books depend on that: their paragraphs' runs, read-only in the
+// package, are longer than the text the paragraph shows.
 void
 CorrectAnyBadStyleRuns(RefArg styles, long textLength)
 {
@@ -102,18 +106,14 @@ CorrectAnyBadStyleRuns(RefArg styles, long textLength)
 		return;
 	long total = TotalRunLength(styles);
 	if (total >= textLength)
-	{
-		if (total > textLength)
-		{
-			if (ObjectFlags(styles) & kObjReadOnly)
-				Throw((ExceptionName) "evt.ex", (void*) kStylesErrReadOnly, nil);
-			RunsDelete(styles, textLength, total - textLength);
-		}
 		return;
-	}
 	if (ObjectFlags(styles) & kObjReadOnly)
 		Throw((ExceptionName) "evt.ex", (void*) kStylesErrReadOnly, nil);
-	RunsInsert(styles, total, textLength - total);
+	long difference = textLength - total;
+	if (difference > 0)
+		RunsInsert(styles, total, difference);
+	else
+		RunsDelete(styles, textLength, -difference);	// never reached, as in the ROM
 }
 
 
