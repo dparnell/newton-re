@@ -157,6 +157,8 @@ TrimRect(const Rect& a, const Rect& b, Rect* result)
 }
 
 
+bool	gHostNoViewEffects = false;
+
 // ROM 0x00042a70 __ct__8TAnimateFv
 // The parts constructed, the context nil, no sprite; the kinds enabled
 // are all but the noFX preference's bits (a stack instance registers its
@@ -167,6 +169,8 @@ TAnimate::TAnimate()
 	fHasBits = false;
 	RefVar noFX(GetPreference(RSSYMnofx));
 	fEnabled = ISNIL(noFX) ? (ULong) -1 : ~(ULong) RINT(noFX);
+	if (gHostNoViewEffects)
+		fEnabled = 0;				// DEVIATION: as noFX with every bit set (a host screen too slow for them)
 }
 
 

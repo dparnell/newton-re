@@ -25,6 +25,7 @@ enum RemarkableRefresh
 {
 	kRefreshInk,			// the pen is down: as fast as it goes, black and white (DU/A2)
 	kRefreshUI,				// an ordinary change: grays, no flash (GL16)
+	kRefreshGray,			// (EachUpdatesWaveform only) an ordinary change with grays in it: the animation's
 	kRefreshContent			// a clean redraw of everything shown: flashes (GC16)
 };
 
@@ -48,6 +49,12 @@ public:
 	// opened for an image of that size (at most the native size), shown in the middle
 	virtual bool			Open(long width, long height) = 0;
 	virtual void			Close(void) = 0;
+	// the last thing the window's thread asks of it (Close comes from another)
+	virtual void			Finish(void) {}
+	// whether each update goes out in the waveform asked for it (a panel of
+	// newton's own) rather than one being set on everything (AppLoad's): the
+	// ink is then the pen's and the rest the quality one, with nothing to choose
+	virtual bool			EachUpdatesWaveform(void) { return false; }
 	// the image: RGB565 words, rowWords to a row, the opened width by height,
 	// already offset to where it is shown
 	virtual uint16_t*		Pixels(void) = 0;
@@ -84,6 +91,7 @@ public:
 };
 
 RemarkablePanel*	NewQTFBPanel(void);
+RemarkablePanel*	NewEpaperPanel(void);	// the panel through the vendor's library, xochitl stopped (EpaperPanel.cpp)
 void				RemarkablePanelSize(long* width, long* height);	// the panel's size, portrait (NEWTON_RM_PANEL, else the device tree's model)
 
 #endif	/* __REMARKABLE_PANEL_H */

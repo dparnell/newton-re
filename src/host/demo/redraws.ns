@@ -1,0 +1,32 @@
+// What the window is sent as applications open and close
+// (docs/host-remarkable.md, "Drawn once"): the buttons at the bottom
+// tapped, each step named on stderr as it begins, for the window's trace or
+// tools/remarkable/epaperstub.c to say what came of it.  On a store past
+// Setup, with a 318 x 564 display:
+//
+//     newton ... --display 318x564 --script src/host/demo/redraws.ns
+HostInclude("common.ns");
+
+rdSteps := [
+	["Extras opens", func() call tapAt with (38, 540)],
+	["Extras closes", func() call tapAt with (38, 540)],
+	["Names opens", func() call tapAt with (117, 540)],
+	["Names closes", func() GetRoot().cardfile:Close()],
+	["Dates opens", func() call tapAt with (160, 540)],
+	["Dates closes", func() GetRoot().calendar:Close()],
+	["InOut opens", func() call tapAt with (80, 540)],
+	["InOut closes", func() call tapAt with (80, 540)],
+	["Extras opens again", func() call tapAt with (38, 540)],
+	["Extras closes again", func() call tapAt with (38, 540)]
+];
+rdNext := func(i) begin
+	if i >= Length(rdSteps) then begin
+		Print("redraws: done");
+		HostQuit();
+	end else begin
+		Print("redraws: " & rdSteps[i][0]);
+		try call rdSteps[i][1] with () onexception |evt.ex| do Print("redraws: threw");
+		AddDelayedCall(func() call rdNext with (i + 1), nil, 3000);
+	end;
+end;
+call waitFor with ("the notepad", func() GetRoot().paperroll.viewCObject, func() AddDelayedCall(func() call rdNext with (0), nil, 4000), 60);

@@ -19,6 +19,7 @@
 #include "hal/host/HostGPS.h"
 #include "HALOptions.h"
 #include "NewtWorld.h"
+#include "Animate.h"			// gHostNoViewEffects
 #include "Frames.h"
 #include "ObjectHeap.h"
 #include "Interpreter.h"
@@ -120,6 +121,15 @@ SetStartupValue(const char* name, long value)
 }
 
 
+// the panel could not be driven by newton itself (a system whose library is
+// another): AppLoad's way from the next start on
+void
+HostSettingsDirectScreenFailed(void)
+{
+	SetStartupValue("directScreen", 0);
+}
+
+
 // whether the host's screen starts at the MessagePad's 320 x 480 unless a
 // size is chosen, and so offers that among the sizes (Android's window)
 static bool
@@ -210,6 +220,13 @@ static const long			kCleanCounts[kCleanChoices] = { 10, 20, 30, 50, 0 };
 static const char* const	kCleanCountNames[kCleanChoices] = { "After 10 updates", "After 20 updates", "After 30 updates", "After 50 updates", "Never" };
 static const long			kCleanAfters[kCleanChoices] = { 5000, 10000, 30000, 60000, 0 };
 static const char* const	kCleanAfterNames[kCleanChoices] = { "After 5 seconds", "After 10 seconds", "After 30 seconds", "After a minute", "Never" };
+// a reMarkable's, with the ink in the pen's waveform (remarkable/GhostCleaner.h)
+// a panel of newton's own: how long the pen rests before the writing is tidied
+const int					kInkRestChoices = 4;
+static const long			kInkRests[kInkRestChoices] = { 500, 1000, 1500, 2500 };
+static const char* const	kInkRestNames[kInkRestChoices] = { "After half a second", "After 1 second", "After 1.5 seconds", "After 2.5 seconds" };
+static const long			kPenCleanAfters[kCleanChoices] = { 2000, 5000, 10000, 30000, 0 };
+static const char* const	kPenCleanAfterNames[kCleanChoices] = { "After 2 seconds", "After 5 seconds", "After 10 seconds", "After 30 seconds", "Never" };
 // ... and only once the quick updates have redrawn so much of the screen
 // (percent) between them - 0 any
 static const long			kCleanAreas[kCleanChoices] = { 0, 2, 5, 10, 25 };
@@ -291,13 +308,36 @@ FHostSettingsList(RefArg /*rcvr*/)
 		AddArraySlot(list, RefVar(Item("cellPower", "The 4G module on", kCheck, HostCellularPowered())));
 	// (the LoRa mesh node's settings - its radio's power and preset, its
 	// name - are the Mesh application's Prefs: comms/host/HostMesh.ns)
+	if (HostWindowOption("directScreen", &value) && gStartupFile[0] != 0)
+	{
+		long chosen = StartupValue("directScreen");
+		AddArraySlot(list, RefVar(Item("directScreen", "Fast screen (next start)", kCheck, chosen >= 0 ? chosen : value, true)));
+	}
 	if (HostWindowOption("waveform", &value))
 	{
 		RefVar item(Item("waveform", "Ink", kChoice, value));
-		static const char* const kWaveforms[] = { "Fast", "Pen (quickest; ghosts)", "Gray (slowest; clean)" };
-		Choices(item, kWaveforms, 3);
+		static const char* const kWaveforms[] = { "Fast", "Pen (quickest; ghosts)", "Gray (slowest; clean)",
+													"Pen, then Fast", "Pen, then Gray" };
+		Choices(item, kWaveforms, 5);
 		AddArraySlot(list, item);
 	}
+	if (HostWindowOption("windows", &value))
+	{
+		RefVar item(Item("windows", "Windows", kChoice, value));
+		static const char* const kWindows[] = { "Clean", "With a flash (no ghosts)", "Fast" };
+		Choices(item, kWindows, 3);
+		AddArraySlot(list, item);
+	}
+	if (HostWindowOption("inkRest", &value))
+	{
+		RefVar item(Item("inkRest", "Writing tidied", kChoice, ChoiceIndex(kInkRests, kInkRestChoices, value)));
+		Choices(item, kInkRestNames, kInkRestChoices);
+		AddArraySlot(list, item);
+	}
+	if (HostWindowOption("animations", &value))
+		AddArraySlot(list, RefVar(Item("animations", "Animations", kCheck, value)));
+	if (HostWindowOption("tapShown", &value))
+		AddArraySlot(list, RefVar(Item("tapShown", "Buttons darken on a quick tap", kCheck, value)));
 	if (HostWindowOption("directPen", &value))
 		AddArraySlot(list, RefVar(Item("directPen", "Read the Marker directly", kCheck, value)));
 	if (HostWindowOption("touch", &value))
@@ -396,6 +436,12 @@ FHostSettingsList(RefArg /*rcvr*/)
 		Choices(item, kLocalCleanNames, kCleanChoices);
 		AddArraySlot(list, item);
 	}
+	if (HostWindowOption("penCleanAfter", &value))
+	{
+		RefVar item(Item("penCleanAfter", "Pen ink: clean up", kChoice, ChoiceIndex(kPenCleanAfters, kCleanChoices, value)));
+		Choices(item, kPenCleanAfterNames, kCleanChoices);
+		AddArraySlot(list, item);
+	}
 	if (HostWindowOption("clearGhosts", &value))
 		AddArraySlot(list, RefVar(Item("clearGhosts", "Clear ghosts", kButton, 0)));
 	// (a button done in NewtonScript: HostSettings.ns's ShutDown)
@@ -471,8 +517,8 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 		fprintf(stderr, "[host] the 4G module %s%s\n", on ? "on" : "off", taken ? "" : " - it could not be switched");
 		return MAKEBOOLEAN(taken);
 	}
-	if (strcmp(name, "waveform") == 0)
-		return MAKEBOOLEAN(ISINT(value) && HostWindowSetOption("waveform", RINT(value)));
+	if (strcmp(name, "waveform") == 0 || strcmp(name, "windows") == 0)
+		return MAKEBOOLEAN(ISINT(value) && HostWindowSetOption(name, RINT(value)));
 	if (strcmp(name, "screenScale") == 0)
 	{
 		long scale;
@@ -487,6 +533,12 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 		else
 			fprintf(stderr, "[host] the screen at %ld%sx when newton next starts%s\n", chosen / unit,
 					chosen % unit != 0 ? ".5" : "", taken ? "" : " - not kept");
+		return MAKEBOOLEAN(taken);
+	}
+	if (strcmp(name, "directScreen") == 0)
+	{
+		bool taken = SetStartupValue(name, on ? 1 : 0);
+		fprintf(stderr, "[host] the panel %s when newton next starts%s\n", on ? "newton's own" : "AppLoad's", taken ? "" : " - not kept");
 		return MAKEBOOLEAN(taken);
 	}
 	if (strcmp(name, "colourScreen") == 0)
@@ -520,18 +572,33 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 			return NILREF;
 		return MAKEBOOLEAN(HostWindowSetOption(name, kFrontlights[RINT(value)]));
 	}
+	if (strcmp(name, "inkRest") == 0)
+	{
+		if (!ISINT(value) || RINT(value) < 0 || RINT(value) >= kInkRestChoices)
+			return NILREF;
+		return MAKEBOOLEAN(HostWindowSetOption(name, kInkRests[RINT(value)]));
+	}
 	if (strcmp(name, "bigChange") == 0)
 		return MAKEBOOLEAN(HostWindowSetOption(name, on ? 12 : 100));
 	if (strcmp(name, "cleanCount") == 0 || strcmp(name, "cleanAfter") == 0 || strcmp(name, "cleanArea") == 0
-	 || strcmp(name, "localClean") == 0)
+	 || strcmp(name, "localClean") == 0 || strcmp(name, "penCleanAfter") == 0)
 	{
 		const long* values = strcmp(name, "cleanCount") == 0 ? kCleanCounts : strcmp(name, "cleanAfter") == 0 ? kCleanAfters
-						   : strcmp(name, "cleanArea") == 0 ? kCleanAreas : kLocalCleans;
+						   : strcmp(name, "cleanArea") == 0 ? kCleanAreas
+						   : strcmp(name, "penCleanAfter") == 0 ? kPenCleanAfters : kLocalCleans;
 		if (!ISINT(value) || RINT(value) < 0 || RINT(value) >= kCleanChoices)
 			return NILREF;
 		return MAKEBOOLEAN(HostWindowSetOption(name, values[RINT(value)]));
 	}
-	if (strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "eraser") == 0 || strcmp(name, "followTilt") == 0 || strcmp(name, "clearGhosts") == 0)
+	if (strcmp(name, "animations") == 0)
+	{
+		if (!HostWindowSetOption(name, on ? 1 : 0))
+			return NILREF;
+		long fast;
+		gHostNoViewEffects = !on && HostWindowOption("fastScreen", &fast) && fast != 0;	// (views/Animate.h)
+		return TRUEREF;
+	}
+	if (strcmp(name, "tapShown") == 0 || strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "eraser") == 0 || strcmp(name, "followTilt") == 0 || strcmp(name, "clearGhosts") == 0)
 	{
 		bool taken = HostWindowSetOption(name, on ? 1 : 0);
 		if (taken && strcmp(name, "clearGhosts") != 0)

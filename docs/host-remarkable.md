@@ -941,6 +941,169 @@ Newton side still blits one dirty rectangle into the gray buffer (that is
 the ROM's `UpdateHardwareScreen`, and only processor time); what reaches
 the glass is decided here.
 
+## The ghosts cleaned up (2026-12-17)
+
+On the owner's Paper Pro Move the ink in the pen's waveform (Prefs, Screen,
+Ink: Pen) was much better to write with, and the ghosting awful: AppLoad's
+waveform is the whole window's, so all the Newton draws is drawn in it.
+`src/host/remarkable/GhostCleaner.h` (ctest `host.GhostCleaner`) has the
+window clear them by a full refresh, qtfb's own - one flash, the waveform
+left as it is, so the next stroke is as quick - once nobody is drawing:
+
+- the screen still and the pen up for the time chosen: **Pen ink: clean
+  up** on Prefs' Screen page (`penCleanAfter`: 2, 5 - the default -, 10 or
+  30 seconds, or never; `NEWTON_RM_CLEAN_AFTER`, in ms, where newton
+  starts);
+- one second instead, when a quarter of the screen has changed since the pen
+  was last down: an application opened, the keyboard put away, a page
+  turned.
+
+A flash is for at least 1% of the screen changed, counted by place in a 32
+by 32 grid, so the clock's minute never causes one; and a small change does
+not put one off.  A pen going down or up does.  Only with the pen's
+waveform: Fast and Gray are as they were.  The trace's line counts them
+("full refreshes N (n at a pause)").  Not known until it is tried there:
+how well one full refresh clears the pen waveform's ghosts, and whether the
+flashes are a nuisance.  (Tried the same day: it clears them, but until it
+does the ghosts are a nuisance - hence the next.)
+
+### The pen's waveform for the pen alone
+
+Two more choices of Ink, **Pen, then Fast** and **Pen, then Gray**: the
+pen's waveform from the moment a stroke has moved two display pixels until
+the pen has been up `NEWTON_RM_PEN_REST` ms (700), then the other, with the
+area that went out in the pen's sent once more in it.  A tap is not a
+stroke, so what it opens is drawn in the cleaner waveform.
+
+`NEWTON_RM_WAVEFORM=switch` did something like it and was slow, and
+rm-appload's source says why: the thread AppLoad gives a connection sleeps
+a whole second after a refresh mode or a full refresh asked for on it
+(`safetyWaitForEventLoopToCatchUp`), and every update sent behind it waits.
+But a framebuffer may have several connections, a thread to each, so
+`QTFBPanel` opens six more and sends those two messages over one that is
+idle (`SendSlow`); with none idle the mode is left for the next update, so
+two are never taken out of order.  `qtfbserver.py` sleeps as AppLoad does,
+and prints each change of waveform with its time: the pen's is in use with
+the stroke's first ink.
+
+### Below AppLoad
+
+Should that not do: reMarkable's own guide
+(<https://developer.remarkable.com/documentation/qt_epaper>) runs a Qt Quick
+program in xochitl's place (`systemctl stop xochitl`, then
+`QT_QUICK_BACKEND=epaper ... -platform epaper`).  The Move's
+`libqsgepaper.so` (system 3.29.1) exports
+`EPFramebuffer::swapBuffers(QRect, EPScreenMode, flags)` and
+`EPScreenModeMap::setModeForRegion` - a waveform to an area, where AppLoad
+has one for the window ([asivery/epfb-re](https://github.com/asivery/epfb-re),
+GPL-3, and [chiappa](https://github.com/gitman-101111/chiappa), MIT, use
+them).
+
+The trial of it, `tools/remarkable/epdtest.c` (run by `epdtest.py`, which
+says how xochitl is stopped and always brought back): a page of strips to
+write in, each with its waveforms.  What the owner saw (a Move, system
+3.29.1, 2026-12-17):
+
+- ink in the pen's waveform with no flags (the library's "pen (ui)", which
+  by the look of it is what AppLoad's `ufast` gives) was the best; with
+  flag 2 (the library's own "pen") it was not to be seen at all; in mono
+  it was slower and less clear;
+- with that ink, taken off or replaced by text 1.5 s after the pen lifted,
+  **no ghosts** in any of four ways: the UI waveform, the quality one
+  (content), mono, or quality and the library's soft ghost removal
+  (`ghostControl(2)`);
+- a menu opened and closed in the UI or the quality waveform: both very
+  quick, the quality one perhaps a little cleaner.
+
+## The panel without AppLoad (2026-12-17)
+
+`src/host/remarkable/EpaperPanel.cpp` is a second panel beside
+`QTFBPanel.cpp`, chosen with `NEWTON_RM_PANEL_DRIVER=epaper`: newton loads
+the tablet's own `libqsgepaper.so` (and Qt's Core and Gui, which it needs)
+and gives each update its waveform.  The ink goes out in the pen's;
+everything else in the quality one; what was written goes out in the quality
+one again once the pen has rested ("Writing only adds", below).  The Host panel's ink settings are left off: there is nothing to
+choose.  (For the windows there is: below.)  On the owner's Move
+(2026-12-17): the pen good, finger taps right, the power button and Shutdown
+Newton both back to xochitl; but ghosts after rubbing out and after the
+Extras drawer, and applications opening slowly, in two steps.
+
+**Drawn once.**  The two steps were the Newton's zoom: `demo/redraws.ns` with
+`epaperstub.c` on the Move shows a view opening or closing as three or four
+pictures, each over the last, within 100 to 150 ms, and each was sent - to a
+glass still turning to the one before.  Now a change that is not ink is held
+until the display has been still 40 ms (`NEWTON_RM_QUIET`; at most 250 ms,
+`NEWTON_RM_HELD`) and, when it is a fifth of the screen or more, goes out as one
+rectangle: one update for each opening or closing.  The zoom
+itself is left out ("Animations" on the Screen page of Prefs turns it on;
+`gHostNoViewEffects`, as the Newton's own noFX preference
+does it), being 100 to 150 ms nobody sees; and so is a button's turning black
+under a quick tap ("Buttons darken on a quick tap"; `NEWTON_RM_TAP`, 250 ms), which the window it opens, over
+the same part of the glass, would have to wait for.  The page's "Windows" (`NEWTON_RM_WINDOWS`) says how what is not ink is drawn:
+0 ("Clean") in the quality waveform; 1 in the quality one, a large change as a
+full refresh; 2 ("Fast") in the animation's, all but the writing and its
+tidying.  Never twice: mono at once and then the quality one after 0.6 s was
+tried (2026-12-17) and taken out - the owner saw a window's border, a
+checkerboard of black and white dots, go from black to gray, and the Extras
+Drawer change twice.  Rectangles are joined only where no unchanged gray lies
+between them (`JoinChangedRects`): the button bar is gray, and was sent again
+with a window whose button had changed.
+
+**Grays in the animation's waveform.**  With every window sent once the Extras
+Drawer still flickered, and Dates, Names and the In/Out Box did not: its icons
+are gray.  `epdtest.py run --drawer` opens the drawer, the Newton's own picture,
+in four ways, and the owner judged (2026-12-17): quality and UI stutter;
+animation is fast with no ghosts to speak of; quality with the grays as black
+and white dots is fast, at times a little late.  So an ordinary change that
+brings grays or takes them away goes out in mode 2 (`kRefreshGray`), the rest
+in the quality one as before.
+
+The owner's verdict on the Move (2026-12-17): no stutter left in the drawer or
+the button bar, "Clean" and "Fast" both quick, a little ghosting with both and
+perhaps less with "Clean", which stays the default.
+
+`epdtest.py run --bench` (2026-12-17) timed the panel's power after a swap: on
+within 25 to 50 ms in every waveform, after 45 s of stillness too, and off
+about 3.5 s later whatever the waveform (4.1 s for a window opening in the
+quality one) - so waking costs nothing to speak of, and the power says nothing
+of which waveform is the quickest.
+
+**Writing only adds.**  Rubbing out and writing still ghosted, where the trial's
+strips had not: there the ink lay still for 1.5 s and went in one update.  The
+Newton draws its own ink over the window's line 50 ms behind, which took away
+the line's edges in the pen's waveform, and it takes recognised words away
+while the next is being written.  Now, from a stroke's beginning until the pen
+has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 1500 ms),
+the glass is only added to (`PaintInk`); what the Newton takes away is held,
+and all of it goes out at the end in one update in the quality waveform.  A
+window opened over the writing, or something dragged by the pen, does not wait;
+a change away from the writing is sent as ever.  `epaperstub.py` holds the glass
+against the Newton's display at the end of its run.
+
+- The library is used by its C++ names through `dlsym`, with no Qt headers.
+  Its picture is a `QImage` inside the `EPFramebuffer` object, at 0x98 (found
+  in the disassembly of `setBuffers`): an offset of system 3.29.1's library,
+  checked at start - the panel is refused if the image there is not the
+  panel's size, and xochitl comes back.
+- xochitl must not run: the library takes `/tmp/epframebuffer.lock`.
+  `package.py --direct` makes an application that starts either way: AppLoad's
+  when "Fast screen" on the Screen page of Prefs is off (from the next
+  start; `directScreen=0` beside the store), else its `run.sh` has systemd run
+  newton as a unit of its own, `newton-direct`; that stops xochitl (AppLoad
+  with it), and its `ExecStopPost` starts xochitl again however newton ended.
+- Should the panel refuse (another system's library), newton exits rather than
+  run with nothing on the glass, xochitl comes back, and "Fast screen" is off
+  the next time.
+- With no AppLoad the fingers and the power button are read from their
+  devices.  **The power button closes newton** (as AppLoad's drag down from
+  the top does); it does not put the tablet to sleep, and nothing else does
+  either while newton runs.
+- NOT YET: turning with the tablet (portrait only), sleep, the tablet's
+  battery warning and its frontlight, AppLoad's on-screen keyboard (the
+  Newton's own is there, and the type folio).
+- `tools/remarkable/epaperstub.py` runs it on another host, with a stand-in
+  for the library and the input devices: a tap, a stroke and the power button.
+
 ## Battery life (2026-11-02)
 
 What newton costs the tablet at rest, measured with

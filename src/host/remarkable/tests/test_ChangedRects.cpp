@@ -174,12 +174,38 @@ TestWide(void)
 }
 
 
+// joined only where no unchanged gray lies between (JoinChangedRects)
+static void
+TestJoin(void)
+{
+	const long w = 60, h = 40;
+	unsigned char shown[60 * 40];
+	memset(shown, 255, sizeof(shown));
+	const ChangedRect window = { 0, 5, 60, 25 }, button = { 10, 32, 16, 38 };
+	ChangedRect rects[2] = { window, button };
+	EXPECT(JoinChangedRects(rects, 2, shown, w) == 1);
+	EXPECT(rects[0].left == 0 && rects[0].top == 5 && rects[0].right == 60 && rects[0].bottom == 38);
+	memset(shown + 28 * w, 154, (h - 28) * w);			// the button bar
+	rects[0] = window;
+	rects[1] = button;
+	EXPECT(JoinChangedRects(rects, 2, shown, w) == 2);
+	// (gray that did change is sent in any case)
+	memset(shown, 0, sizeof(shown));
+	for (long y = 5; y < 25; y++)
+		memset(shown + y * w, 154, w);
+	rects[0] = window;
+	rects[1] = button;
+	EXPECT(JoinChangedRects(rects, 2, shown, w) == 1);
+}
+
+
 int
 main(int argc, char** argv)
 {
 	TestCases();
 	TestRandom(argc > 1 ? atol(argv[1]) : 400);
 	TestWide();
+	TestJoin();
 	if (failures == 0)
 		printf("test_ChangedRects: all passed\n");
 	else

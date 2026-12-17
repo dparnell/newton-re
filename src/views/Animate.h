@@ -136,4 +136,9 @@ private:
 void	PlaySound(RefArg context, RefArg sound);				// ROM 0x000429ec PlaySound__FRC6RefVarT1 - a symbol looked up in the context and played
 void	TrimRect(const Rect& a, const Rect& b, Rect* result);	// ROM 0x00043290 TrimRect__FRC5TRectT1P5TRect - a less the rows of b (b empty: a)
 
+// DEVIATION (host): every effect left out, as the noFX preference does it,
+// whatever the preference says - for an e-ink panel newton drives itself,
+// which shows a view once it is drawn (docs/host-remarkable.md, "Drawn once")
+extern bool	gHostNoViewEffects;
+
 #endif	/* __ANIMATE_H */

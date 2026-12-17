@@ -9,6 +9,35 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-17: The Move's panel without AppLoad (branch rm_ghost_cleanup)
+
+- newton can drive the Paper Pro Move's panel itself, through the tablet's
+  own screen library with xochitl stopped: a waveform for each update, where
+  AppLoad has one for its window (`remarkable/EpaperPanel.cpp`,
+  `package.py --direct`; `docs/host-remarkable.md`, "The panel without
+  AppLoad").  The trial that chose the waveforms is
+  `tools/remarkable/epdtest.py`; `epaperstub.py` runs the panel on another
+  host.  Tried on the Move: what is not ink is now held until the Newton has
+  finished drawing it, and sent once.
+- Writing only adds until the pen rests, then is tidied in one update; changes
+  with grays go in the animation's waveform, which is what took the stutter out
+  of the Extras Drawer and the button bar; the Newton's view effects are off.
+  The owner chose each on the Move.  Prefs' Screen page turns all of it on or
+  off ("Fast screen", from the next start), with its own settings under it,
+  dimmed while it is off (`docs/host-settings.md`).
+
+## 2026-12-17: The reMarkable's ghosts cleaned up (branch rm_ghost_cleanup)
+
+- With the ink in the pen's waveform the Move ghosts badly.  The window now
+  clears the ghosts itself, by a full refresh when the screen has been still
+  for a time chosen in Prefs (Screen, "Pen ink: clean up"), or a second
+  after a new page (`remarkable/GhostCleaner.h`, ctest `host.GhostCleaner`;
+  `docs/host-remarkable.md`, "The ghosts cleaned up").
+- Ink has two choices more, the pen's waveform while writing and fast or
+  gray once the pen has rested.  AppLoad sleeps a second after a refresh
+  mode, holding up the updates behind it on that connection: the modes go
+  over connections of their own (`QTFBPanel::SendSlow`).
+
 ## 2026-12-15: Newton Press books open (branch newton_press_fix)
 
 - Books made with Newton Press (UNNA's *The Rime*, *The Heart of

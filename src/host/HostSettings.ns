@@ -100,8 +100,8 @@
 	// - leaving the template's nil, and the view is not made (-8505,
 	// kViewErrNoViewBounds).  The T-Deck Pro's single page, 314 pixels on
 	// a 320-pixel screen, was not opened at all (2026-10-25).
-	kScreenSettings: ['waveform, 'directPen, 'touch, 'eraser, 'followTilt, 'screenScale, 'colourScreen,
-		'bigChange, 'cleanCount, 'cleanAfter, 'cleanArea, 'localClean, 'clearGhosts],
+	kScreenSettings: ['directScreen, 'waveform, 'windows, 'inkRest, 'animations, 'tapShown, 'directPen, 'touch, 'eraser, 'followTilt, 'screenScale, 'colourScreen,
+		'bigChange, 'cleanCount, 'cleanAfter, 'cleanArea, 'localClean, 'penCleanAfter, 'clearGhosts],
 	kRowStep: 22,
 	pages: nil,									// [{symbol, panel}], as registered
 
@@ -124,6 +124,18 @@
 		end;
 	end,
 
+	// the settings that are nothing without another (the reMarkable's panel
+	// newton's own: "Fast screen")
+	kNeeds: {windows: 'directScreen, inkRest: 'directScreen, animations: 'directScreen, tapShown: 'directScreen},
+
+	// whether that setting is on now (one the host has not: as if it were)
+	IsOn: func(which)
+	begin
+		foreach i in HostSettingsList() do
+			if i.setting = which then return i.value <> nil;
+		true;
+	end,
+
 	// a page's children for these settings
 	MakeChildren: func(page, heading, items)
 	begin
@@ -131,6 +143,7 @@
 			{_proto: @218, viewBounds: {left: 10, top: 20, right: -10, bottom: 36},		// protoStaticText
 			 viewJustify: 48, text: heading}];
 		local top := 42;
+		local covers := [];
 		foreach item in items do begin
 			if item.kind = 'choice then
 				AddArraySlot(children,
@@ -165,7 +178,12 @@
 							if i.setting = setting and i.value then viewValue := true;
 						inherited:?viewSetupFormScript();
 					 end,
-					 valueChanged: func() GetGlobalVar('|HostSettings:host|):Change(setting, viewValue)})
+					 valueChanged: func() begin
+						GetGlobalVar('|HostSettings:host|):Change(setting, viewValue);
+						foreach c in :Parent():ChildViewFrames() do
+							if c.needs = setting then
+								if viewValue then c:Hide() else c:Show();
+					 end})
 			else
 				AddArraySlot(children,
 					{_proto: @226,												// protoTextButton
@@ -177,8 +195,26 @@
 					 buttonClickScript: func()
 						if action then Perform(GetGlobalVar('|HostSettings:host|), action, [:Parent()])
 						else HostSetSetting(setting, true)});
+			// a setting that is nothing without another (kNeeds) has a
+			// cover laid over it, there while the other is off: it dims
+			// what is under it and takes the pen
+			if kNeeds.(item.setting) then
+				AddArraySlot(covers,
+					{viewClass: 74,												// clView
+					 viewFlags: 513,											// vVisible + vClickable
+					 viewBounds: {left: 8, top: top - 2, right: -8, bottom: top + 20},
+					 viewJustify: 48,
+					 needs: kNeeds.(item.setting),
+					 viewSetupDoneScript: func() if GetGlobalVar('|HostSettings:host|):IsOn(needs) then :Hide(),
+					 viewClickScript: func(unit) true,
+					 viewDrawScript: func() begin
+						local b := :LocalBox();
+						:DrawShape(MakeRect(b.left, b.top, b.right, b.bottom),
+							{penPattern: 0, fillPattern: 3, transferMode: 3});		// vfNone, vfGray, modeBic
+					 end});
 			top := top + 22;
 		end;
+		foreach cover in covers do AddArraySlot(children, cover);
 		page.stepChildren := children;
 		page.height := top + 8;
 		page.viewBounds := {left: 0, top: 0, right: 0, bottom: page.height};

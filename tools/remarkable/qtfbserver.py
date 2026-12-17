@@ -66,35 +66,46 @@ class Server:
         self.lock = threading.Lock()
         self.closed = False
         self.ready = threading.Event()
+        self.shared = 0             # connections more to the same framebuffer
+        self.mode_changes = 0
+        self.started = time.time()
+        self.last_name = None
 
     def listen(self):
         if os.path.exists(self.path):
             os.unlink(self.path)
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         self.listener.bind(self.path)
-        self.listener.listen(1)
+        self.listener.listen(16)
         threading.Thread(target=self.serve, daemon=True).start()
 
     def serve(self):
-        # one client at a time; one that goes without asking for a
-        # framebuffer (a program testing that the socket is there) is
-        # simply followed by the next
+        # a thread to each connection, as AppLoad has: the first to ask for
+        # the framebuffer is the program's own (the pen goes to it), others
+        # that ask for the same one share it; one that goes without asking
+        # (a program testing that the socket is there) does not count
         while not self.closed:
             client, _ = self.listener.accept()
-            self.client = client
-            while True:
-                try:
-                    data = client.recv(64)
-                except OSError:
-                    break
-                if not data:
-                    break
-                self.message(data.ljust(CLIENT_SIZE, b"\0"))
-            if self.ready.is_set():
-                self.closed = True
+            threading.Thread(target=self.serve_client, args=(client,), daemon=True).start()
 
-    def message(self, data):
+    def serve_client(self, client):
+        while True:
+            try:
+                data = client.recv(64)
+            except OSError:
+                break
+            if not data:
+                break
+            self.message(client, data.ljust(CLIENT_SIZE, b"\0"))
+        if client is self.client:
+            self.closed = True
+
+    def message(self, client, data):
         kind = data[0]
+        if kind == CUSTOM_INITIALIZE and self.ready.is_set():
+            self.shared += 1
+            client.send(struct.pack("<B7xi4xQ8x", INITIALIZE, 4242, self.width * self.height * self.bpp))
+            return
         if kind in (INITIALIZE, CUSTOM_INITIALIZE):
             key, fmt = struct.unpack_from("<iB", data, 4)
             width, height, bpp = FORMATS.get(fmt, (0, 0, 2))
@@ -108,7 +119,8 @@ class Server:
             self.width, self.height, self.bpp = width, height, bpp
             print("qtfbserver: framebuffer %d x %d, %d bytes a pixel (key %d, format %d%s)"
                   % (width, height, bpp, key, fmt, ", custom" if kind == CUSTOM_INITIALIZE else ""), flush=True)
-            self.client.send(struct.pack("<B7xi4xQ8x", INITIALIZE, shm_key, size))
+            self.client = client
+            client.send(struct.pack("<B7xi4xQ8x", INITIALIZE, shm_key, size))
             self.ready.set()
         elif kind == UPDATE:
             typ, x, y, w, h = struct.unpack_from("<5i", data, 4)
@@ -116,13 +128,20 @@ class Server:
                 name = MODES.get(self.mode, str(self.mode)) if typ == 1 else "all"
                 self.updates[name] = self.updates.get(name, 0) + 1
                 self.area += w * h
-                self.last_update = time.time()
+                now = time.time()
+                if name != self.last_name:
+                    print("qtfbserver: %.2f s: updates in %s" % (now - self.started, name), flush=True)
+                    self.last_name = name
+                self.last_update = now
         elif kind == SET_REFRESH_MODE:
             self.mode = struct.unpack_from("<i", data, 4)[0]
+            self.mode_changes += 1
+            time.sleep(1)           # (as AppLoad's thread does: what follows on this connection waits)
         elif kind == REQUEST_FULL_REFRESH:
             with self.lock:
                 self.full_refreshes += 1
                 self.last_update = time.time()
+            time.sleep(1)
         elif kind == TERMINATE:
             print("qtfbserver: the client said it is going", flush=True)
 
@@ -224,6 +243,7 @@ def main():
             except subprocess.TimeoutExpired:
                 child.kill()
         with server.lock:
+            print("qtfbserver: %d connections more, %d mode changes" % (server.shared, server.mode_changes), flush=True)
             print("qtfbserver: updates by mode: %s; full refreshes %d; %d framebuffer pixels updated"
                   % (", ".join("%s %d" % kv for kv in sorted(server.updates.items())) or "none", server.full_refreshes,
                      server.area), flush=True)
