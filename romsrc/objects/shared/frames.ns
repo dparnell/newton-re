@@ -1898,7 +1898,10 @@ LetterSetCluster := {
 				userConfiguration.letterSetSelection := clusterValue
 			end;
 		wordExample:Dirty();
-		ReadCursiveOptions()
+		ReadCursiveOptions();
+		// (an addition: the slip's "Use Boox handwriting engine" checkbox
+		//  greyed or not, host/HostWordEngines.ns; nothing in Setup)
+		self:?LetterSetChosen()
 	end,
 	preallocatedContext: 'LetterSetCluster,
 	viewChildren: [viewChildren:

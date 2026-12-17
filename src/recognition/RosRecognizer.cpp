@@ -23,6 +23,8 @@
 #include "Frames.h"
 #include "Interpreter.h"	// GetVariable
 #include "RecogTrace.h"
+#include "WordReader.h"
+#include "UserTasks.h"		// Sleep
 
 #include <string.h>
 #include <stdio.h>
@@ -93,6 +95,104 @@ static Boolean
 RosTracing(void)
 {
 	return RecogTracing(kTraceRosetta);
+}
+
+
+// HOST ONLY (WordReader.h): what the area in force expects, as
+// AreaInfoConfigure made it of the field's input mask
+static unsigned int	gReaderAreaFlags = 0;
+
+// Whether words are written in the area: the field takes characters
+// (vCharsAllowed, 0x1000) or letters (vLettersAllowed, 0x4000), or is one
+// for a name or an address, and it is neither a box for each letter nor
+// limited to some characters.  (The flags are AreaInfoConfigure's: the
+// names two of them have in Rosetta.h, Time and Money, are those of the
+// dictionaries that set them as well.)
+static Boolean
+AreaTakesWords(void)
+{
+	return (gReaderAreaFlags & (kRosAreaTime | kRosAreaMoney | kRosAreaLetters | kRosAreaNames)) != 0
+		&& (gReaderAreaFlags & (kRosAreaSingleLetters | kRosAreaHasSymbolSet)) == 0;
+}
+
+
+// The host's reader asked about the unit's strokes; the trace of both
+// readings is written here.  ==> whether its answer is to be used.
+static Boolean
+AskWordReader(TRosRecognizer* self, TWRecUnit* unit, char** words, UniChar* scores, ULong count,
+			  WordReaderAnswer* answer)
+{
+	if (!UsingHostWordReader() || !AreaTakesWords())
+		return false;
+	// what Rosetta leaves as ink stays ink unless the reader finds a word there
+	Boolean ink = count == 0 || scores[0] >= kWordReaderInkScore;
+	ULong strokes = self->SubCount(unit);
+	ULong total = 0;
+	for (ULong i = 0; i < strokes; i++)
+		total += self->StrokeSize(self->StrokeUnitStroke((TStrokeUnit*) self->GetSub(unit, i)));
+	if (total == 0)
+		return false;
+	WordReaderPoint* points = (WordReaderPoint*) malloc(total * sizeof(WordReaderPoint));
+	long* counts = (long*) malloc(strokes * sizeof(long));
+	if (points == nil || counts == nil)
+	{
+		free(points);
+		free(counts);
+		return false;
+	}
+	WordReaderPoint* out = points;
+	ULong origin = self->GetStartTime((TStrokeUnit*) self->GetSub(unit, 0));
+	for (ULong i = 0; i < strokes; i++)
+	{
+		TStrokeUnit* sub = (TStrokeUnit*) self->GetSub(unit, i);
+		TStroke* stroke = self->StrokeUnitStroke(sub);
+		long n = (long) self->StrokeSize(stroke);
+		// a stroke's time is its start and its end, in sixtieths
+		float from = (float) (long) (self->GetStartTime(sub) - origin) * 1000 / 60;
+		float to = (float) (long) (self->GetEndTime(sub) - origin) * 1000 / 60;
+		SamplePt* sample = self->GetSamplePtAddress(stroke, 0);
+		for (long j = 0; j < n; j++, sample++, out++)
+		{
+			out->fX = (float) self->StrokeSampleX(sample) / 65536;
+			out->fY = (float) self->StrokeSampleY(sample) / 65536;
+			out->fMs = n > 1 ? from + (to - from) * j / (n - 1) : from;
+		}
+		counts[i] = n;
+	}
+
+	double start = RecogTraceMs();
+	answer->fCount = 0;
+	const SWordReader* reader = HostWordReader();
+	int state = reader->fAsk(points, counts, (long) strokes) ? kWordReaderWaiting : kWordReaderNothing;
+	free(points);
+	free(counts);
+	// This task sleeps while the answer comes, so that the others run: the
+	// next word is being written meanwhile, and the inker has to draw it.
+	// (On the MessagePad the time slice did that while Rosetta read.)
+	while (state == kWordReaderWaiting && (state = reader->fAnswer(answer)) == kWordReaderWaiting)
+	{
+		if (RecogTraceMs() - start >= kWordReaderTimeout)
+		{
+			if (reader->fGiveUp != nil)
+				reader->fGiveUp();
+			break;
+		}
+		Sleep(4 * kMilliseconds);
+	}
+	Boolean read = state == kWordReaderAnswered && answer->fCount > 0;
+	Boolean taken = read && (!ink || ReaderWordRescues(answer));
+	if (RosTracing())
+	{
+		const char* name = reader->fName;
+		fprintf(stderr, "reader: %.0f ms: %s read %lu strokes as", RecogTraceMs(), name, (unsigned long) strokes);
+		if (!read)
+			fprintf(stderr, " nothing");
+		for (long i = 0; read && i < answer->fCount; i++)
+			fprintf(stderr, " \"%s\"", answer->fWords[i]);
+		fprintf(stderr, "; Rosetta \"%s\": %s's taken, %.0f ms\n", count > 0 ? words[0] : "",
+				taken ? name : "Rosetta", RecogTraceMs() - start);
+	}
+	return taken;
 }
 
 
@@ -462,7 +562,22 @@ RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 		split = true;
 	}
 
-	self->AddRosettaWordsToInterpretation(target, count, words, scores);
+	// DEVIATION: the host's own reader, when the writer has it on, is shown
+	// the word too and its readings come first (WordReader.h)
+	WordReaderAnswer answer;
+	if (AskWordReader(self, target, words, scores, count, &answer))
+	{
+		const char* merged[kWordReaderMaxWords + 10];
+		UniChar mergedScores[kWordReaderMaxWords + 10];
+		// Rosetta's "????" for strokes it could not read is no alternative
+		Boolean rescued = count == 0 || scores[0] >= kWordReaderInkScore;
+		long n = MergeReaderWords(&answer, words, scores, rescued ? 0 : (long) count, merged, mergedScores, kWordReaderMaxWords + 10);
+		for (long i = 0; rescued && i < n; i++)
+			mergedScores[i] = kWordReaderRescueScore;
+		self->AddRosettaWordsToInterpretation(target, (ULong) n, (char**) merged, mergedScores);
+	}
+	else
+		self->AddRosettaWordsToInterpretation(target, count, words, scores);
 
 	if (subs > strokes)
 	{
@@ -807,6 +922,7 @@ TRosRecognizer::AreaInfoSetParameters(Handle info)
 	RosettaAreaInfo* area = (RosettaAreaInfo*) *info;
 	NewtonErr set = RosettaSetArea(area);
 	fLabel = area->fLabel;
+	gReaderAreaFlags = area->fFlags;		// HOST ONLY
 	HUnlock(info);
 	if (set != noErr || values != noErr || classified != noErr)
 		Throw(exAbort, nil, nil);

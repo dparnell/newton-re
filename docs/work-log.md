@@ -95,6 +95,23 @@ gives it.  It asks first, then says "End Of Line" (`docs/host-lock-screen.md`,
 looked into: centred text (`vjCenterH`) is drawn some 7 pixels right of the
 middle of its view, whatever the font; the box places its text by its width.
 
+## 2026-12-12: the Boox's handwriting engine as a second opinion (branch boox_myscript)
+
+The tablet's own MyScript service can be asked from C++ with no Java
+(`tools/android/hwrprobe`), off line, and read 140 of the owner's 154 words where
+Rosetta read 128.  It is now a checkbox in Handwriting Recognition: each word
+Rosetta has read is shown to it too and its readings go first; "Log handwriting"
+records both.  `docs/recognition/boox-reader.md`.
+
+A word Rosetta gives up on ("????", left as ink) is now the reader's where it reads
+two letters or more.  `rosettacalls --calls --spacing n` measured what the spacing
+slider does for words cut in two.  The pen's eraser, a button easily pressed
+unnoticed on the Boox, writes as the pen does (Screen preferences; on until turned
+off): its strokes had been dropped.
+
+2026-12-14, merged with main: the ESP32's source list has `WordReader.cpp`, which
+`RosRecognizer.cpp` asks for (`tools/tdeck/idf_sources.py`; `idf_check.py`).
+
 ## 2026-12-12: "the" read as "Me": a ROM quirk that was no bug (branch boox_note_c)
 
 The first recording made with the pen log below: the owner's joined "th"

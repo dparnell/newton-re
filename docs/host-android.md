@@ -259,6 +259,14 @@ and the Screen panel has **"A finger is the pen"** (the reMarkable's setting,
 `HostWindowOption("touch")`) to leave the writing to the stylus alone.  Tried
 by the owner: a tap then the hand put down no longer moves the caret.
 
+**The eraser** writes as the pen does (the Screen panel's **"The pen's eraser
+writes too"**, `HostWindowOption("eraser")`, on until turned off).  The Boox's
+pen has a button that makes it an eraser, easily pressed without noticing: in
+the owner's note of 2026-12-12 eight strokes came as tool type 4 and, the eraser
+being ignored then, were neither drawn nor read.  logcat shows which it is, with
+nothing of newton's: `TouchInteractionService: Intercept gesture isPenDraw type`
+2 (pen) or 4 (eraser).
+
 ## Turning
 
 The app stays portrait (the manifest).  The Newton's own **Rotate** (Extras)
@@ -291,7 +299,7 @@ back upright.
 - **E-ink refresh**: the window is drawn as an ordinary Android surface.
   Whether the tablet's UI does partial refresh for it, how much it ghosts and
   whether Viwoods has a refresh API or mode for apps are unknown.
-- Keyboard (none), pressure and the eraser, palm rejection,
+- Keyboard (none), pressure, erasing with the eraser, palm rejection,
   an app icon, packages by the file
   picker, and suspending the machine when the app is in the background.
 - targetSdk is 30: reports on Viwoods' fast-ink mode say the app must run in

@@ -138,3 +138,8 @@ add_test(NAME recognition.Ortho COMMAND test_Ortho)
 add_executable(test_Unistroke test_Unistroke.cpp)
 target_link_libraries(test_Unistroke PRIVATE recognition)
 add_test(NAME recognition.Unistroke COMMAND test_Unistroke)
+
+# the host's word reader: an engine of the machine's, beside Rosetta (WordReader.h)
+add_executable(test_WordReader test_WordReader.cpp)
+target_link_libraries(test_WordReader PRIVATE recognition)
+add_test(NAME recognition.WordReader COMMAND test_WordReader)

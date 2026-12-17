@@ -302,6 +302,8 @@ FHostSettingsList(RefArg /*rcvr*/)
 		AddArraySlot(list, RefVar(Item("directPen", "Read the Marker directly", kCheck, value)));
 	if (HostWindowOption("touch", &value))
 		AddArraySlot(list, RefVar(Item("touch", "A finger is the pen", kCheck, value)));
+	if (HostWindowOption("eraser", &value))
+		AddArraySlot(list, RefVar(Item("eraser", "The pen's eraser writes too", kCheck, value)));
 	if (HostWindowOption("followTilt", &value))
 		AddArraySlot(list, RefVar(Item("followTilt", "Turn with the tablet", kCheck, value)));
 	long scale, panelWidth, panelHeight;
@@ -529,7 +531,7 @@ FHostSetSetting(RefArg /*rcvr*/, RefArg setting, RefArg value)
 			return NILREF;
 		return MAKEBOOLEAN(HostWindowSetOption(name, values[RINT(value)]));
 	}
-	if (strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "followTilt") == 0 || strcmp(name, "clearGhosts") == 0)
+	if (strcmp(name, "directPen") == 0 || strcmp(name, "touch") == 0 || strcmp(name, "eraser") == 0 || strcmp(name, "followTilt") == 0 || strcmp(name, "clearGhosts") == 0)
 	{
 		bool taken = HostWindowSetOption(name, on ? 1 : 0);
 		if (taken && strcmp(name, "clearGhosts") != 0)

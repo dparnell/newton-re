@@ -24,11 +24,78 @@
 // the ROM's - choosing an engine sets it to printing, 2, which is also
 // what the example word under the buttons is then drawn as.
 
+//
+// A host with a word reader of its own (recognition/WordReader.h: the
+// Boox's MyScript service) has a checkbox for it as well, under the letter
+// set: userConfiguration.hostWordReader, off until it is set, put in force
+// here at boot and when it is tapped.  It is a second opinion on the words
+// the printing recogniser reads, so it goes with "Printing": with
+// Cursive or an engine of the host's chosen it is grey and does not answer a
+// tap, its check left as it is for when Printing is chosen again (the
+// cluster's ClusterChanged sends LetterSetChosen, which the form has).
+
 {
+	// the checkbox (a row of kReaderRow pixels, between the letter set and
+	// "Configure for guest user", placed as that is)
+	kReaderRow: 18,
+	MakeReaderBox: func(title, like)
+		{
+			_proto: @164,								// protoCheckbox
+			viewBounds: {left: like.viewBounds.left, top: 5, right: like.viewBounds.left + 200, bottom: 18},
+			viewJustify: like.viewJustify,
+			text: title,
+			viewFont: {family: 'espy, size: 9, face: 1},	// bold, as the others
+			buttonValue: true,
+			viewValue: nil,
+			wordReaderSwitch: true,
+			readerGrey: nil,							// drawn grey, taps ignored
+			viewSetupFormScript: func() begin
+				viewValue := userConfiguration.hostWordReader;
+				readerGrey := not :PrintingChosen();
+				inherited:?viewSetupFormScript();
+			end,
+			viewSetupDoneScript: func() begin
+				inherited:?viewSetupDoneScript();
+				:Parent().readerBox := self;			// (the form's, which is told of a choice)
+				if readerGrey then :ShowGrey();
+			end,
+			PrintingChosen: func()
+				userConfiguration.letterSetSelection = 2 and not IsInteger(userConfiguration.hostWordEngine),
+			// the label's colour; the box itself is greyed as it is drawn
+			ShowGrey: func() begin
+				local font := {family: 'espy, size: 9, face: 1};
+				if readerGrey then font.color := PackRGB(0x9999, 0x9999, 0x9999);
+				foreach label in :ChildViewFrames() do SetValue(label, 'viewFont, font);
+				:Dirty();
+			end,
+			LetterSetNow: func() begin
+				local grey := not :PrintingChosen();
+				if (grey <> nil) <> (readerGrey <> nil) then begin
+					readerGrey := grey;
+					:ShowGrey();
+				end;
+			end,
+			viewClickScript: func(unit)
+				if readerGrey then true else inherited:viewClickScript(unit),
+			viewDrawScript: func() begin
+				inherited:?viewDrawScript();
+				if readerGrey then
+					:DrawShape(MakeRect(0, 0, 14, :LocalBox().bottom),
+						// (vfGray, 3, cleared out of it: modeBic, 3)
+						{fillPattern: 3, penSize: 0, transferMode: 3});
+			end,
+			valueChanged: func() begin
+				SetUserConfig('hostWordReader, if viewValue then true else nil);
+				HostUseWordReader(viewValue);
+			end,
+		},
+
 	Start: func()
 	begin
 		local engines := HostWordEngines();
-		if Length(engines) = 0 then return nil;
+		local reader := HostWordReaderTitle();
+		if reader then HostUseWordReader(userConfiguration.hostWordReader);
+		if Length(engines) = 0 and not reader then return nil;
 		local values := [];
 		foreach e in engines do AddArraySlot(values, e.value);
 
@@ -38,6 +105,7 @@
 		local below := cluster.viewChildren[1];			// "Cursive", the button under another
 		local row := below.viewBounds.bottom - below.viewBounds.top;
 		local extra := row * Length(engines);
+		local more := if reader then kReaderRow else 0;		// (the form's alone: the box does not hold it)
 		local grown := func(r) {left: r.left, top: r.top, right: r.right, bottom: r.bottom + extra};
 		local swapped := func(a, old, new) begin
 			local b := Clone(a);
@@ -45,17 +113,38 @@
 			b;
 		end;
 
-		local steps := Clone(form.stepChildren);
+		local steps := [];
+		foreach i, child in form.stepChildren do begin
+			if i = 1 and reader then AddArraySlot(steps, :MakeReaderBox(reader, child));
+			AddArraySlot(steps, child);
+		end;
+		local formBounds := call grown with (form.viewBounds);
+		formBounds.bottom := formBounds.bottom + more;
 		local newForm := {
 			_proto: form,
-			height: form.height + extra,
-			viewBounds: call grown with (form.viewBounds),
+			height: form.height + extra + more,
+			viewBounds: formBounds,
 			stepChildren: steps,
+			readerBox: nil,							// the checkbox, while the panel is open
+			// the letter set's cluster says another button is chosen (the
+			// message comes up from it, so self is the cluster: the checkbox
+			// is found by the slot, not among self's children)
+			LetterSetChosen: func()
+				if readerBox and readerBox.viewCObject then readerBox:LetterSetNow(),
 			// "Use defaults" is the letter set's recogniser as well
 			UseDefault: func()
 			begin
 				RemoveSlot(userConfiguration, 'hostWordEngine);
+				if userConfiguration.hostWordReader then begin
+					SetUserConfig('hostWordReader, nil);
+					HostUseWordReader(nil);
+					if readerBox and readerBox.viewCObject then begin
+						readerBox.viewValue := nil;
+						readerBox:UpdateBitmap();
+					end;
+				end;
 				inherited:UseDefault();
+				:LetterSetChosen();
 			end,
 		};
 
@@ -101,6 +190,7 @@
 					RemoveSlot(userConfiguration, 'hostWordEngine);
 					inherited:ClusterChanged();
 				end;
+				:?LetterSetChosen();		// (the ROM's cluster does not send it)
 			end,
 		};
 

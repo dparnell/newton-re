@@ -3700,6 +3700,9 @@ copies the store as it was to `store-<stamp>.store` beside
 `pen-<stamp>.log`, which is what `src/host/demo/penreplay.ns` replays the
 pen over to get the same reading on the desktop.
 
+With the machine's own word reader on (`docs/recognition/boox-reader.md`) there is
+a `reader:` line for each word as well, with its readings and Rosetta's.
+
 On Android there is no `run.sh`: "Log handwriting" itself records the pen and
 the traces, in `pen-*.log` and `words-*.log` (`host/HostPenRecord.h`,
 `docs/host-android.md`, "Recording a session of writing").  The pen log's times
@@ -3744,7 +3747,9 @@ what was written, and any difference is the reconstruction's.
 2. **Play it through the reconstruction**, outside the OS:
    `NEWTON_ROM_BUGS=1 build/host/recognition/tools/rosettacalls calls.txt -o host.txt`.
    (`NEWTON_ROM_BUGS=1`: the engine has ROM bugs the host fixes by default,
-   and the comparison is with the ROM as it is.)
+   and the comparison is with the ROM as it is.)  `--calls` also marks each
+   stroke and pause, and `--spacing n` plays it with another spacing slider
+   setting (`docs/recognition/boox-reader.md`, "Where words are cut in two").
 3. **Play it through the ROM**, in the Unicorn ARM emulator:
    `python tools/newton-rom/analysis/rosettarom.py build/MP2x00US calls.txt -o rom.txt`
    (about five seconds a word; it needs the `unicorn` package - where it
