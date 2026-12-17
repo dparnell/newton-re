@@ -355,8 +355,10 @@ ROM's Mac Roman 0xc9) after the last line when the text goes on past it
 and the view does not calculate its bounds, at the line's right but no
 closer than six pixels to the view's edge.  The `styles` slot is the style runs
 (`StyleRuns.h`: `[length, style, ...]`; `CorrectAnyBadStyleRuns`
-0x0017c92c stretches or cuts them to the text's length through
-`RunsInsert`/`RunsDelete` 0x0012aa28/0x0012a938; `GetStyles` 0x00183134
+0x0017c92c stretches them to the text's length through `RunsInsert`
+0x0012aa28 but leaves runs longer than the text alone - its `RunsDelete`
+0x0012a938 branch is unreachable - so a Newton Press book's read-only runs,
+longer than the paragraph's text, do not throw -8009; `GetStyles` 0x00183134
 answers a single run's style itself, or `GetDefaultViewStyle` 0x0017a9ec
 - viewFont from the protos, a read-only view's from the parents too, else
 the userFont preference - when there are none).  `SetupDone` 0x00181608
