@@ -377,7 +377,7 @@ Mail transport, whose servers need TLS (`docs/comms/mail.md`).
       -DOPENSSL_ROOT_DIR=<dir> -DOPENSSL_INCLUDE_DIR=<dir>/include
       -DOPENSSL_SSL_LIBRARY=<dir>/lib/libssl.so -DOPENSSL_CRYPTO_LIBRARY=<dir>/lib/libcrypto.so
 
-  - `OPENSSL_ROOT_DIR` is what makes `src/print/CMakeLists.txt` look for
+  - `OPENSSL_ROOT_DIR` is what makes `src/CMakeLists.txt` look for
     OpenSSL in a cross build at all.
   - The three files are given directly because the toolchain's find-root
     mode would look for them only under a target root.

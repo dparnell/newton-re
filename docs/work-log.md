@@ -23,6 +23,21 @@ bugs and ROM bugs found on the way.
   -8009). `views.Views` pins both read-only cases. Both books open and turn
   to page 3 with their styles (checked by eye on the screen snapshots).
 
+## 2026-12-13: TLS on Android; what a crash there says (branch android_tls)
+
+`tools/android/openssl-android.sh` builds a static OpenSSL with the NDK,
+and `TrustAndroidAuthorities` (`HostTLS.cpp`) loads the tablet's own certificate
+authorities, which a directory lookup misses (the files are named by the old
+hash).  `test_HostTLS trust <host> <port>` tries a server by hand: on the Boox
+the mail servers of two providers were trusted, a self-signed certificate and
+one for another name refused.  The application asks for the INTERNET permission,
+and a crash there writes its C stack as image offsets (`docs/host-android.md`).
+
+2026-12-14, merged with main: `src/CMakeLists.txt` looks for the TLS library before
+any subdirectory.  `print/` did, after `comms/`, so the first configure of a build
+directory left out `comms.HostMailKey`, `comms.HostMailTLS` and
+`comms.HostMailStartTLS`.
+
 ## 2026-12-13: Mail on the other builds: the ESP32's source list, TLS in the reMarkable release (branch email_transport)
 
 - `newton_sources.cmake` regenerated. `idf_sources.py` now keeps

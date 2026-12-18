@@ -24,7 +24,7 @@
 #       -DOPENSSL_ROOT_DIR=<dir> -DOPENSSL_INCLUDE_DIR=<dir>/include \
 #       -DOPENSSL_SSL_LIBRARY=<dir>/lib/libssl.so \
 #       -DOPENSSL_CRYPTO_LIBRARY=<dir>/lib/libcrypto.so
-# (OPENSSL_ROOT_DIR so that src/print/CMakeLists.txt looks for OpenSSL in a
+# (OPENSSL_ROOT_DIR so that src/CMakeLists.txt looks for OpenSSL in a
 # cross build at all; the files given as well, since the toolchain's find
 # root mode ONLY would look for them under a target root).
 # docs/host-remarkable.md, "TLS on the tablet".
