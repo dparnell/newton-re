@@ -3,7 +3,7 @@
 (docs/host-remarkable.md):
 
     python tools/remarkable/package.py --newton <aarch64 newton> --objects <romsrc-objects.bin> -o tmp/rmpp-app/newton
-        [--display 320x480] [--scale 3] [--name Newton] [--old-appload]
+        [--display 320x480] [--scale 3] [--name Newton] [--old-appload] [--direct]
 
 OUT/ then holds
 
@@ -21,6 +21,12 @@ OUT/ then holds
                                  read directly
     icon.png                     the launcher's icon (tools/remarkable/icon.py)
 
+With --direct newton drives the panel itself (the Paper Pro Move;
+docs/host-remarkable.md, "The panel without AppLoad"): "Fast screen" on
+the Screen page of Prefs turns that off and on, from the next start): run.sh
+has systemd run newton as a unit of its own, newton-direct, which stops xochitl - and AppLoad
+with it - and whose ExecStopPost starts it again however newton ended.
+
 Copied to /home/root/xovi/exthome/appload/<dir>, it shows in AppLoad's
 launcher.
 """
@@ -36,7 +42,7 @@ from icon import newton_icon  # noqa: E402
 
 RUN_SH = """#!/bin/sh
 # Newton OS on the reMarkable (docs/host-remarkable.md) - started by AppLoad
-# with QTFB_KEY set; the store and the log live in /home/root/newton-data/<app>
+# (with QTFB_KEY set, unless newton drives the panel itself); the store and the log live in /home/root/newton-data/<app>
 cd "$(dirname "$0")"
 DATA=/home/root/newton-data/$(basename "$PWD")     # one store per app: each display size calibrates its own pen
 mkdir -p "$DATA/printed"
@@ -58,6 +64,32 @@ exec ./newton --objects romsrc-objects.bin --display {display}{scale} --store "$
     --print-dir "$DATA/printed" "$@" >> "$DATA/newton.log" 2>&1
 """
 
+# --direct's first lines: whichever way the Screen page of Prefs says
+# ("Fast screen", kept beside the store; on until it is turned off).  AppLoad's
+# child would die with xochitl, so systemd runs this script again as a unit of
+# its own, which stops xochitl first
+DIRECT_SH = """cd "$(dirname "$0")"
+# the panel newton's own, unless Prefs (Screen, "Fast screen") says not: run
+# again as a unit of its own, xochitl stopped while it runs and started again
+# however it ends
+export NEWTON_RM_DIRECT=1
+FAST=$(sed -n 's/^directScreen=//p' "/home/root/newton-data/$(basename "$PWD")/internal.store.host" 2> /dev/null)
+if [ -z "$NEWTON_RM_PANEL_DRIVER" ] && [ "$FAST" != 0 ]; then
+    unset LD_PRELOAD
+    systemctl reset-failed newton-direct 2> /dev/null
+    exec systemd-run --collect --unit=newton-direct --setenv=NEWTON_RM_PANEL_DRIVER=epaper --setenv=HOME=/home/root \\
+        -p TimeoutStopSec=20 -p "ExecStopPost=/bin/sh -c 'systemctl reset-failed xochitl; systemctl start xochitl; sleep 5; echo newton > /sys/power/wake_unlock'" \\
+        /bin/sh "$PWD/run.sh"
+fi
+if [ -n "$NEWTON_RM_PANEL_DRIVER" ]; then
+    # (the tablet suspends whenever nobody holds a wake lock, and xochitl's
+    # goes with it: newton's own, which newton holds on to)
+    echo newton > /sys/power/wake_lock
+    systemctl stop xochitl
+    sleep 1
+fi
+"""
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -71,6 +103,8 @@ def main():
     parser.add_argument("--old-appload", action="store_true",
                         help="for an AppLoad before v0.6.0 (September 2026): no supportsRotation, newton portrait unless "
                              "NEWTON_RM_ORIENTATION says otherwise")
+    parser.add_argument("--direct", action="store_true",
+                        help="newton drives the panel itself, with xochitl and AppLoad stopped while it runs (the Move)")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
                         help="an environment variable for newton (the window's NEWTON_RM_* settings, docs/host-remarkable.md)")
     args = parser.parse_args()
@@ -78,7 +112,10 @@ def main():
     shutil.copy(args.newton, os.path.join(args.out, "newton"))
     shutil.copy(args.objects, os.path.join(args.out, "romsrc-objects.bin"))
     with open(os.path.join(args.out, "run.sh"), "w", newline="\n") as f:
-        f.write(RUN_SH.format(display=args.display, scale=" --scale %d" % args.scale if args.scale else ""))
+        script = RUN_SH
+        if args.direct:
+            script = script.replace('cd "$(dirname "$0")"\n', DIRECT_SH, 1)
+        f.write(script.format(display=args.display, scale=" --scale %d" % args.scale if args.scale else ""))
     manifest = {"name": args.name, "application": "run.sh", "qtfb": True, "disablesWindowedMode": True}
     # the Marker read from its own device, its points mapped by what AppLoad's
     # pen events show (remarkable/PenFit.h): AppLoad's own come bunched

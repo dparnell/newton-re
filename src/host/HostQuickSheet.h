@@ -61,6 +61,7 @@ bool	HostQuickSheetInstalled(void);		// whether it was installed
 void	HostQuickSheetPulled(void);			// in the newt world's task: the sheet pulled down (opened, or closed if open)
 void	HostQuickSheetSetPowerOff(bool (*off)(bool really), const char* hint);	// before boot: how this host shuts down.  The hook, not really: ==> whether it could now; really: ==> whether it is going, or does not return.  hint: a screen that keeps its picture is left saying this, how to start it again (drawn before the hook is called); nil: no such screen
 bool	HostQuickSheetCanPowerOff(void);	// whether Shut down can be offered
+void	HostQuickSheetSetAsleepShown(bool shown);	// before boot: the lock screen says "Asleep" while the machine is, not the time it went (HostLockShowsAsleep)
 void	HostQuickSheetSetLockSleeps(bool sleeps);	// before boot: the machine asleep while the screen is locked (HostLockSleeps)
 
 #endif	/* __HOSTQUICKSHEET_H */

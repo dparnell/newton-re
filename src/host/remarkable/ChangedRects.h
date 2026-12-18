@@ -198,4 +198,36 @@ FindChangedRects(const unsigned char* pixels, unsigned char* shown, long width, 
 	return count;
 }
 
+// rectangles joined into one wherever nothing gray lies between them: what
+// the union adds to the two is unchanged, and an e-ink panel shows a gray
+// being sent again, though not a black or a white.  (shown: the display's
+// values, 0 and 255 the ends.)  ==> how many are left
+static inline long
+JoinChangedRects(ChangedRect* rects, long count, const unsigned char* shown, long width)
+{
+	bool joined = true;
+	while (joined)
+	{
+		joined = false;
+		for (long i = 0; i < count && !joined; i++)
+			for (long j = i + 1; j < count && !joined; j++)
+			{
+				const ChangedRect a = rects[i], b = rects[j], u = ChangedUnion(a, b);
+				bool gray = false;
+				for (long y = u.top; y < u.bottom && !gray; y++)
+					for (long x = u.left; x < u.right && !gray; x++)
+						gray = (unsigned char) (shown[y * width + x] + 1) > 1
+							&& !(x >= a.left && x < a.right && y >= a.top && y < a.bottom)
+							&& !(x >= b.left && x < b.right && y >= b.top && y < b.bottom);
+				if (gray)
+					continue;
+				rects[i] = u;
+				rects[j] = rects[--count];
+				joined = true;
+			}
+	}
+	return count;
+}
+
+
 #endif	/* __CHANGEDRECTS_H */

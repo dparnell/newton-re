@@ -39,6 +39,8 @@
 #include "PanelTurn.h"
 #include "ChangedRects.h"
 #include "Folio.h"
+#include "GhostCleaner.h"
+#include "Slumber.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,12 +88,32 @@ static std::atomic<int>		gSnapshotsAsked(0);	// SIGUSR2: the display written out
 // flashing redraw of everything asked for
 static std::atomic<bool>	gTouchIsPen(getenv("NEWTON_RM_TOUCH") == nil || strcmp(getenv("NEWTON_RM_TOUCH"), "off") != 0);
 // the ink's waveform: 0 fast (the default), 1 the pen's (qtfb ufast: quicker,
-// more ghosting), 2 gray (the UI waveform for everything: slowest, cleanest);
+// more ghosting), 2 gray (the UI waveform for everything: slowest, cleanest),
+// 3 and 4 the pen's while something is being written and, once the pen has
+// rested, fast or gray, what was written sent again in it;
 // -1 until the window has started (NEWTON_RM_WAVEFORM, NEWTON_RM_INK_MODE)
 static std::atomic<int>		gWaveform(-1);
+// a panel with a waveform for each update: how what is not ink is drawn -
+// 0 in the quality waveform, 1 a large change with a flash over it, which
+// leaves no ghosts, 2 everything but the writing in the animation's, the
+// quickest, not only what has grays (NEWTON_RM_WINDOWS).  Once only, either way: quick and
+// then clean was tried, and the second drawing was seen
+static std::atomic<int>		gWindows(getenv("NEWTON_RM_WINDOWS") != nil ? atoi(getenv("NEWTON_RM_WINDOWS")) : 0);
+// and how long the pen rests before what was written is tidied (ms,
+// NEWTON_RM_INK_REST)
+static std::atomic<long>	gInkRest(getenv("NEWTON_RM_INK_REST") != nil ? atol(getenv("NEWTON_RM_INK_REST")) : 1500);
+// the Newton's own animations (off, a window is shown once, when it is
+// drawn), and a button turning black under a quick tap
+static std::atomic<bool>	gAnimations(getenv("NEWTON_RM_ANIMATIONS") != nil && atoi(getenv("NEWTON_RM_ANIMATIONS")) != 0);
+static std::atomic<bool>	gTapShown(getenv("NEWTON_RM_TAP_SHOWN") != nil && atoi(getenv("NEWTON_RM_TAP_SHOWN")) != 0);
+static std::atomic<bool>	gLocked(false);		// the lock screen is up (newton.cpp's lock hook)
+static bool					gSleeps = false;		// the tablet sleeps when the Newton does (Slumber.h)
 static std::atomic<int>		gDirectPenAsked(-1);	// -1 nothing asked, else 0/1 for the window's thread to give the panel
 static long					gStartScale = 0;		// the scale asked for at start (the Host panel's Screen size, kept beside the store): the display the panel's size over it
 static std::atomic<bool>	gClearAsked(false);
+// with the ink in the pen's waveform, the ghosts cleared once the screen has
+// been still so long (ms, 0 never: GhostCleaner.h)
+static std::atomic<long>	gCleanAfter(getenv("NEWTON_RM_CLEAN_AFTER") != nil ? atol(getenv("NEWTON_RM_CLEAN_AFTER")) : (long) kGhostAfter);
 
 // The window waits rather than looks: the display is looked at for changes
 // only once the Newton has drawn (HostWindowScreenChanged sets gScreenDirty
@@ -189,10 +211,11 @@ Ms(Clock::duration d)
 // flashing full refreshes, and how many updates the pen overlay sent.
 struct PanelCounts
 {
-	long	fUpdates[3] = { 0, 0, 0 };	// by RemarkableRefresh
+	long	fUpdates[4] = { 0, 0, 0, 0 };	// by RemarkableRefresh
 	long	fWholeScreen = 0;
 	long	fModeChanges = 0;
 	long	fFullRefreshes = 0;
+	long	fCleaned = 0;				// of those, the ghosts cleared at a pause (GhostCleaner.h)
 	long	fOverlay = 0;
 	long	fStrokes = 0;
 	long	fTouchPen = 0;				// touches that were the pen
@@ -216,7 +239,7 @@ struct PanelCounts
 		fUpdates[how]++;
 		if (area * 10 >= whole * 9)
 			fWholeScreen++;
-		if (how == 2 && area * 10 >= whole * 9)
+		if (how == kRefreshContent && area * 10 >= whole * 9)
 			fFullRefreshes++;
 		if (how != fLastMode)
 		{
@@ -227,8 +250,8 @@ struct PanelCounts
 	}
 	void	Report(double seconds)
 	{
-		fprintf(stderr, "[rm] %.0f s: updates ink %ld ui %ld content %ld, whole-screen %ld, waveform changes %ld, full refreshes %ld, pen overlay %ld, strokes %ld\n",
-				seconds, fUpdates[0], fUpdates[1], fUpdates[2], fWholeScreen, fModeChanges, fFullRefreshes, fOverlay, fStrokes);
+		fprintf(stderr, "[rm] %.0f s: updates ink %ld ui %ld quick %ld content %ld, whole-screen %ld, waveform changes %ld, full refreshes %ld (%ld at a pause), pen overlay %ld, strokes %ld\n",
+				seconds, fUpdates[0], fUpdates[1], fUpdates[2], fUpdates[3], fWholeScreen, fModeChanges, fFullRefreshes, fCleaned, fOverlay, fStrokes);
 		fprintf(stderr, "[rm] %.0f s: touches the pen %ld, refused %ld (the Marker down or just up, a second finger) and %ld (the Marker in range, a palm)\n",
 				seconds, fTouchPen, fTouchRefusedWindow, fTouchRefusedGuard);
 		if (fChangedFrames > 0)
@@ -324,6 +347,32 @@ PanelPixel(unsigned char value)
 }
 
 
+// what the panel's image holds in the display's rectangle: nothing but black
+// and white (0), grays too (1), or colours (2)
+static int
+GraysIn(long left, long top, long right, long bottom)
+{
+	const uint16_t* image = gPanel->Pixels();
+	long rowWords = gPanel->RowWords();
+	int found = 0;
+	for (long y = top; y < bottom; y++)
+		for (long x = left; x < right; x++)
+		{
+			long X = x * gScale, Y = y * gScale;
+			if (gTurn.quarters != 0)
+				gTurn.Pixel(x, y, &X, &Y);
+			uint16_t p = image[Y * rowWords + X];
+			if (p == 0 || p == 0xFFFF)
+				continue;
+			int r = p >> 11, g = (p >> 6) & 31, b = p & 31;
+			if (abs(r - g) > 1 || abs(g - b) > 1)
+				return 2;
+			found = 1;
+		}
+	return found;
+}
+
+
 // the display's rectangle [left, right) x [top, bottom) into the panel's
 // image, each pixel scale by scale, turned as gTurn says
 static void
@@ -367,6 +416,31 @@ PaintRect(const unsigned char* pixels, long left, long top, long right, long bot
 
 // the most rectangles a frame's changes are sent as (ChangedRects.h)
 enum { kChangedRectsSent = 8 };
+
+
+// The same, but only what is darker than the image already is: ink is added
+// and nothing taken away (a panel with a waveform for each update, while
+// something is being written)
+static void
+PaintInk(const unsigned char* pixels, long left, long top, long right, long bottom)
+{
+	uint16_t* image = gPanel->Pixels();
+	long rowWords = gPanel->RowWords();
+	for (long y = top; y < bottom; y++)
+		for (long x = left; x < right; x++)
+		{
+			uint16_t pixel = PanelPixel(pixels[y * gWidth + x]);
+			long X, Y;
+			gTurn.Pixel(x, y, &X, &Y);
+			for (long j = 0; j < gScale; j++)
+				for (long i = 0; i < gScale; i++)
+				{
+					uint16_t& at = image[(Y + j) * rowWords + X + i];
+					if (pixel < at)
+						at = pixel;
+				}
+		}
+}
 
 
 static void
@@ -496,7 +570,18 @@ WindowThread(void)
 		policy = kWaveUI;
 	else if (waveform != nil && strcmp(waveform, "switch") == 0)
 		policy = kWaveSwitch;
-	int waveformShown = policy == kWaveUI ? 2 : gPanel->PenInk() ? 1 : 0;
+	// 3 and 4: whether the pen's waveform is the one in use, and when it is
+	// to be given up (NEWTON_RM_PEN_REST ms after the pen lifts)
+	bool writing = false;
+	auto restAt = std::chrono::steady_clock::now();
+	const long restMs = EnvLong("NEWTON_RM_PEN_REST", 700);
+	// a panel with a waveform for each update: 4's way (the pen's for the
+	// ink, the quality one for everything else and for the writing once the
+	// pen has rested), and what takes ink away is never sent in the pen's
+	const bool eachUpdates = gPanel->EachUpdatesWaveform();
+	if (eachUpdates)
+		policy = kWaveFast;
+	int waveformShown = eachUpdates ? 4 : policy == kWaveUI ? 2 : gPanel->PenInk() ? 1 : 0;
 	gWaveform.store(waveformShown);
 	const long settleMs = EnvLong("NEWTON_RM_SETTLE", 600);
 	const long fullScreens = EnvLong("NEWTON_RM_FULL", 0);
@@ -559,11 +644,28 @@ WindowThread(void)
 	long ovL = 0, ovT = 0, ovR = 0, ovB = 0;	// display pixels
 	auto ovRestoreAt = started;
 	bool ovPending = false;
-	static const char* kHow[] = { "ink", "ui", "content" };
+	// what has changed since the ghosts were last cleared
+	GhostCleaner cleaner;
+	auto nowMs = [&]() { return (long long) Ms(std::chrono::steady_clock::now() - started); };
+	static const char* kHow[] = { "ink", "ui", "gray", "content" };
+	// painted from the display, ==> the waveform an ordinary change of it
+	// wants.  On a panel with one for each update, grays - the ones that
+	// come and the ones that go - in the animation's: the quality one shows
+	// them being made (the owner's eyes, 2026-12-17: the Extras Drawer opened
+	// four ways, epdtest.py --drawer).  Black and white stay in the quality one
+	auto paint = [&](const unsigned char* pixels, long left, long top, long right, long bottom, RemarkableRefresh how, bool written = false)
+	{
+		const bool ask = how == kRefreshUI && gPanel->EachUpdatesWaveform();
+		const int was = ask ? GraysIn(left, top, right, bottom) : 0;
+		PaintRect(pixels, left, top, right, bottom);
+		const int is = ask ? GraysIn(left, top, right, bottom) : 0;
+		return was != 2 && is != 2 && (was == 1 || is == 1 || (ask && !written && gWindows.load() == 2)) ? kRefreshGray : how;
+	};
 
 	// the grays last sent: all of them, first, in the clean waveform
 	gTurn = { 0, gWidth, gHeight, gScale };
 	UpdateTurn(imageWidth, imageHeight, turnFlip);
+	cleaner.SetSize(gWidth, gHeight);
 	const size_t displayBytes = (size_t) (gWidth * gHeight);	// (the same turned either way)
 	unsigned char* shown = (unsigned char*) malloc(displayBytes);
 	memset(shown, 0, displayBytes);
@@ -571,6 +673,26 @@ WindowThread(void)
 		memcpy(shown, gPixels, displayBytes);
 	PaintRect(shown, 0, 0, gWidth, gHeight);
 	send(0, 0, imageWidth, imageHeight, kRefreshContent);
+	// (eachUpdates: the display before its changes, to tell ink from its going)
+	unsigned char* before = eachUpdates ? (unsigned char*) malloc(displayBytes) : nil;
+	// and a change not ink is sent once the display has been still kQuietMs
+	// (at most kHeldMs after it began): the Newton draws a view opening or
+	// closing as three or four pictures over 100 to 150 ms, each over the
+	// last, and the glass is still turning to one when the next comes -
+	// seen as two steps, and ghosts (docs/host-remarkable.md, "Drawn once")
+	const long kQuietMs = EnvLong("NEWTON_RM_QUIET", 40), kHeldMs = EnvLong("NEWTON_RM_HELD", 250);
+	// (and during a tap: a button turns black under the pen, and the window
+	// it opens, over it, would wait for the glass to have done that; with
+	// the pen held down kTapMs, or moved, it is shown)
+	const long kTapMs = EnvLong("NEWTON_RM_TAP", 250);
+	auto penDownAt = started, penUpAt = started;
+	bool holding = false;
+	auto heldSince = started, drawnLast = started;
+	bool tidyNow = false;		// a window opened while something was written: tidied without the pen's rest
+	bool dragging = false;		// the pen is not writing but moving something: tidied at once, the pen still down
+	bool tapped = false;		// the pen's last stroke was a tap
+	long strokeL = 0, strokeT = 0, strokeR = 0, strokeB = 0;	// where the stroke under way has been
+	// what went out quick, to go out again in the quality waveform
 	long fingers = 0;						// how many touches are on the glass
 	bool fingersRejected = false;			// a second finger came: none is the pen until all are off
 	auto penLast = started - std::chrono::hours(1);	// the Marker's last event (the touch's hold-off)
@@ -598,9 +720,11 @@ WindowThread(void)
 		{
 			// the ink's waveform chosen on the Host panel
 			waveformShown = wave;
+			writing = false;
+			inkR = inkL;
 			policy = wave == 2 ? kWaveUI : kWaveFast;
 			gPanel->SetPenInk(wave == 1);
-			fprintf(stderr, "[host] reMarkable: the ink in the %s waveform\n", wave == 2 ? "gray" : wave == 1 ? "pen" : "fast");
+			fprintf(stderr, "[host] reMarkable: the ink in the %s waveform\n", wave == 2 ? "gray" : wave == 1 ? "pen" : wave == 3 ? "pen, then fast" : wave == 4 ? "pen, then gray" : "fast");
 		}
 		int direct = gDirectPenAsked.exchange(-1);
 		if (direct >= 0)
@@ -609,6 +733,7 @@ WindowThread(void)
 		{
 			send(0, 0, imageWidth, imageHeight, kRefreshContent);		// (the ghosts cleared, as AppLoad's five-finger tap does)
 			changedScreens = 0;
+			cleaner.Cleaned();
 		}
 		if (UpdateTurn(imageWidth, imageHeight, turnFlip))
 		{
@@ -628,8 +753,37 @@ WindowThread(void)
 			PaintRect(shown, 0, 0, gWidth, gHeight);
 			send(0, 0, imageWidth, imageHeight, kRefreshContent);
 			changedScreens = 0;
+			cleaner.SetSize(gWidth, gHeight);
 		}
-		if (ovPending && !gPenDown.load() && std::chrono::steady_clock::now() >= ovRestoreAt && pixels != nil)
+		if (eachUpdates && writing && (dragging || !gPenDown.load()) && (dragging || tidyNow || std::chrono::steady_clock::now() >= restAt) && pixels != nil)
+		{
+			// the writing over: the window's own line and the Newton's ink
+			// have only been added to since it began; now all of it as the
+			// Newton has it - the ink tidied, recognised or gone - in one
+			// update, the glass long done with the pen's
+			const bool window = tidyNow;
+			writing = tidyNow = dragging = false;
+			if (ovR > ovL)
+				Union(&inkL, &inkT, &inkR, &inkB, ovL, ovT, ovR, ovB);
+			ovPending = false;
+			ovR = ovL;
+			if (inkL < 0) inkL = 0;
+			if (inkT < 0) inkT = 0;
+			if (inkR > gWidth) inkR = gWidth;
+			if (inkB > gHeight) inkB = gHeight;
+			if (inkR > inkL && inkB > inkT)
+			{
+				for (long y = inkT; y < inkB; y++)
+					memcpy(shown + y * gWidth + inkL, pixels + y * gWidth + inkL, (size_t) (inkR - inkL));
+				const RemarkableRefresh tidy = paint(shown, inkL, inkT, inkR, inkB, gWindows.load() == 1 ? kRefreshContent : kRefreshUI, !window);
+				sendDisplay(inkL, inkT, inkR, inkB, tidy);
+				if (trace.fOn)
+					fprintf(stderr, "[rm] the writing tidied: %ld,%ld %ldx%ld, %.0f ms after the pen lifted\n", inkL, inkT, inkR - inkL, inkB - inkT,
+							Ms(std::chrono::steady_clock::now() - penUpAt));
+			}
+			inkR = inkL;
+		}
+		if (ovPending && !(eachUpdates && writing) && !gPenDown.load() && std::chrono::steady_clock::now() >= ovRestoreAt && pixels != nil)
 		{
 			// the overlay taken back: what the Newton's display holds there now
 			if (ovL < 0) ovL = 0;
@@ -641,10 +795,23 @@ WindowThread(void)
 				for (long y = ovT; y < ovB; y++)
 					memcpy(shown + y * gWidth + ovL, pixels + y * gWidth + ovL, (size_t) (ovR - ovL));
 				PaintRect(pixels, ovL, ovT, ovR, ovB);
-				sendDisplay(ovL, ovT, ovR, ovB, policy == kWaveUI ? kRefreshUI : kRefreshInk);
+				sendDisplay(ovL, ovT, ovR, ovB, policy == kWaveUI || eachUpdates ? kRefreshUI : kRefreshInk);
+				cleaner.Changed(ovL, ovT, ovR, ovB, nowMs());
+				if (writing)
+					Union(&inkL, &inkT, &inkR, &inkB, ovL, ovT, ovR, ovB);
 			}
 			ovPending = false;
 			ovR = ovL;
+		}
+		if (!eachUpdates && writing && !gPenDown.load() && !ovPending && std::chrono::steady_clock::now() >= restAt)
+		{
+			// the writing over: the waveform for everything else again, and
+			// what went out in the pen's sent once more in it
+			writing = false;
+			gPanel->SetPenInk(false);
+			if (inkR > inkL)
+				sendDisplay(inkL, inkT, inkR, inkB, waveformShown == 4 ? kRefreshUI : kRefreshInk);
+			inkR = inkL;
 		}
 		if (trace.fOn && std::chrono::steady_clock::now() - lastReport > std::chrono::seconds(60))
 		{
@@ -661,7 +828,28 @@ WindowThread(void)
 		long paceLeft = 0;
 		bool dirty = gScreenDirty.exchange(false) || gWakePipe[0] < 0;
 		auto lookNow = std::chrono::steady_clock::now();
-		if (dirty && !gPenDown.load() && lookNow - lastLook < std::chrono::milliseconds(frameMs))
+		const bool tapping = eachUpdates && !gTapShown.load() && gPenDown.load() && !penDrawing && Ms(lookNow - penDownAt) < kTapMs;
+		if (tapping && (dirty || holding))
+		{
+			holding = true;
+			heldSince = drawnLast = lookNow;
+			dirty = false;
+			paceLeft = kTapMs - (long) Ms(lookNow - penDownAt) + 1;
+		}
+		else if (eachUpdates && !gPenDown.load() && (dirty || holding))
+		{
+			if (!holding)
+				heldSince = lookNow;
+			if (dirty)
+				drawnLast = lookNow;
+			long quietLeft = (gAnimations.load() ? 0 : kQuietMs) - (long) Ms(lookNow - drawnLast), heldLeft = kHeldMs - (long) Ms(lookNow - heldSince);
+			paceLeft = quietLeft < heldLeft ? quietLeft : heldLeft;
+			holding = paceLeft > 0;
+			dirty = !holding;
+			if (paceLeft < 0)
+				paceLeft = 0;
+		}
+		else if (dirty && !gPenDown.load() && lookNow - lastLook < std::chrono::milliseconds(frameMs))
 		{
 			gScreenDirty.store(true);
 			dirty = false;
@@ -669,8 +857,15 @@ WindowThread(void)
 			if (paceLeft < 1)
 				paceLeft = 1;
 		}
+		if (gPenDown.load() && holding && !tapping)
+		{
+			holding = false;				// (the pen is at work: what was held goes out at once)
+			dirty = true;
+		}
 		if (dirty)
 			lastLook = lookNow;
+		if (before != nil && dirty && writing)
+			memcpy(before, shown, displayBytes);
 		ChangedRect changed[kChangedRectsSent];
 		long changes = dirty && pixels != nil ? FindChangedRects(pixels, shown, gWidth, gHeight, changed, kChangedRectsSent) : 0;
 		if (changes > 0)
@@ -678,23 +873,95 @@ WindowThread(void)
 			// each rectangle that changed painted (from shown, which now
 			// holds it) and sent on its own: two changes far apart are not
 			// sent as everything between them (ChangedRects.h)
-			RemarkableRefresh how = policy == kWaveFast ? kRefreshInk : policy == kWaveUI ? kRefreshUI
+			RemarkableRefresh how = waveformShown == 4 && !writing ? kRefreshUI
+								  : policy == kWaveFast ? kRefreshInk : policy == kWaveUI ? kRefreshUI
 								  : gPenDown.load() ? kRefreshInk : kRefreshUI;
 			ChangedRect bounding = changed[0];
 			long sent = 0;
+			if (eachUpdates && how == kRefreshUI && !gPenDown.load())
+			{
+				// a window's worth of change goes out as one: all of it
+				// seen to change together.  But not with grays between that
+				// have not changed - the button bar, when a button's change
+				// goes with its window's: grays flicker when they are sent
+				long area = 0;
+				for (long i = 0; i < changes; i++)
+					area += changed[i].Area();
+				if (area * 5 >= gWidth * gHeight)
+				{
+					changes = JoinChangedRects(changed, changes, shown, gWidth);
+					if (gWindows.load() == 1)
+						how = kRefreshContent;
+				}
+				for (long i = 0; i < changes; i++)
+					bounding = ChangedUnion(bounding, changed[i]);
+			}
 			for (long i = 0; i < changes; i++)
 			{
 				l = changed[i].left;
 				t = changed[i].top;
 				r = changed[i].right;
 				b = changed[i].bottom;
-				PaintRect(shown, l, t, r, b);
-				sendDisplay(l, t, r, b, how);
-				trace.Updated(kHow[how], l, t, r, b);
-				if (how == kRefreshInk)
+				RemarkableRefresh each = how;
+				if (before != nil && how == kRefreshInk)
+				{
+					if (!gPenDown.load() && !(l < inkR + 8 && r > inkL - 8 && t < inkB + 8 && b > inkT - 8)
+					 && !(ovR > ovL && l < ovR + 8 && r > ovL - 8 && t < ovB + 8 && b > ovT - 8))
+					{
+						// (away from the writing: a button, the clock)
+						each = paint(shown, l, t, r, b, kRefreshUI);
+						sendDisplay(l, t, r, b, each);
+						trace.Updated(kHow[each], l, t, r, b);
+						continue;
+					}
+					// (ink only adds: a pixel gone lighter, and it is the
+					// writing recognised or rubbed out, which the pen's
+					// waveform would leave a ghost of)
+					long lighter = 0, darker = 0, underPen = 0;
+					for (long y = t; y < b; y++)
+						for (long x = l; x < r; x++)
+						{
+							const bool gone = shown[y * gWidth + x] < before[y * gWidth + x];
+							lighter += gone;
+							underPen += gone && x >= strokeL - 16 && x < strokeR + 16 && y >= strokeT - 16 && y < strokeB + 16;
+							darker += shown[y * gWidth + x] > before[y * gWidth + x];
+						}
+					// only added to while something is being written: what
+					// takes ink away waits for the pen to rest
+					Union(&inkL, &inkT, &inkR, &inkB, l, t, r, b);
+					// (more than a word or two, or something soon after a
+					// tap: a window)
+					long area = (r - l) * (b - t);
+					if (!gPenDown.load() && (area * 8 >= gWidth * gHeight
+							|| (tapped && area > 2500 && Ms(std::chrono::steady_clock::now() - penUpAt) < 400)))
+						tidyNow = true;
+					// (ink is not taken away under the stroke that makes it,
+					// but for the caret: something dragged is.  Counted close to where
+					// the stroke has been (a slider's knob is 32 high, and the
+					// stroke that drags it a line): the word before may be recognised, its
+					// ink gone, in the same rectangle as the stroke, and tidied
+					// then the next word's ink waits for the glass)
+					if (gPenDown.load() && underPen > 150)
+						dragging = true;
+					if (lighter > 0)
+					{
+						trace.Updated("held", l, t, r, b);
+						continue;
+					}
+					PaintInk(shown, l, t, r, b);
+				}
+				else
+					each = paint(shown, l, t, r, b, how);
+				sendDisplay(l, t, r, b, each);
+				trace.Updated(kHow[each], l, t, r, b);
+				if (trace.fOn && eachUpdates && !gPenDown.load())
+					fprintf(stderr, "[rm]   %.0f ms after the pen lifted, %.0f ms after the Newton last drew\n",
+							Ms(std::chrono::steady_clock::now() - penUpAt), Ms(std::chrono::steady_clock::now() - drawnLast));
+				if (waveformShown >= 3 ? writing : how == kRefreshInk)
 					Union(&inkL, &inkT, &inkR, &inkB, l, t, r, b);
 				bounding = ChangedUnion(bounding, changed[i]);
 				sent += changed[i].Area();
+				cleaner.Changed(l, t, r, b, nowMs());
 			}
 			counts.Changed(changes, sent, bounding.Area());
 			changedScreens += (double) sent / (double) (gWidth * gHeight);
@@ -709,12 +976,31 @@ WindowThread(void)
 			{
 				send(0, 0, imageWidth, imageHeight, kRefreshContent);
 				changedScreens = 0;
+				cleaner.Cleaned();
 				inkR = inkL;
 			}
 			else if (inkR > inkL && policy == kWaveSwitch)
 			{
 				sendDisplay(inkL, inkT, inkR, inkB, kRefreshUI);
 				inkR = inkL;
+			}
+		}
+
+		// the pen's waveform leaves ghosts of everything: cleared by a full
+		// refresh once nobody is drawing (GhostCleaner.h)
+		long cleanWait = -1;
+		if (waveformShown == 1 && !gPenDown.load() && !ovPending)
+		{
+			cleanWait = cleaner.Wait(gCleanAfter.load(), nowMs());
+			if (cleanWait == 0 && paceLeft == 0)
+			{
+				send(0, 0, imageWidth, imageHeight, kRefreshContent);
+				counts.fCleaned++;
+				if (trace.fOn)
+					fprintf(stderr, "[rm] the ghosts cleared at %lld ms\n", nowMs());
+				changedScreens = 0;
+				cleaner.Cleaned();
+				cleanWait = -1;
 			}
 		}
 
@@ -729,11 +1015,13 @@ WindowThread(void)
 			wait = inkFrameMs;
 		else if (paceLeft > 0)
 			wait = paceLeft;
-		else if (ovPending || gWakePipe[0] < 0
+		else if (ovPending || writing || gWakePipe[0] < 0
 			  || std::chrono::steady_clock::now() - lastChange <= std::chrono::milliseconds(settleMs + frameMs))
 			wait = frameMs;
 		else
 			wait = kIdleWaitMs;
+		if (cleanWait > 0 && cleanWait < wait)
+			wait = cleanWait;
 		while (gPanel->Poll(&event, wait))
 		{
 			wait = 0;
@@ -852,6 +1140,8 @@ WindowThread(void)
 				if (!gPenDown.load())
 				{
 					gPenDown.store(true);
+					penDownAt = std::chrono::steady_clock::now();
+					cleaner.Pen(nowMs());
 					trace.PenEvent(true);
 					HostWindowPenDownFine(x8, y8);
 					if (penLog != nil)
@@ -859,6 +1149,7 @@ WindowThread(void)
 					penX = penDownX = event.x - originX;
 					penY = penDownY = event.y - originY;
 					penDrawing = false;
+					strokeR = strokeL;
 					counts.fStrokes++;
 				}
 				break;
@@ -874,8 +1165,28 @@ WindowThread(void)
 						long px = event.x - originX, py = event.y - originY;
 						// not for a tap: only once the pen has moved two display pixels
 						if (!penDrawing && (labs(px - penDownX) >= 2 * gScale || labs(py - penDownY) >= 2 * gScale))
+						{
 							penDrawing = true;
-						if (penDrawing)
+							if (waveformShown >= 3 && !writing)
+							{
+								writing = true;			// (a tap is not: what it opens is drawn cleanly)
+								inkR = inkL;
+								gPanel->SetPenInk(true);
+							}
+						}
+						if (penDrawing && gLocked.load())
+						{
+							// (the lock screen has nothing to write on: no line,
+							// but where the stroke has been is still wanted, to
+							// tell that its slider is being dragged)
+							long dl, dt, dr, db;
+							gTurn.DisplayRect(std::max(0L, std::min(penX, px)), std::max(0L, std::min(penY, py)),
+											  std::min(imageWidth, std::max(penX, px) + 1), std::min(imageHeight, std::max(penY, py) + 1), &dl, &dt, &dr, &db);
+							Union(&strokeL, &strokeT, &strokeR, &strokeB, dl, dt, dr, db);
+							penX = px;
+							penY = py;
+						}
+						else if (penDrawing)
 						{
 							long rl, rt, rr, rb;
 							if (DrawPanelLine(penX, penY, px, py, gScale, imageWidth, imageHeight, &rl, &rt, &rr, &rb))
@@ -885,6 +1196,7 @@ WindowThread(void)
 								long dl, dt, dr, db;
 								gTurn.DisplayRect(rl, rt, rr, rb, &dl, &dt, &dr, &db);
 								Union(&ovL, &ovT, &ovR, &ovB, dl, dt, dr, db);
+								Union(&strokeL, &strokeT, &strokeR, &strokeB, dl, dt, dr, db);
 							}
 							penX = px;
 							penY = py;
@@ -902,7 +1214,11 @@ WindowThread(void)
 						fflush(penLog);
 					}
 					gPenDown.store(false);
+					penUpAt = std::chrono::steady_clock::now();
+					tapped = !penDrawing;
+					cleaner.Pen(nowMs());
 					trace.PenUp();
+					restAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(eachUpdates ? gInkRest.load() : restMs);
 					if (penDrawing && ovR > ovL)
 					{
 						ovPending = true;
@@ -935,6 +1251,8 @@ WindowThread(void)
 	if (penLog != nil)
 		fclose(penLog);
 	free(shown);
+	free(before);
+	gPanel->Finish();
 	if (closed)
 		HostWindowClosed();				// AppLoad closed it: the run ends, as a window's close button ends it
 }
@@ -944,9 +1262,11 @@ bool
 HostWindowStart(long width, long height, const unsigned char* pixels, const char* title, long scale)
 {
 	(void) title;
-	// the panel: AppLoad's qtfb, when AppLoad started newton (QTFB_KEY)
+	// the panel: AppLoad's qtfb, when AppLoad started newton (QTFB_KEY), or
+	// newton's own with NEWTON_RM_PANEL_DRIVER=epaper (EpaperPanel.cpp)
 	long panelWidth = 0, panelHeight = 0;
-	gPanel = NewQTFBPanel();
+	const char* driver = getenv("NEWTON_RM_PANEL_DRIVER");
+	gPanel = driver != nil && strcmp(driver, "epaper") == 0 ? NewEpaperPanel() : NewQTFBPanel();
 	if (!gPanel->NativeSize(&panelWidth, &panelHeight))
 	{
 		delete gPanel;
@@ -993,6 +1313,8 @@ HostWindowStart(long width, long height, const unsigned char* pixels, const char
 		gThread = nil;
 		return false;
 	}
+	if (gPanel->EachUpdatesWaveform())
+		gSleeps = SlumberStart();		// (nobody else keeps the tablet awake now)
 	return true;
 }
 
@@ -1053,6 +1375,9 @@ HostWindowOption(const char* name, long* value)
 	// only what that panel can do
 	if (gPanel == nil)
 		return false;
+	// (a panel of newton's own: its settings are listed, and kept, when it is
+	// offered but not in use - the page shows them dimmed)
+	const bool fast = gPanel->EachUpdatesWaveform(), offered = fast || getenv("NEWTON_RM_DIRECT") != nil;
 	if (strcmp(name, "touch") == 0)
 		{ *value = gTouchIsPen.load() ? 1 : 0; return true; }
 	if (strcmp(name, "waveform") == 0 && gPanel->HasPenInk())
@@ -1063,6 +1388,23 @@ HostWindowOption(const char* name, long* value)
 		*value = asked >= 0 ? asked : (gPanel != nil && gPanel->DirectPen() ? 1 : 0);
 		return true;
 	}
+	if (strcmp(name, "windows") == 0 && offered)
+		{ *value = gWindows.load(); return true; }
+	// (offered by a run.sh that can start newton either way: package.py --direct)
+	if (strcmp(name, "directScreen") == 0 && getenv("NEWTON_RM_DIRECT") != nil)
+		{ *value = gPanel->EachUpdatesWaveform() ? 1 : 0; return true; }
+	if (strcmp(name, "sleeps") == 0)
+		{ *value = gSleeps ? 1 : 0; return true; }
+	if (strcmp(name, "fastScreen") == 0)
+		{ *value = fast ? 1 : 0; return true; }
+	if (strcmp(name, "animations") == 0 && offered)
+		{ *value = gAnimations.load() ? 1 : 0; return true; }
+	if (strcmp(name, "tapShown") == 0 && offered)
+		{ *value = gTapShown.load() ? 1 : 0; return true; }
+	if (strcmp(name, "inkRest") == 0 && offered)
+		{ *value = gInkRest.load(); return true; }
+	if (strcmp(name, "penCleanAfter") == 0 && gPanel->HasPenInk())
+		{ *value = gCleanAfter.load(); return true; }
 	if (strcmp(name, "clearGhosts") == 0)
 		{ *value = 0; return true; }
 	if (strcmp(name, "scale") == 0)
@@ -1077,9 +1419,21 @@ HostWindowSetOption(const char* name, long value)
 	if (strcmp(name, "touch") == 0)
 		gTouchIsPen.store(value != 0);
 	else if (strcmp(name, "waveform") == 0)
-		{ if (value < 0 || value > 2) return false; gWaveform.store((int) value); }
+		{ if (value < 0 || value > 4 || (gPanel != nil && gPanel->EachUpdatesWaveform())) return false; gWaveform.store((int) value); }
+	else if (strcmp(name, "windows") == 0)
+		{ if (value < 0 || value > 2) return false; gWindows.store((int) value); }
+	else if (strcmp(name, "locked") == 0)
+		gLocked.store(value != 0);
+	else if (strcmp(name, "animations") == 0)
+		gAnimations.store(value != 0);
+	else if (strcmp(name, "tapShown") == 0)
+		gTapShown.store(value != 0);
+	else if (strcmp(name, "inkRest") == 0)
+		{ if (value < 0) return false; gInkRest.store(value); }
 	else if (strcmp(name, "directPen") == 0)
 		gDirectPenAsked.store(value != 0 ? 1 : 0);
+	else if (strcmp(name, "penCleanAfter") == 0)
+		{ if (value < 0) return false; gCleanAfter.store(value); }
 	else if (strcmp(name, "clearGhosts") == 0)
 		{ if (value != 0) gClearAsked.store(true); }
 	else if (strcmp(name, "startScale") == 0)

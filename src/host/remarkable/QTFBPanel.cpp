@@ -114,7 +114,7 @@ class QTFBPanel : public RemarkablePanel
 {
 public:
 						QTFBPanel() : fSocket(-1), fWakeFd(-1), fShm(nil), fShmSize(0), fWidth(0), fHeight(0), fPanelWidth(0), fPanelHeight(0), fLeft(0), fTop(0),
-										 fMode(-1), fPenDown(false), fTouchId(-1), fPenFd(-1), fPenMaxX(1), fPenMaxY(1), fPenX(0), fPenY(0),
+										 fLaneCount(-1), fMode(-1), fPenDown(false), fTouchId(-1), fPenFd(-1), fPenMaxX(1), fPenMaxY(1), fPenX(0), fPenY(0),
 										 fPenTouch(false), fPenWasDown(false), fPenMoved(false), fFlipX(false), fFlipY(false), fSwapXY(false),
 										 fGlassWidth(1620), fGlassHeight(2160), fRawDownU(0), fRawDownV(0), fRawUpU(0), fRawUpV(0),
 										 fRawDownAt(0), fRawUpAt(0), fStroke(kNoStroke), fTouchFd(-1), fPenInRange(false), fRubberInRange(false) {}
@@ -141,6 +141,8 @@ public:
 private:
 	bool				Connect(void);
 	void				Send(const QTFBClientMessage& message);
+	bool				SendSlow(const QTFBClientMessage& message);
+	void				OpenLanes(void);
 	void				OpenPenDevice(bool asked = false);
 	bool				ReadPen(RemarkableEvent* event);
 	void				OpenTouchDevice(void);
@@ -169,6 +171,18 @@ private:
 	long long			fRawDownAt, fRawUpAt;		// when (ms)
 	enum { kNoStroke, kStrokeFromAppLoad, kStrokeFromDevice } fStroke;
 	void				Pair(double u, double v, long long at, long x, long y);
+	// AppLoad's thread for a connection sleeps a second after a refresh mode
+	// or a full refresh asked for on it, and the updates sent behind one wait
+	// as long (rm-appload's safetyWaitForEventLoopToCatchUp).  A framebuffer
+	// may have several connections, each with its thread, so those two go
+	// over connections of their own - an idle one each time, so that no two
+	// are ever taken out of order (docs/host-remarkable.md, "The pen's
+	// waveform for the pen alone")
+	enum { kLanes = 6, kLaneBusyMs = 1200 };
+	int					fLanes[kLanes];		// (-1: none)
+	long long			fLaneAsked[kLanes];	// when it was last used, ms
+	int					fLaneCount;			// how many there are (-1: not tried yet)
+	QTFBClientMessage	fInitialize;		// what the framebuffer was asked for with: theirs must be the same
 	int					fMode;				// the refresh mode last set (-1: none yet)
 	bool				fPenDown;
 	int					fTouchId;			// the touch acting as the pen (NEWTON_RM_TOUCH=pen), -1 if none
@@ -284,6 +298,7 @@ QTFBPanel::Open(long width, long height)
 	}
 	message.customInit.width = (uint16_t) fPanelWidth;
 	message.customInit.height = (uint16_t) fPanelHeight;
+	fInitialize = message;
 	Send(message);
 	QTFBServerMessage answer;
 	memset(&answer, 0, sizeof(answer));
@@ -334,6 +349,21 @@ QTFBPanel::Open(long width, long height)
 void
 QTFBPanel::Close(void)
 {
+	// (a lane AppLoad is still asleep over is left until it wakes: it would
+	// go on writing the pen's events to a closed socket)
+	for (int i = 0; i < fLaneCount; i++)
+	{
+		long long left = fLaneAsked[i] + kLaneBusyMs - NowMs();
+		if (left > 0)
+			usleep((useconds_t) left * 1000);
+		QTFBClientMessage message;
+		memset(&message, 0, sizeof(message));
+		message.type = kQTFBTerminate;
+		send(fLanes[i], &message, sizeof(message), MSG_NOSIGNAL);
+		close(fLanes[i]);
+		fLanes[i] = -1;
+	}
+	fLaneCount = 0;
 	if (fSocket >= 0)
 	{
 		QTFBClientMessage message;
@@ -370,6 +400,72 @@ QTFBPanel::Send(const QTFBClientMessage& message)
 
 
 void
+QTFBPanel::OpenLanes(void)
+{
+	fLaneCount = 0;
+	while (fLaneCount < kLanes)
+	{
+		int s = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+		if (s < 0)
+			break;
+		struct sockaddr_un address;
+		memset(&address, 0, sizeof(address));
+		address.sun_family = AF_UNIX;
+		strncpy(address.sun_path, SocketPath(), sizeof(address.sun_path) - 1);
+		struct timeval patience = { 0, 500000 };
+		setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof(patience));
+		QTFBServerMessage answer;
+		memset(&answer, 0, sizeof(answer));
+		if (connect(s, (struct sockaddr*) &address, sizeof(address)) != 0
+		 || send(s, &fInitialize, sizeof(fInitialize), MSG_NOSIGNAL) < 1
+		 || recv(s, &answer, sizeof(answer), 0) < 1 || answer.type != kQTFBInitialize)
+		{
+			close(s);
+			break;
+		}
+		fLanes[fLaneCount] = s;
+		fLaneAsked[fLaneCount] = NowMs() - kLaneBusyMs;
+		fLaneCount++;
+	}
+	fprintf(stderr, "[host] qtfb: %d connections more for the refresh modes\n", fLaneCount);
+}
+
+
+// a message AppLoad sleeps a second after: ==> false, not sent, when every
+// lane is still asleep over its last.  (With no lanes it goes the way of the
+// updates, which wait for it.)
+bool
+QTFBPanel::SendSlow(const QTFBClientMessage& message)
+{
+	if (fLaneCount < 0)
+		OpenLanes();
+	if (fLaneCount == 0)
+	{
+		Send(message);
+		return true;
+	}
+	for (int i = 0; i < fLaneCount; i++)
+	{
+		// (AppLoad tells every connection of the pen and the touches: theirs
+		// are the first one's already)
+		QTFBServerMessage heard;
+		while (recv(fLanes[i], &heard, sizeof(heard), MSG_DONTWAIT) > 0)
+			;
+	}
+	long long now = NowMs();
+	for (int i = 0; i < fLaneCount; i++)
+		if (now - fLaneAsked[i] >= kLaneBusyMs)
+		{
+			send(fLanes[i], &message, sizeof(message), MSG_NOSIGNAL);
+			fLaneAsked[i] = now;
+			usleep(4000);				// (into AppLoad's event queue before the update that follows on the first)
+			return true;
+		}
+	return false;
+}
+
+
+void
 QTFBPanel::Update(long left, long top, long right, long bottom, RemarkableRefresh how)
 {
 	QTFBClientMessage message;
@@ -383,7 +479,8 @@ QTFBPanel::Update(long left, long top, long right, long bottom, RemarkableRefres
 	{
 		// everything shown again, the panel cleared of its ghosts (a flash)
 		message.type = kQTFBRequestFullRefresh;
-		Send(message);
+		if (!SendSlow(message))
+			Send(message);
 		return;
 	}
 	// the fast waveform is qtfb's "fast" unless NEWTON_RM_INK_MODE=ufast asks
@@ -391,14 +488,21 @@ QTFBPanel::Update(long left, long top, long right, long bottom, RemarkableRefres
 	// of xochitl's EPScreenModeItem modes (Pen, Mono, Animation, Content, UI;
 	// docs/host-remarkable.md) is likely the pen's own
 	// (the Host preferences panel switches it while newton runs: SetPenInk)
+	// (one that cannot be asked for yet - every lane busy - is left for the
+	// next update: this one goes out as the last did)
 	int mode = how == kRefreshInk ? (fPenInk ? kQTFBRefreshUFast : kQTFBRefreshFast)
 			 : how == kRefreshUI ? kQTFBRefreshUI : kQTFBRefreshContent;
 	if (mode != fMode)
 	{
 		message.type = kQTFBSetRefreshMode;
 		message.refreshMode = mode;
-		Send(message);
-		fMode = mode;
+		if (fMode < 0)
+		{
+			Send(message);				// (the first: nothing is behind it)
+			fMode = mode;
+		}
+		else if (SendSlow(message))
+			fMode = mode;
 	}
 	memset(&message, 0, sizeof(message));
 	message.type = kQTFBUpdate;

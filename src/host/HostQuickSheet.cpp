@@ -29,6 +29,24 @@ HostQuickSheetSetLockSleeps(bool sleeps)
 }
 
 
+static bool	gAsleepShown = false;
+
+void
+HostQuickSheetSetAsleepShown(bool shown)
+{
+	gAsleepShown = shown;
+}
+
+
+// HostLockShowsAsleep(): whether the lock screen says that the machine is
+// asleep, which a screen that keeps its picture shows all the while
+static Ref
+FHostLockShowsAsleep(RefArg /*rcvr*/)
+{
+	return gAsleepShown ? TRUEREF : NILREF;
+}
+
+
 // HostLockSleeps(): whether the machine sleeps while the screen is locked
 static Ref
 FHostLockSleeps(RefArg /*rcvr*/)
@@ -140,6 +158,7 @@ HostInstallQuickSheet(void)
 	RefVar functions(gFunctionFrame);
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostScreenLocked")), RefVar(MakeCFunction((void*) FHostScreenLocked, 1, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostUserActivity")), RefVar(MakeCFunction((void*) FHostUserActivity, 0, nil)));
+	SetFrameSlot(functions, RefVar(Intern((char*) "HostLockShowsAsleep")), RefVar(MakeCFunction((void*) FHostLockShowsAsleep, 0, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostLockSleeps")), RefVar(MakeCFunction((void*) FHostLockSleeps, 0, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostCanPowerOff")), RefVar(MakeCFunction((void*) FHostCanPowerOff, 0, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostPowerOff")), RefVar(MakeCFunction((void*) FHostPowerOff, 1, nil)));

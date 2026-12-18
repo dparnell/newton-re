@@ -31,6 +31,7 @@ static std::atomic<bool>	gHostGoingOff(false);
 
 void	(*gHostSleepWait)(ULong milliseconds) = nullptr;
 void	(*gHostSleepWake)(void) = nullptr;
+ULong	gHostSleepWaitMost = 60000;
 
 
 void
@@ -154,8 +155,8 @@ PlatformPowerOffSystem(void)
 			continue;
 		}
 		// (a device's wait: until HostPowerWake, the alarm or the test's
-		// wake is due - at most a minute, the clock looked at again)
-		long long ms = 60000;
+		// wake is due - at most gHostSleepWaitMost, the clock looked at again)
+		long long ms = (long long) gHostSleepWaitMost;
 		if (gHostRTCAlarmArmed)
 		{
 			long long alarm = ((long long) gHostRTCAlarmSeconds - (long long) GetRealTimeClock()) * 1000;

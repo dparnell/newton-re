@@ -172,7 +172,8 @@ left out and its light is off while it is locked.
 A host whose screen keeps its picture for nothing - the T-Deck Pro's
 e-paper - has the machine **sleep while the screen is locked**
 (`HostQuickSheetSetLockSleeps(true)`, `HostLockSleeps()` in NewtonScript;
-other hosts answer nil and nothing below happens there):
+and the reMarkable with the panel newton's own, `docs/host-remarkable.md`,
+"Sleep"; other hosts answer nil and nothing below happens there):
 
 - **The lock sleeps.** `Lock` puts the machine to sleep 1.5 seconds later
   (`SleepLocked`: the root's `GotoSleep`, as the power switch does - the

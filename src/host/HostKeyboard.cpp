@@ -15,6 +15,7 @@
 #include "HostTablet.h"
 #include "hal/host/HostPower.h"
 #include "power/host/HostPowerSwitch.h"
+#include "hal/host/Host.h"				// HostMonotonicNanoseconds
 #include "HostPackages.h"
 #include "HostOrientation.h"
 #include "NewtonTime.h"
@@ -203,6 +204,15 @@ HostKeyboardToolTask(void)
 }
 
 
+static bool					gKeepWakingStroke = false;
+
+void
+HostKeyboardKeepWakingStroke(bool keep)
+{
+	gKeepWakingStroke = keep;
+}
+
+
 // the window's shims (host/win32/HostWindow.cpp calls these with C linkage)
 extern "C" {
 
@@ -210,16 +220,59 @@ extern "C" {
 //  the calibration applies, hal/host/HostTablet.h; while the journal plays
 //  the driver ignores it; while the machine sleeps a tap wakes it -
 //  the host's power switch within the pen's reach, hal/host/HostPower.h -
-//  and that stroke goes no further)
+//  and that stroke goes no further, unless the host keeps it
+//  (HostKeyboardKeepWakingStroke): then it goes on from where it began, as
+//  soon as the machine is awake and its tablet with it - a slide on the lock
+//  screen both wakes the machine and unlocks it)
 static std::atomic<bool>	gHostPenWoke(false);
+static long					gWokeX8 = 0, gWokeY8 = 0;		// (the window's thread's, as is the next)
+static unsigned long long	gWokeAwake = 0;					// when it was first seen awake (0: not yet)
+static bool					gWokeDown = false;				// the pen-down given since
+
+static void
+PenWakes(long x8, long y8)
+{
+	gWokeX8 = x8;
+	gWokeY8 = y8;
+	gWokeAwake = 0;
+	gWokeDown = false;
+	gHostPenWoke.store(true);
+	HostPowerWake(kHostPowerEventSwitch);
+}
+
+
+// a move of the stroke that woke it: whether it is still kept back
+static bool
+PenStillWaking(void)
+{
+	const unsigned long long kTabletUp = 200000000ULL;		// 0.2 s: the drivers' power on
+	const unsigned long long kSampled = 50000000ULL;		// and the pen-down's place sampled before the next
+	if (!gHostPenWoke.load())
+		return false;
+	if (!gKeepWakingStroke || HostPowerAsleep())
+		return true;
+	unsigned long long now = HostMonotonicNanoseconds();
+	if (gWokeAwake == 0)
+		gWokeAwake = now;
+	if (now - gWokeAwake < kTabletUp)
+		return true;
+	if (!gWokeDown)
+	{
+		gWokeDown = true;
+		HostTabletRawPenDownFine(gWokeX8, gWokeY8);
+	}
+	if (now - gWokeAwake < kTabletUp + kSampled)
+		return true;
+	gHostPenWoke.store(false);
+	return false;
+}
 
 void
 HostWindowPenDown(long x, long y)
 {
 	if (HostPowerAsleep())
 	{
-		gHostPenWoke.store(true);
-		HostPowerWake(kHostPowerEventSwitch);
+		PenWakes(x * 8, y * 8);
 		return;
 	}
 	HostTabletRawPenDown(x, y);
@@ -228,7 +281,7 @@ HostWindowPenDown(long x, long y)
 void
 HostWindowPenMove(long x, long y)
 {
-	if (gHostPenWoke.load())
+	if (PenStillWaking())
 		return;
 	HostTabletRawPenMove(x, y);
 }
@@ -240,8 +293,7 @@ HostWindowPenDownFine(long x8, long y8)
 {
 	if (HostPowerAsleep())
 	{
-		gHostPenWoke.store(true);
-		HostPowerWake(kHostPowerEventSwitch);
+		PenWakes(x8, y8);
 		return;
 	}
 	HostTabletRawPenDownFine(x8, y8);
@@ -250,7 +302,7 @@ HostWindowPenDownFine(long x8, long y8)
 void
 HostWindowPenMoveFine(long x8, long y8)
 {
-	if (gHostPenWoke.load())
+	if (PenStillWaking())
 		return;
 	HostTabletRawPenMoveFine(x8, y8);
 }
@@ -258,7 +310,7 @@ HostWindowPenMoveFine(long x8, long y8)
 void
 HostWindowPenUp(void)
 {
-	if (gHostPenWoke.exchange(false))
+	if (gHostPenWoke.exchange(false) && !gWokeDown)
 		return;
 	HostTabletRawPenUp();
 }

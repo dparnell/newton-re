@@ -138,7 +138,7 @@ set_tests_properties(host.NewtonScriptTrace PROPERTIES TIMEOUT 60
 #             (docs/host-remarkable.md)
 set(NEWTON_HOST_WINDOW "auto" CACHE STRING "the host window: auto (the platform's), remarkable (a reMarkable tablet's panel), x11 (X11 on macOS, through XQuartz)")
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
-    set(host_window_source remarkable/HostWindow.cpp remarkable/QTFBPanel.cpp remarkable/Folio.cpp)
+    set(host_window_source remarkable/HostWindow.cpp remarkable/QTFBPanel.cpp remarkable/EpaperPanel.cpp remarkable/Folio.cpp)
     set(host_audio_source win32/HostAudio.cpp)         # its #else: no device (the tablets have no loudspeaker)
 elseif(ANDROID)
     set(host_window_source android/HostWindow.cpp android/EinkDirect.cpp android/Diag.cpp android/HostBooxReader.cpp)     # the activity's window and stylus: docs/host-android.md
@@ -260,6 +260,9 @@ add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.c
                ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
                HostQuickSheet.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostQuickSheetSource.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostCardItemsSource.cpp HostAppDefaults.cpp)
 target_link_libraries(newton PRIVATE newt host_views host_window hal_host_sound hal_timers hal_host_serial)
+if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
+    target_sources(newton PRIVATE remarkable/Slumber.cpp)      # the tablet's sleep (it has the Newton's headers, the window library none)
+endif()
 target_compile_definitions(newton PRIVATE "NEWTON_DEFAULT_OBJECTS=\"${NEWTON_OBJECTS_FILE}\"")
 install(TARGETS newton DESTINATION bin)
 
@@ -1456,6 +1459,11 @@ set_tests_properties(host.PalmGuard PROPERTIES PASS_REGULAR_EXPRESSION "test_Pal
 # (remarkable/ChangedRects.h)
 add_executable(test_ChangedRects remarkable/tests/test_ChangedRects.cpp)
 add_test(NAME host.ChangedRects COMMAND test_ChangedRects)
+# when the panel's ghosts are cleared, the ink in the pen's waveform
+# (remarkable/GhostCleaner.h)
+add_executable(test_GhostCleaner remarkable/tests/test_GhostCleaner.cpp)
+add_test(NAME host.GhostCleaner COMMAND test_GhostCleaner)
+set_tests_properties(host.GhostCleaner PROPERTIES PASS_REGULAR_EXPRESSION "test_GhostCleaner: all passed")
 set_tests_properties(host.ChangedRects PROPERTIES PASS_REGULAR_EXPRESSION "test_ChangedRects: all passed")
 
 # the colour screen (--colour, qd/Colour.h, docs/qd/colour.md): PackRGB

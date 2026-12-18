@@ -17,7 +17,14 @@ refreshes (`bigChange`, `cleanCount`, `cleanAfter`, `cleanArea`,
 `touch` and `screenScale`, and `colourScreen` - are on a page of their own,
 **Screen**, the rest on **Host** (`HostSettings.ns`'s `kScreenSettings`);
 a page with no settings is not registered (a desktop newton has no Screen
-page unless it is offered the colour screen).  And a page with more rows
+page unless it is offered the colour screen).  On a reMarkable with the panel
+newton's own (`docs/host-remarkable.md`, "The
+panel without AppLoad") its first line is "Fast screen (next start)"
+(`directScreen`, kept beside the store, where `run.sh` reads it), which turns all of
+that on or off together, and the four that need it (`kNeeds`) are dimmed and
+take no pen while it is unticked: `windows` (Clean, With a flash, Fast), `inkRest` ("Writing tidied"),
+`animations` (the Newton's view effects, off as it starts) and `tapShown`
+("Buttons darken on a quick tap", off), which no other host offers.  And a page with more rows
 than fit the application area either way up (`(shorter side - 50) div
 22`) is split, "Host 2" ... after it.  The ROM's Prefs cannot open a panel
 taller than the application area: the roll opens every panel through
@@ -52,7 +59,7 @@ application's own Prefs, its "i" button: `docs/host-tdeck-pro-mesh.md`.)
 | GPS receiver (`gpsKind`, a picker) | the receiver an NMEA one (sentences all the time) or a DeLorme Tripmate (ASTRAL first: GPS View) | a host started with `--gps` | `--gps-kind tripmate` |
 | The GPS on (`gpsPower`) | the GPS receiver powered; off, its supply is switched off to save the battery and its fix forgotten - `HostGPSStatus()` has none (the Mesh application then sends and advertises no position) until it is on again and has a new one (well under a minute with a view of the sky).  The board keeps it in NVS (`gpsOff`), so a receiver switched off is not powered at the next boot | T-Deck Pro | - |
 | The 4G module on (`cellPower`) | the cellular module powered; off, it is shut down in order (`AT+CPOF`) and its supply switched off to save the battery - no calls or text messages, the status "no module"; on again, it is configured as after a power cycle (about 15 s to the network).  The board also keeps it in NVS, so a module switched off is not powered at the next boot | T-Deck Pro (4G) | - |
-| Ink (`waveform`, a picker) | the ink's waveform: Fast; Pen - AppLoad's *ufast*, xochitl's own pen waveform: quickest, with noticeable ghosting (AppLoad applies it to the whole window); Gray - the UI waveform for everything: slowest, no ghosts | reMarkable (qtfb) | `NEWTON_RM_WAVEFORM`, `NEWTON_RM_INK_MODE=ufast` |
+| Ink (`waveform`, a picker) | the ink's waveform: Fast; Pen - AppLoad's *ufast*, xochitl's own pen waveform: quickest, with noticeable ghosting (AppLoad applies it to the whole window); Gray - the UI waveform for everything: slowest, no ghosts; Pen, then Fast and Pen, then Gray - the pen's while writing, the other once the pen has rested (`docs/host-remarkable.md`) | reMarkable (qtfb) | `NEWTON_RM_WAVEFORM`, `NEWTON_RM_INK_MODE=ufast` |
 | Read the Marker directly (`directPen`) | the Marker from its own input device, mapped by what AppLoad's pen events show (`remarkable/PenFit.h`) - smooth ink; off, AppLoad's own (bunched) events | reMarkable (qtfb) | `NEWTON_RM_PEN=evdev` |
 | A finger is the pen (`touch`) | one finger taps and drags as the pen, with the palm rejection of `docs/host-remarkable.md` | reMarkable | `NEWTON_RM_TOUCH=off` to turn off |
 | The pen's eraser writes too (`eraser`) | the eraser, or the button on the pen that makes it one, writes as the pen does; off, it does nothing | Android | (it did nothing) |
@@ -63,6 +70,7 @@ application's own Prefs, its "i" button: `docs/host-tdeck-pro-mesh.md`.)
 | ... and when still (`cleanAfter`, a picker) | the ghosts cleaned up once the screen has been still 5 s, 10 s, 30 s (the default), a minute, or never | T-Deck Pro | `DevicePanelSet("cleanAfter", ms)` |
 | ... once (`cleanArea`, a picker) | either clean-up only once the quick updates since the last full refresh have between them redrawn any of the screen, 2 %, 5 % (the default), 10 % or a quarter of it - so a still screen whose only change is the clock's minute is not flashed every minute, sparing the battery | T-Deck Pro | `DevicePanelSet("cleanArea", percent)` |
 | Small changes cleaned up (`localClean`, a picker) | less than that redrawn (a clock's digits) cleaned up over just the rectangle redrawn, after 5, 10 (the default), 20 or 50 quick updates at the first two-second pause, or never: two quick refreshes, to it inverted and back (1.3 s), the rest of the screen left alone | T-Deck Pro | `DevicePanelSet("localClean", n)` |
+| Pen ink: clean up (`penCleanAfter`, a picker) | with the ink in the Pen waveform, the ghosts cleared by a full refresh once the screen has been still 2 s, 5 s (the default), 10 s, 30 s, or never; after a second when a quarter of the screen has changed (a new page): `docs/host-remarkable.md`, "The ghosts cleaned up" | reMarkable (qtfb) | `NEWTON_RM_CLEAN_AFTER` (ms) |
 | Clear ghosts (a button) | one flashing redraw of the whole panel, as AppLoad's five-finger tap does (the T-Deck Pro: one full refresh) | reMarkable, T-Deck Pro | - |
 
 A setting changed on the panel takes effect at once (the screen size at the
