@@ -475,6 +475,19 @@ NewtonBoot(void)
 	{
 		long animations, fast;
 		gHostNoViewEffects = HostWindowOption("fastScreen", &fast) && fast != 0 && HostWindowOption("animations", &animations) && animations == 0;	// (an e-ink panel of newton's own shows a view once it is drawn)
+		// (the window draws the pen's line ahead of the Newton: not over the
+		// lock screen's slider.  A window that does not says false)
+		HostQuickSheetSetLockHook([](bool on) { HostWindowSetOption("locked", on ? 1 : 0); });
+		// (the Newton's sleep is the tablet's, as on the T-Deck Pro: the lock
+		// screen stays on the glass - docs/host-lock-screen.md, "Sleep")
+		long sleeps;
+		if (HostWindowOption("sleeps", &sleeps) && sleeps != 0)
+		{
+			gHostScreenKeepsPicture = true;
+			HostQuickSheetSetLockSleeps(true);
+			HostQuickSheetSetAsleepShown(true);
+			HostKeyboardKeepWakingStroke(true);		// (the slide that wakes it unlocks it)
+		}
 		gHostScreenChanged = HostWindowScreenChanged;	// (a window that waits for the display to change is told: the reMarkable's)
 	}
 }

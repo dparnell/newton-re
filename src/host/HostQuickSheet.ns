@@ -544,8 +544,9 @@
 		if what <> 'okToPowerOff then return nil;
 		if shuttingDown then return true;
 		try
-			if not lockView then begin
+			if not lockView or HostLockShowsAsleep() then begin
 				:Lock();
+				lockView:ShowAsleep();
 				RefreshViews();
 			end
 		onexception |evt.ex| do
@@ -562,6 +563,7 @@
 		if lockView and HostLockSleeps() then begin
 			lockedActivity := HostUserActivity();
 			lockedSince := Ticks();
+			lockView:ShowAsleep();
 			RefreshViews();
 			GetRoot():GotoSleep();
 		end;
@@ -959,6 +961,17 @@
 					if c.lockRole = 'date then SetValue(c, 'text, LongDateStr(now, @66.longDateStrSpec));
 				end;
 				shownMinute := now;
+			end,
+			// the machine about to sleep: no clock runs then, and a screen that
+			// keeps its picture would show the time it went (the idle puts the
+			// time back once it is awake)
+			ShowAsleep: func() begin
+				if not HostLockShowsAsleep() then return;
+				foreach c in :ChildViewFrames() do begin
+					if c.lockRole = 'time then SetValue(c, 'text, "Asleep Zzzzz...");
+					if c.lockRole = 'date then SetValue(c, 'text, "touch to wake");
+				end;
+				shownMinute := nil;
 			end,
 			shownMinute: nil,
 			// (once a second: the time redrawn only when the minute changes,

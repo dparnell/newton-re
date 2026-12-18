@@ -78,10 +78,13 @@ if [ -z "$NEWTON_RM_PANEL_DRIVER" ] && [ "$FAST" != 0 ]; then
     unset LD_PRELOAD
     systemctl reset-failed newton-direct 2> /dev/null
     exec systemd-run --collect --unit=newton-direct --setenv=NEWTON_RM_PANEL_DRIVER=epaper --setenv=HOME=/home/root \\
-        -p TimeoutStopSec=20 -p "ExecStopPost=/bin/sh -c 'systemctl reset-failed xochitl; systemctl start xochitl'" \\
+        -p TimeoutStopSec=20 -p "ExecStopPost=/bin/sh -c 'systemctl reset-failed xochitl; systemctl start xochitl; sleep 5; echo newton > /sys/power/wake_unlock'" \\
         /bin/sh "$PWD/run.sh"
 fi
 if [ -n "$NEWTON_RM_PANEL_DRIVER" ]; then
+    # (the tablet suspends whenever nobody holds a wake lock, and xochitl's
+    # goes with it: newton's own, which newton holds on to)
+    echo newton > /sys/power/wake_lock
     systemctl stop xochitl
     sleep 1
 fi

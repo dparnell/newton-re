@@ -40,6 +40,7 @@
 #include "ChangedRects.h"
 #include "Folio.h"
 #include "GhostCleaner.h"
+#include "Slumber.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +106,8 @@ static std::atomic<long>	gInkRest(getenv("NEWTON_RM_INK_REST") != nil ? atol(get
 // drawn), and a button turning black under a quick tap
 static std::atomic<bool>	gAnimations(getenv("NEWTON_RM_ANIMATIONS") != nil && atoi(getenv("NEWTON_RM_ANIMATIONS")) != 0);
 static std::atomic<bool>	gTapShown(getenv("NEWTON_RM_TAP_SHOWN") != nil && atoi(getenv("NEWTON_RM_TAP_SHOWN")) != 0);
+static std::atomic<bool>	gLocked(false);		// the lock screen is up (newton.cpp's lock hook)
+static bool					gSleeps = false;		// the tablet sleeps when the Newton does (Slumber.h)
 static std::atomic<int>		gDirectPenAsked(-1);	// -1 nothing asked, else 0/1 for the window's thread to give the panel
 static long					gStartScale = 0;		// the scale asked for at start (the Host panel's Screen size, kept beside the store): the display the panel's size over it
 static std::atomic<bool>	gClearAsked(false);
@@ -914,11 +917,13 @@ WindowThread(void)
 					// (ink only adds: a pixel gone lighter, and it is the
 					// writing recognised or rubbed out, which the pen's
 					// waveform would leave a ghost of)
-					long lighter = 0, darker = 0;
+					long lighter = 0, darker = 0, underPen = 0;
 					for (long y = t; y < b; y++)
 						for (long x = l; x < r; x++)
 						{
-							lighter += shown[y * gWidth + x] < before[y * gWidth + x];
+							const bool gone = shown[y * gWidth + x] < before[y * gWidth + x];
+							lighter += gone;
+							underPen += gone && x >= strokeL - 16 && x < strokeR + 16 && y >= strokeT - 16 && y < strokeB + 16;
 							darker += shown[y * gWidth + x] > before[y * gWidth + x];
 						}
 					// only added to while something is being written: what
@@ -931,8 +936,12 @@ WindowThread(void)
 							|| (tapped && area > 2500 && Ms(std::chrono::steady_clock::now() - penUpAt) < 400)))
 						tidyNow = true;
 					// (ink is not taken away under the stroke that makes it,
-					// but for the caret: something dragged is)
-					if (gPenDown.load() && lighter > 150 && l < strokeR && r > strokeL && t < strokeB && b > strokeT)
+					// but for the caret: something dragged is.  Counted close to where
+					// the stroke has been (a slider's knob is 32 high, and the
+					// stroke that drags it a line): the word before may be recognised, its
+					// ink gone, in the same rectangle as the stroke, and tidied
+					// then the next word's ink waits for the glass)
+					if (gPenDown.load() && underPen > 150)
 						dragging = true;
 					if (lighter > 0)
 					{
@@ -1165,7 +1174,19 @@ WindowThread(void)
 								gPanel->SetPenInk(true);
 							}
 						}
-						if (penDrawing)
+						if (penDrawing && gLocked.load())
+						{
+							// (the lock screen has nothing to write on: no line,
+							// but where the stroke has been is still wanted, to
+							// tell that its slider is being dragged)
+							long dl, dt, dr, db;
+							gTurn.DisplayRect(std::max(0L, std::min(penX, px)), std::max(0L, std::min(penY, py)),
+											  std::min(imageWidth, std::max(penX, px) + 1), std::min(imageHeight, std::max(penY, py) + 1), &dl, &dt, &dr, &db);
+							Union(&strokeL, &strokeT, &strokeR, &strokeB, dl, dt, dr, db);
+							penX = px;
+							penY = py;
+						}
+						else if (penDrawing)
 						{
 							long rl, rt, rr, rb;
 							if (DrawPanelLine(penX, penY, px, py, gScale, imageWidth, imageHeight, &rl, &rt, &rr, &rb))
@@ -1292,6 +1313,8 @@ HostWindowStart(long width, long height, const unsigned char* pixels, const char
 		gThread = nil;
 		return false;
 	}
+	if (gPanel->EachUpdatesWaveform())
+		gSleeps = SlumberStart();		// (nobody else keeps the tablet awake now)
 	return true;
 }
 
@@ -1370,6 +1393,8 @@ HostWindowOption(const char* name, long* value)
 	// (offered by a run.sh that can start newton either way: package.py --direct)
 	if (strcmp(name, "directScreen") == 0 && getenv("NEWTON_RM_DIRECT") != nil)
 		{ *value = gPanel->EachUpdatesWaveform() ? 1 : 0; return true; }
+	if (strcmp(name, "sleeps") == 0)
+		{ *value = gSleeps ? 1 : 0; return true; }
 	if (strcmp(name, "fastScreen") == 0)
 		{ *value = fast ? 1 : 0; return true; }
 	if (strcmp(name, "animations") == 0 && offered)
@@ -1397,6 +1422,8 @@ HostWindowSetOption(const char* name, long value)
 		{ if (value < 0 || value > 4 || (gPanel != nil && gPanel->EachUpdatesWaveform())) return false; gWaveform.store((int) value); }
 	else if (strcmp(name, "windows") == 0)
 		{ if (value < 0 || value > 2) return false; gWindows.store((int) value); }
+	else if (strcmp(name, "locked") == 0)
+		gLocked.store(value != 0);
 	else if (strcmp(name, "animations") == 0)
 		gAnimations.store(value != 0);
 	else if (strcmp(name, "tapShown") == 0)

@@ -24,13 +24,14 @@
 
 				There is no AppLoad to hand on the fingers and the power
 				button either: the touch device and the button are read here.
-				The power button leaves newton, as AppLoad's drag down from
-				the top does.
+				The power button is the Newton's own switch, and held it
+				leaves newton, as AppLoad's drag down from the top does.
 */
 
 #include "Panel.h"
 #include "Folio.h"
 #include "PalmGuard.h"
+#include "Slumber.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -39,6 +40,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
@@ -154,7 +156,7 @@ private:
 	void				OpenDevices(void);
 	bool				ReadPen(RemarkableEvent* event);
 	void				ReadTouch(void);
-	bool				ReadPower(void);
+	RemarkableEvent::Kind	ReadPower(void);
 	void				Queue(RemarkableEvent::Kind kind, const Contact& contact);
 	bool				Queued(RemarkableEvent* event);
 
@@ -170,6 +172,8 @@ private:
 	const bool			fTrace = getenv("NEWTON_RM_TRACE") != nil;
 
 	int					fPenFd, fTouchFd, fPowerFd;
+	int					fKeepFd;				// an epoll of the three, which keeps the tablet from suspending over an event
+	long long			fPowerDownAt;			// 0: the power button is not held
 	long				fPenMaxX, fPenMaxY, fPenX, fPenY;
 	bool				fPenTouch, fPenWasDown, fPenMoved, fPenInRange, fRubberInRange;
 	long				fTouchMaxX, fTouchMaxY;
@@ -184,7 +188,7 @@ private:
 
 EpaperPanel::EpaperPanel()
 	:	fFramebuffer(nil), fGlass(nil), fGlassRow(0), fPixels(nil), fWidth(0), fHeight(0), fPanelWidth(0), fPanelHeight(0),
-		fLeft(0), fTop(0), fWakeFd(-1), fLastUpdate(0), fFinished(false), fPenFd(-1), fTouchFd(-1), fPowerFd(-1),
+		fLeft(0), fTop(0), fWakeFd(-1), fLastUpdate(0), fFinished(false), fPenFd(-1), fTouchFd(-1), fPowerFd(-1), fKeepFd(-1), fPowerDownAt(0),
 		fPenMaxX(1), fPenMaxY(1), fPenX(0), fPenY(0), fPenTouch(false), fPenWasDown(false), fPenMoved(false),
 		fPenInRange(false), fRubberInRange(false), fTouchMaxX(1), fTouchMaxY(1), fSlot(0), fQueueHead(0), fQueueCount(0)
 {
@@ -271,8 +275,8 @@ EpaperPanel::Finish(void)
 void
 EpaperPanel::Close(void)
 {
-	int* fds[] = { &fPenFd, &fTouchFd, &fPowerFd };
-	for (int i = 0; i < 3; i++)
+	int* fds[] = { &fPenFd, &fTouchFd, &fPowerFd, &fKeepFd };
+	for (int i = 0; i < 4; i++)
 		if (*fds[i] >= 0)
 		{
 			close(*fds[i]);
@@ -375,6 +379,20 @@ EpaperPanel::OpenDevices(void)
 		else
 			fprintf(stderr, "[host] epaper: %s from %s '%s'\n", what, path, name);
 	}
+	// EPOLLWAKEUP: from an event's coming until the next look at this epoll
+	// (Poll) the tablet is not to suspend, whoever holds a wake lock - an
+	// event resumes it, and it would be gone again before newton had seen why
+	fKeepFd = epoll_create1(EPOLL_CLOEXEC);
+	const int kept[] = { fPenFd, fTouchFd, fPowerFd };
+	for (int i = 0; i < 3 && fKeepFd >= 0; i++)
+		if (kept[i] >= 0)
+		{
+			struct epoll_event each;
+			memset(&each, 0, sizeof(each));
+			each.events = EPOLLIN | EPOLLWAKEUP;
+			each.data.fd = kept[i];
+			epoll_ctl(fKeepFd, EPOLL_CTL_ADD, kept[i], &each);
+		}
 	const char* major = getenv("NEWTON_RM_PALM_MAJOR");
 	if (major != nil && atol(major) > 0)
 		fGuard.fPalmMajor = atol(major);
@@ -527,15 +545,36 @@ EpaperPanel::TouchRefused(long holdoffMs)
 }
 
 
-bool
+// the power button: pressed shortly it is the Newton's own switch (F12, as on
+// the other hosts: HostWindowKey) - off, with the lock screen up, and on
+// again; held two seconds newton closes
+RemarkableEvent::Kind
 EpaperPanel::ReadPower(void)
 {
+	const long long kHeldMs = 2000;
 	struct input_event e;
-	bool pressed = false;
 	while (fPowerFd >= 0 && read(fPowerFd, &e, sizeof(e)) == (ssize_t) sizeof(e))
-		if (e.type == EV_KEY && e.code == KEY_POWER && e.value == 1)
-			pressed = true;
-	return pressed;
+	{
+		if (e.type != EV_KEY || e.code != KEY_POWER)
+			continue;
+		if (e.value == 1)
+		{
+			if (SlumberAsleep())
+				return RemarkableEvent::kKeyDown;	// (at once: the tablet may have just resumed for it)
+			fPowerDownAt = NowMs();
+		}
+		else if (e.value == 0 && fPowerDownAt != 0)
+		{
+			fPowerDownAt = 0;
+			return RemarkableEvent::kKeyDown;
+		}
+	}
+	if (fPowerDownAt != 0 && NowMs() - fPowerDownAt >= kHeldMs)
+	{
+		fPowerDownAt = 0;
+		return RemarkableEvent::kClosed;
+	}
+	return RemarkableEvent::kNone;
 }
 
 
@@ -545,13 +584,20 @@ EpaperPanel::Poll(RemarkableEvent* event, long timeoutMs)
 	event->kind = RemarkableEvent::kNone;
 	event->x = event->y = event->id = 0;
 	event->key = -1;
+	if (fKeepFd >= 0 && fQueueCount == 0)
+	{
+		struct epoll_event seen[4];			// (what came before has been handled)
+		epoll_wait(fKeepFd, seen, 4, 0);
+	}
 	for (int pass = 0; pass < 2; pass++)
 	{
 		fLibrary.fProcessEvents(0);			// (the library's timers: its soft ghost removal 1.5 s after an update)
-		if (ReadPower())
+		const RemarkableEvent::Kind power = ReadPower();
+		if (power != RemarkableEvent::kNone)
 		{
-			fprintf(stderr, "[host] epaper: the power button: newton closes\n");
-			event->kind = RemarkableEvent::kClosed;
+			fprintf(stderr, "[host] epaper: the power button%s\n", power == RemarkableEvent::kClosed ? " held: newton closes" : "");
+			event->kind = power;
+			event->key = 0x7B;				// F12
 			return true;
 		}
 		if (ReadPen(event))
@@ -570,6 +616,8 @@ EpaperPanel::Poll(RemarkableEvent* event, long timeoutMs)
 			timeoutMs = 50;
 		if (fFolio.Fd() < 0 && timeoutMs > 1000)
 			timeoutMs = 1000;
+		if (fPowerDownAt != 0 && timeoutMs > 100)
+			timeoutMs = 100;
 		struct pollfd p[5] = { { fWakeFd, POLLIN, 0 }, { fPenFd, POLLIN, 0 }, { fTouchFd, POLLIN, 0 },
 							   { fPowerFd, POLLIN, 0 }, { fFolio.Fd(), POLLIN, 0 } };	// (poll passes over a -1)
 		if (poll(p, 5, (int) timeoutMs) <= 0)

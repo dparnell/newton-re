@@ -46,7 +46,9 @@ the way are all in `docs/work-log.md`.
   task's thread, Core Text for the host's fonts, Mach-O in
   `whichfunction.py`.
 - **The reMarkable Paper Pro** runs newton from AppLoad at 2x
-  (`docs/host-remarkable.md`).  Open there: ink latency (the
+  (`docs/host-remarkable.md`); on the Paper Pro Move newton drives the panel
+  itself, without ghosts, and the tablet sleeps when the Newton does
+  (2026-12-17: "The panel without AppLoad"; `docs/host-lock-screen.md`, "Sleep").  Open there: the front light stays on while the Move sleeps (seen by the owner, 2026-12-17: newton should turn it off on sleeping and back on waking); ink latency (the
   reconstructed inker's ~50 ms cadence; a video from the owner for the
   panel's share), and the HiDPI shadow
   (`docs/host-hidpi.md`) - the owner to decide before any of it is built.

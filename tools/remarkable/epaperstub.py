@@ -65,6 +65,7 @@ def main():
     parser.add_argument("-o", "--out", default="build/epaperstub")
     parser.add_argument("--boot", type=float, default=12, help="seconds to wait for the Newton to be up")
     parser.add_argument("--tap", default="477,848", help="where the finger taps, in panel pixels")
+    parser.add_argument("--sleep", action="store_true", help="the Newton switched off by the power button, woken and unlocked by one slide of a finger, then off and woken by the button")
     parser.add_argument("rest", nargs="*")
     args = parser.parse_args()
     out = os.path.abspath(args.out)
@@ -72,7 +73,9 @@ def main():
     stub = os.path.join(out, "epaperstub.so")
     subprocess.run(args.cc.split() + ["-shared", "-fPIC", "-w", "-o", stub, os.path.join(HERE, "epaperstub.c"), "-ldl"], check=True)
     power, pen, glass = (Device(os.path.join(out, "event%d" % i)) for i in (0, 2, 3))
-    env = dict(os.environ, NEWTON_EPAPER_LIBRARY=stub, LD_PRELOAD=stub, EPAPERSTUB_INPUT=out, NEWTON_RM_PANEL_DRIVER="epaper",
+    for name in ("wake_lock", "wake_unlock"):               # (the tablet's /sys/power: what newton writes there is kept)
+        open(os.path.join(out, name), "w").close()
+    env = dict(os.environ, NEWTON_RM_WAKE_DIR=out, NEWTON_EPAPER_LIBRARY=stub, LD_PRELOAD=stub, EPAPERSTUB_INPUT=out, NEWTON_RM_PANEL_DRIVER="epaper",
                NEWTON_RM_PANEL="%dx%d" % (W, H), EPAPERSTUB_OUT=os.path.join(out, "glass.pgm"), NEWTON_RM_TRACE="1",
                NEWTON_RM_SNAPDIR=out, NEWTON_RM_PENLOG=os.path.join(out, "pen.log"))
     with open(os.path.join(out, "log"), "w") as log:
@@ -99,8 +102,36 @@ def main():
         time.sleep(5)
         newton.send_signal(signal.SIGUSR2)                  # the Newton's own display, to hold the glass against
         time.sleep(1)
-        power.send((EV_KEY, 116, 1))
-        power.send((EV_KEY, 116, 0))
+
+        def press(seconds=0.1):
+            power.send((EV_KEY, 116, 1))
+            time.sleep(seconds)
+            power.send((EV_KEY, 116, 0))
+
+        def locks():
+            return tuple(len(open(os.path.join(out, name)).read().split()) for name in ("wake_lock", "wake_unlock"))
+        slept = []
+        if args.sleep:
+            for how in ("finger", "button"):
+                before = locks()
+                press()
+                time.sleep(9)                               # (the lock screen drawn, and the lock let go 5 s later)
+                asleep = locks()
+                if how == "finger":
+                    newton.send_signal(signal.SIGUSR2)      # (the lock screen, asleep)
+                    time.sleep(0.5)
+                    for i in range(50):                     # one slide, which wakes it and unlocks it
+                        x = 100 + i * 17
+                        glass.send((EV_ABS, 0x2f, 0), *(((EV_ABS, 0x39, 8),) if i == 0 else ()),
+                                   (EV_ABS, 0x35, x * 1248 // W), (EV_ABS, 0x36, 1536 * 2208 // H), (EV_ABS, 0x30, 8))
+                        time.sleep(0.02)
+                    time.sleep(0.2)
+                    glass.send((EV_ABS, 0x39, -1))
+                else:
+                    press()
+                time.sleep(1.5)
+                slept.append((how, before, asleep, locks()))
+        press(2.6)                                          # held: newton closes
         try:
             status = newton.wait(30)
         except subprocess.TimeoutExpired:
@@ -112,8 +143,18 @@ def main():
     strokes = open(os.path.join(out, "pen.log")).read().split("\n")
     print("newton ended: %s; updates: %d in the pen's waveform, %d in the quality one, %d full; %d pen events; shut down: %s"
           % (status, modes.count(("0", "0")), modes.count(("4", "0")), modes.count(("4", "1")), len(strokes) - 1, "epaperstub: shut down" in text))
+    for how, before, asleep, awake in slept:
+        print("switched off: the wake lock %s; then by the %s: %s" % ("let go" if asleep[1] == before[1] + 1 else "STILL HELD",
+              how, "taken again" if awake[0] == before[0] + 1 else "NOT TAKEN"))
+    if args.sleep:
+        slide = text[text.rindex("the tablet awake", 0, text.index("the screen unlocked")):text.index("the screen unlocked")] if "the screen unlocked" in text else ""
+        lines = len(re.findall(r"^epaperstub: .* mode 0 flags 0$", slide, re.M))
+        moves = len(re.findall(r"^epaperstub: .* mode [24] flags 0$", slide, re.M))
+        print("pen's lines drawn by that slide: %d; the slider seen to move: %d times" % (lines, moves))
+        print("the slide that woke it %s" % ("unlocked it" if "the screen unlocked" in text else "DID NOT UNLOCK IT"))
+    sleeps = (not args.sleep or ("the screen unlocked" in text and lines < 5 and moves > 5)) and all(b[1] + 1 == s[1] and b[0] + 1 == a[0] for _, b, s, a in slept) and locks()[0] > 0
     print("the glass at the end and the Newton's display: %s" % ("the same" if differ == 0 else "%s pixels differ" % differ))
-    return 0 if status == 0 and differ == 0 and modes.count(("0", "0")) > 10 and ("4", "0") in modes and "epaperstub: shut down" in text else 1
+    return 0 if status == 0 and sleeps and (differ == 0 or args.sleep) and modes.count(("0", "0")) > 10 and ("4", "0") in modes and "epaperstub: shut down" in text else 1
 
 
 if __name__ == "__main__":

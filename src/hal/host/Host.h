@@ -27,6 +27,7 @@ extern void	(*gHostIdleHook)(bool idle);
 // both: src/host/esp32/main/tdeck_power.cpp has them)
 extern void	(*gHostSleepWait)(ULong milliseconds);
 extern void	(*gHostSleepWake)(void);
+extern ULong	gHostSleepWaitMost;				// the longest such wait asked for (a minute, the clock then looked at again)
 // the host's monotonic clock in nanoseconds, whichever clock the Newton's
 // timer is on (what the host's measurements - the NewtonScript profiler,
 // frames/FunctionProfiler.h - time by)

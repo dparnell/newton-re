@@ -1068,6 +1068,30 @@ about 3.5 s later whatever the waveform (4.1 s for a window opening in the
 quality one) - so waking costs nothing to speak of, and the power says nothing
 of which waveform is the quickest.
 
+**Sleep.**  The tablet suspends by itself whenever nobody holds a wake lock
+(`/sys/power/autosleep` is "mem"; read on the Move, 3.29.1, 2026-12-17).  On its
+charger udev holds one (`43-charger.rules`), off it xochitl must - and xochitl is
+stopped here.  So `run.sh` takes one, "newton", before it stops xochitl, newton
+keeps it (`remarkable/Slumber.cpp`) and the unit's `ExecStopPost` lets it go once
+xochitl is back.  newton lets go of it itself only while the Newton is off: the
+Newton's own sleep (Prefs' sleep time, or the power button pressed shortly) locks
+the screen and leaves the lock screen on the glass, as on the T-Deck Pro
+(`docs/host-lock-screen.md`, "Sleep"), and 5 s later, the panel's power gone, the
+tablet may suspend.  A finger, the Marker or the button wakes it; so does the
+Newton's next alarm, through a timer that resumes the tablet
+(`CLOCK_BOOTTIME_ALARM`).  `EPOLLWAKEUP` on the input devices keeps it from going
+back to sleep over an event newton has not read.  A touch that only
+resumed the tablet, over before the glass could tell of it, is told by the
+interrupt (`/sys/power/pm_wakeup_irq`), and the lock is held 3 s for the next:
+on the Move (2026-12-17) the first touch after seven minutes' suspend was lost
+and the tablet asleep again a second later.  The slide that wakes it unlocks it
+too (`HostKeyboardKeepWakingStroke`), and the lock screen says "Asleep Zzzzz..." in the
+clock's place until it is awake, for no clock runs (`HostLockShowsAsleep`).
+`powerlog.py` writes down what it all costs: in use newton took 5.5% of a core
+on average, 22% at most over ten seconds' writing, idle under 1%, asleep none.  The power button held two
+seconds closes newton.  `epaperstub.py --sleep` runs this on another host, with
+files for the wake lock; the suspend itself only the tablet has.
+
 **Writing only adds.**  Rubbing out and writing still ghosted, where the trial's
 strips had not: there the ink lay still for 1.5 s and went in one update.  The
 Newton draws its own ink over the window's line 50 ms behind, which took away
@@ -1077,7 +1101,11 @@ has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 1500 ms),
 the glass is only added to (`PaintInk`); what the Newton takes away is held,
 and all of it goes out at the end in one update in the quality waveform.  A
 window opened over the writing, or something dragged by the pen, does not wait;
-a change away from the writing is sent as ever.  `epaperstub.py` holds the glass
+a change away from the writing is sent as ever.  Something counts as dragged
+only when what goes lighter lies within 16 pixels of where the stroke has been
+(a slider's knob): the word before, recognised and its ink taken away inside the
+same rectangle as the stroke, once counted too, and the next word's ink then
+waited for the glass as a drag would.  `epaperstub.py` holds the glass
 against the Newton's display at the end of its run.
 
 - The library is used by its C++ names through `dlsym`, with no Qt headers.

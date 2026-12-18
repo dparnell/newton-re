@@ -9,6 +9,19 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-17: The Move sleeps when the Newton does (branch rm_ghost_cleanup)
+
+- With xochitl stopped nobody held a wake lock, so off its charger the tablet
+  could suspend under the pen.  newton holds one now and lets go of it only
+  while the Newton is off (`remarkable/Slumber.cpp`; `docs/host-remarkable.md`,
+  "Sleep"); the lock screen stays on the glass; the power button is the Newton's
+  switch, and held it closes newton.  Checked with `epaperstub.py --sleep`.
+- A word's ink could stay invisible for seconds: the word before, recognised
+  and taken away inside the rectangle of the next stroke, was taken for
+  something dragged by the pen.  Only what goes lighter within 16 pixels of
+  the stroke counts now (`remarkable/HostWindow.cpp`); on the Move every word's
+  ink appeared at once (191 strokes, median 49 ms after the pen).
+
 ## 2026-12-17: The Move's panel without AppLoad (branch rm_ghost_cleanup)
 
 - newton can drive the Paper Pro Move's panel itself, through the tablet's
