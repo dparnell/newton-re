@@ -60,6 +60,7 @@ void	HostWindowPenMove(long x, long y);
 void	HostWindowPenUp(void);
 void	HostWindowPenDownFine(long x8, long y8);		// eighths of a display pixel
 void	HostWindowPenMoveFine(long x8, long y8);
+void	HostWindowCalibrated8(long x8, long y8, long* cx8, long* cy8);	// the pen calibration applied (HostTablet.h)
 void	HostWindowKey(long virtualKey, int down);
 void	HostWindowClosed(void);
 void	HostWindowThreadStarted(void);
@@ -455,6 +456,27 @@ Union(long* l, long* t, long* r, long* b, long left, long top, long right, long 
 	if (top < *t) *t = top;
 	if (right > *r) *r = right;
 	if (bottom > *b) *b = bottom;
+}
+
+
+// The pen overlay's point for a pen event at (x8, y8) (the display's
+// eighths): where the Newton will put its ink - the pen calibration (Align
+// Pen) applied, as the tablet driver applies it to each sample - in the
+// image's pixels.  The event's own place was used before: with a store's
+// calibration even a per cent off the factory's, the overlay and the
+// Newton's ink, the same at the left, lay apart by ten of the Move's dots at
+// the right, the overlay staying until the writing was tidied - every
+// stroke drawn twice (2026-12-18).
+static void
+OverlayPoint(long x8, long y8, long* X, long* Y)
+{
+	long cx8, cy8;
+	HostWindowCalibrated8(x8, y8, &cx8, &cy8);
+	if (cx8 < 0) cx8 = 0;
+	if (cy8 < 0) cy8 = 0;
+	if (cx8 > gWidth * 8 - 1) cx8 = gWidth * 8 - 1;
+	if (cy8 > gHeight * 8 - 1) cy8 = gHeight * 8 - 1;
+	gTurn.ImagePoint8(cx8, cy8, X, Y);
 }
 
 
@@ -1146,8 +1168,9 @@ WindowThread(void)
 					HostWindowPenDownFine(x8, y8);
 					if (penLog != nil)
 						fprintf(penLog, "%.0f 0 %.3f %.3f\n", Ms(std::chrono::steady_clock::now() - started), x8 / 8.0, y8 / 8.0);
-					penX = penDownX = event.x - originX;
-					penY = penDownY = event.y - originY;
+					OverlayPoint(x8, y8, &penX, &penY);
+					penDownX = penX;
+					penDownY = penY;
 					penDrawing = false;
 					strokeR = strokeL;
 					counts.fStrokes++;
@@ -1162,7 +1185,8 @@ WindowThread(void)
 						fprintf(penLog, "%.0f 1 %.3f %.3f\n", Ms(std::chrono::steady_clock::now() - started), x8 / 8.0, y8 / 8.0);
 					if (overlay)
 					{
-						long px = event.x - originX, py = event.y - originY;
+						long px, py;
+						OverlayPoint(x8, y8, &px, &py);
 						// not for a tap: only once the pen has moved two display pixels
 						if (!penDrawing && (labs(px - penDownX) >= 2 * gScale || labs(py - penDownY) >= 2 * gScale))
 						{

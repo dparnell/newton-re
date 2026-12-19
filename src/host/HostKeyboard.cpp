@@ -307,6 +307,13 @@ HostWindowPenMoveFine(long x8, long y8)
 	HostTabletRawPenMoveFine(x8, y8);
 }
 
+// where the Newton will put a window point, the pen calibration applied
+void
+HostWindowCalibrated8(long x8, long y8, long* cx8, long* cy8)
+{
+	HostTabletCalibrated8(x8, y8, cx8, cy8);
+}
+
 void
 HostWindowPenUp(void)
 {

@@ -544,7 +544,15 @@ What changed (`src/host/remarkable/HostWindow.cpp`):
   rather than the inker's 50 ms; the Newton's ink lands on top of it.  A
   tap draws nothing (only after two display pixels of movement); whatever
   the Newton did not ink - a drag across a button - is put back from its
-  display `NEWTON_RM_OVERLAY_HOLD` ms (400) after the pen lifts.
+  display `NEWTON_RM_OVERLAY_HOLD` ms (400) after the pen lifts.  Its
+  points go through the store's pen calibration (Align Pen) as the tablet
+  driver's samples do (`HostTabletCalibrated8`, then
+  `PanelTurn::ImagePoint8` back to the image): drawn at the pen's raw
+  place, with the Move's store calibrated about 1% narrower than the
+  factory's, the overlay and the Newton's ink matched at the left edge and
+  lay ~10 of the Move's dots apart at the right, the overlay staying until
+  the writing was tidied - every stroke drawn twice there (found and fixed
+  2026-12-18; Newton's own picture, `kill -USR2`, was clean).
 - **rmkit's pen** works: rmkit leaves `eraser` at -1 until a rubber or
   side-button event, so `eraser == 0` never held and no pen ever went
   down; and rmkit's reMarkable build turns the digitiser's axes for the

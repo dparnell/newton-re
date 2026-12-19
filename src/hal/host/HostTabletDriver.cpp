@@ -489,6 +489,25 @@ HostTabletRawPenMoveFine(long x8, long y8)
 
 
 void
+HostTabletCalibrated8(long x8, long y8, long* cx8, long* cy8)
+{
+	*cx8 = x8;
+	*cy8 = y8;
+	TMainTabletDriver* driver = gHostTabletDriver;
+	if (driver == nil || driver->fDoingCalibration)
+		return;
+	long rawX, rawY;
+	RawReading(x8, y8, &rawX, &rawY);
+	// (Convert's sums, in 16.16 pixels; read from another thread, the
+	// calibration at worst one Align Pen old)
+	double x = ((double) driver->fCalibration.fXScale * (double) rawX + (double) driver->fCalibration.fXOffset) / 65536.0;
+	double y = ((double) driver->fCalibration.fYScale * (double) rawY + (double) driver->fCalibration.fYOffset) / 65536.0;
+	*cx8 = lround(x * 8);
+	*cy8 = lround(y * 8);
+}
+
+
+void
 HostTabletRawPenUp(void)
 {
 	gRawDown.store(false);
