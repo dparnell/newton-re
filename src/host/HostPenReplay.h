@@ -5,7 +5,10 @@
 				of pen events (one a line, "milliseconds what x y" - what
 				0 down, 1 move, 2 up; x and y in display pixels), as the
 				reMarkable window writes it with NEWTON_RM_PENLOG
-				(host/remarkable/HostWindow.cpp), handed to the window's pen
+				(host/remarkable/HostWindow.cpp) and the Android window
+				with "Log handwriting" (HostPenRecord.h, whose pressure,
+				tilt and orientation after the fourth number and hovers,
+				what 3, are passed over), handed to the window's pen
 				shims at the times it was recorded at (HostWindowPostPen),
 				so the tablet driver samples it as it sampled the real one.
 				docs/host-remarkable.md, "Handwriting".

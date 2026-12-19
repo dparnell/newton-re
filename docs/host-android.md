@@ -239,6 +239,25 @@ only the last few minutes of that:
 `pen-<date>-<time>-<width>x<height>.log` is the reMarkable's pen log format,
 for `src/host/demo/penreplay.ns` at `--display <width>x<height>`;
 `words-<date>-<time>.log` is what each word was read as, on the same clock.
+
+The pen file keeps more than the Newton is given (2026-12-16, for training
+handwriting recognisers):
+
+- each point's **own time**, the motion event's (Android's event clock is
+  `CLOCK_MONOTONIC`, the steady clock the traces are stamped with), so the
+  points Android batches into one event keep their times - before, a batch's
+  points all had the time it was handled at, a dozen to a millisecond;
+- after x and y on a down or a move, the pen's **pressure** (0 to 1, as
+  Android reports it), its **tilt** from upright and its **orientation**
+  (radians): `ms what x y pressure tilt orientation`;
+- the stylus **near the glass** without touching it, `what` 3 (a hover),
+  with the same numbers (the Boox's pen is in range only about 0.1 s either
+  side of a touch).
+
+`HostPenReplay` reads the first four numbers of a line and passes hovers
+over, so old and new files play back the same.  (A finger's first points,
+held back until it has stayed down, keep four numbers.)  The Newton itself is still given a fixed pressure (the ROM's
+recognisers drop it anyway: `recognition/Stroke.cpp`).
 The directory is the application's own: other applications cannot read it, a
 computer allowed USB debugging can.  **Everything written while the switch is on
 is in it**, and the files stay until they are deleted.  The switch is off again
