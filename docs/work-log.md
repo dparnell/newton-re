@@ -52,6 +52,17 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-19: The Android application's files
+
+- An update of the application could go on booting from the old object
+  file: the copy in its private directory was replaced only when the size
+  differed, and the object file is padded, so that builds days apart are
+  all 5324800 bytes.  `AndroidMain.cpp` compares the bytes now, and writes
+  the new copy beside the old one and renames it.
+- The APK had no `english-words.bin`, so "Choose words that fit" had no
+  counts on Android.  `build_apk.py` packs it and the application copies
+  it out beside the object file, where `HostWordsFile` looks.
+
 ## 2026-12-19: Passwords kept out of every record of handwriting
 
 - "Log handwriting" gave a written password away in Rosetta's lines, and in
