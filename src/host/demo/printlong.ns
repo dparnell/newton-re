@@ -57,8 +57,8 @@ plPrint := func() begin
 					call waitFor with ("printlong: the printer chosen", func() not call plShows with (70, 80)
 							and StrEqual(userConfiguration.currentPrinter.name, kHostPrinter), func() begin
 						call tapAt with (226, 284);		// Print
-						call waitFor with ("printlong: Now or Later", func() call plShows with (207, 250), func() begin
-							call tapAt with (221, 256);	// Now
+						call waitFor with ("printlong: Now or Later", func() call plShows with (246, 275), func() begin
+							call tapAt with (260, 281);	// Now
 							// printed: three pages at least (what the note needs),
 							// and then no more for five seconds
 							local last := -1, since := 0;

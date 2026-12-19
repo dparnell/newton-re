@@ -1237,13 +1237,16 @@ FHitShape(RefArg /*rcvr*/, RefArg shape, RefArg x, RefArg y)
 
 // ROM 0x000dc844 FDrawShape
 // DrawShape(shape, style) on a view: drawn from the view's top left (a
-// slot of the ROM's root template, so every view has it).
+// slot of the ROM's root template, so every view has it), the scaler
+// forced on meanwhile.
 Ref
 FDrawShape(RefArg rcvr, RefArg shape, RefArg style)
 {
 	TView* view = FailGetView(rcvr);
 	Point origin = MakePoint(view->viewBounds.left, view->viewBounds.top);
+	long forced = TQDScaler::ForceScaling(1);
 	DrawShape(shape, style, origin);
+	TQDScaler::ForceScaling(forced);
 	return NILREF;
 }
 

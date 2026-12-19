@@ -181,6 +181,8 @@ FAbs(RefArg /*rcvr*/, RefArg a)
 
 
 // ROM 0x002b5890 FSignum
+// -1, 0 or 1, a real's as a real (Signum(-2.5) is -1.0).  A NaN's is -1.0:
+// it compares unordered, which the FPA's LT takes as less.
 Ref
 FSignum(RefArg /*rcvr*/, RefArg a)
 {
@@ -190,7 +192,7 @@ FSignum(RefArg /*rcvr*/, RefArg a)
 		return MAKEINT(v < 0 ? -1 : v > 0 ? 1 : 0);
 	}
 	double d = CoerceToDouble(a);
-	return MAKEINT(d < 0 ? -1 : d > 0 ? 1 : 0);
+	return MakeReal(d > 0 ? 1.0 : d >= 0 ? 0.0 : -1.0);
 }
 
 

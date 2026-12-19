@@ -1515,8 +1515,9 @@ TCursor::SoupRemoved(RefArg soup)
 
 
 // ROM 0x002cf64c SoupAdded__7TCursorFRC6RefVar
-// A soup joined the union: the info rebuilt when it has the index (and
-// tags index) the query needs; otherwise the cursor is invalid, missing
+// A soup joined the union: the info rebuilt and the cursor registered in
+// the soup, to hear of its changes, when it has the index (and tags
+// index) the query needs; otherwise the cursor is invalid, missing
 // an index.
 void
 TCursor::SoupAdded(RefArg soup)
@@ -1528,6 +1529,7 @@ TCursor::SoupAdded(RefArg soup)
 	&& (fTagsIndexes == nil || GetTagsIndexDesc(persistent) != NILREF))
 	{
 		RebuildInfo(false, -1);
+		RegisterInSoup(soup);
 		return;
 	}
 	fMissingIndex = 1;

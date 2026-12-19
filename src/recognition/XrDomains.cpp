@@ -761,7 +761,9 @@ TXrWordDomain::IXrWordDomain(TController* controller)
 // ROM 0x0024ea2c Dispose__13TXrWordDomainFv
 void
 TXrWordDomain::Dispose(void)
-{}
+{
+	TDomain::Dispose();
+}
 
 
 // ROM 0x0024eb28 Group__13TXrWordDomainFP5TUnitP8dInfoRec

@@ -261,7 +261,7 @@ FGestalt(RefArg /*rcvr*/, RefArg selector)
 	RefVar result;
 	TUGestalt gestalt;
 	if (!ISINT(selector))
-		return ExtendedGestalt(selector);		// the array form
+		return IsArray(selector) ? ExtendedGestalt(selector) : NILREF;
 	switch (RINT(selector))
 	{
 	case kGestalt_Version:

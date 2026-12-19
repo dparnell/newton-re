@@ -513,8 +513,8 @@ TNewtEventHandler::AECompletionProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEv
 // ROM 0x0030d53c IdleProc__17TNewtEventHandlerFP10TUMsgTokenPUlP7TAEvent
 // The idle timer's: the event made an 'idle one and handled as any 'newt
 // event is dispatched (the default port, the exception handler, the
-// delayed actions after, the busy box shown if it takes a second and
-// allowed again after).
+// delayed actions after and the screen lock released, the busy box shown
+// if it takes a second and allowed again after).
 void
 TNewtEventHandler::IdleProc(TUMsgToken* token, ULong* size, TAEvent* event)
 {
@@ -527,6 +527,7 @@ TNewtEventHandler::IdleProc(TUMsgToken* token, ULong* size, TAEvent* event)
 		((TNewtEvent*) event)->fType = kNewtIdleEvent;
 		AEHandlerProc(token, size, event);
 		RunDelayedActionProcs();
+		ReleaseScreenLock();
 	}
 	newton_catch_all
 	{

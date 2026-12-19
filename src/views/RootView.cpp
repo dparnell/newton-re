@@ -313,7 +313,7 @@ TRootView::CheckForCaretRemoval(void)
 // ROM 0x001b492c HandleKeyIn__9TRootViewFUlUcP5TView
 // A modifier key (shift, caps lock, option, control) on a soft keyboard:
 // the other registered keyboards that show the modifiers (flags bit 0)
-// are dirtied - the first one found.
+// are dirtied.
 void
 TRootView::HandleKeyIn(ULong keyCode, Boolean /*isDown*/, TView* keyboard)
 {
@@ -330,10 +330,7 @@ TRootView::HandleKeyIn(ULong keyCode, Boolean /*isDown*/, TView* keyboard)
 		{
 			TView* view = GetView(other);
 			if (view != nil)
-			{
 				view->Dirty(nil);
-				return;
-			}
 		}
 	}
 }

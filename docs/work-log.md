@@ -94,6 +94,170 @@ bugs and ROM bugs found on the way.
   mode, holding up the updates behind it on that connection: the modes go
   over connections of their own (`QTFBPanel::SendSlow`).
 
+## 2026-12-16: the ROM's calls against ours, function by function
+
+`tools/newton-rom/analysis/callcheck.py` (new), so that a mistake like
+the Newton Press -8009 bug (our `CorrectAnyBadStyleRuns` threw where the
+ROM never does; fixed on newton_press_fix, PR #11) is found without a
+test reaching it.  For each `// ROM` citation followed by a body, the
+ROM function's calls (BLs and tail-call Bs in its extent, the jump table
+resolved) are counted by callee name and compared with the calls in our
+body; differences are listed, the closest matches first.  On this tree
+(before the Newton Press fix) it flags `CorrectAnyBadStyleRuns` with
+Throw 1/2, ObjectFlags 1/2.  `tests/test_callcheck.py` checks the source
+side without the ROM.
+
+Most first-run differences were not mistakes, and the tool was taught
+each kind (from 6126 functions flagged down to 2248, of 13831):
+
+- the compiler's helpers and the exception machinery (`__rt_sdiv`,
+  `setjmp`, `AddExceptionHandler`), the RefVar helpers, `FixedMultiply`,
+  and the DDK's all-capital macros: left out;
+- one name in the ROM, another in ours (`GetFrameSlotRef`/`GetFrameSlot`,
+  `memcpy`/`BlockMove`, `memset`/`ZeroBytes`, `OutOfMemory`/`Throw`), and
+  our functions named otherwise than the ROM function they cite
+  (`ThrowOSErr` is `_OSErr`), learnt from the citations;
+- our own small helpers (`ThrowSoundErr`, `ThrowPipe`) where the ROM has
+  the code inline: looked into, two levels deep;
+- a catch block passing the exception on (`Throw(name, data,
+  destructor)`, the ROM's `NextHandler`), and `RefVar x(...)` (a variable,
+  not a call): not counted;
+- extra member calls in ours (may be virtual, which the ROM's BLs do not
+  show): not flagged;
+- the extent of a ROM function ends at the next symbol of any kind (the
+  next code symbol ran `BPNetEvaluate` into its tables).
+
+Marked but kept, sorted last: fewer calls in the ROM where its call
+follows a join (two of our calls merged into one, *join*), and more in
+the ROM where ours makes the call in a loop's test (compiled before the
+loop and again at its end, *loop*).
+
+Read against the ROM by hand, all harmless: `FSetUnion` (two `return
+Clone(..)` merged), `FindPageByValue` and `InsertHorizontalSpace` (one
+call of ours, a copy in each of two branches in the ROM), `SendPSHeader`,
+`ComputeArgFrame`, `RemoveExportTables`, `ParseFile` (loop tests),
+`FSoundOpen`/`ReadSeek`/`FSoundClose`/`UnionSoupAddTags` (our helpers;
+the tool fixed), `AreaInfoConfigure` (a variable named `remove`),
+`CleanUpDockerIfError`, `SlowGetFrameSlot` (rethrows).  Left to read:
+`docs/next-steps.md`, "The ROM's calls against ours".
+
+### 2026-12-17: the throw and error flags read, and the closest matches down to 0.90
+
+The flags with a difference in a throw or an error call at 80% agreement
+or more, and then every flag at 90% or more, read against the ROM.  What
+was really wrong, and is fixed:
+
+- **Stores.**  `GetStoreSizes` and `ReadStoreRootData` answer the store's
+  error, as the ROM's do, and their callers throw it (`MakeStoreObject`,
+  `StoreTotalSize`, `StoreUsedSize`, `StoreGetPasswordKey`,
+  `StoreSetPassword`); ours dropped it.  `Prescan` counts a symbol 5 and
+  nil 3, the ROM's estimate of an object's size.
+- **A host bug**: `TStoreObjectWriter`'s constructor had a check put between
+  an `if` and its `else`, so every object written made a new precedents
+  table and the shared one was never given back.
+- `TStoreWritePipe::Complete`: the ROM drops the compressor's `Flush`
+  error.  Ported, and fixed beside it (`ROM BUG (fixed)`).
+- `TParagraphView::HandleWord`: the ROM reads the spec's `insertOffset` and
+  `replaceChars` as raw Refs, four times too large.  Likewise.
+- `TParagraphView::HandleReplaceText`: the tab stops that came with the text
+  are taken also when the text removed had a tab and others are left.
+- `TSerialEndpoint::WaitForEvent` answers `MemError()` when its event cannot
+  be made.
+- `FIaAtWork` gives back the phrase it was matching when a parse is stopped.
+- `ExceptionNotify` also asks the frames heap for an array of 256 before it
+  goes on, as it asks the pointer heap for 1K.
+- `Gestalt` of neither an integer nor an array is nil; `FillPreconditions`
+  and `StorePackagesUnavailable` make the checks whose answers the ROM does
+  not use but which throw; `DoKeyEvent` sends the key help to the receiver
+  without a test of ours; `GetDisplayItem` answers the ROM's empty string.
+
+`BackupPackage` was marked as lacking its progress callback: the ROM never
+looks at it.  Gaps met that were marked already and stay: `GetHeapStats`'
+releasable memory, `DoNewtCTestCase`, `SCCPowerInit`, a RAM store
+compacting in place (`ChooseWorkingBlock`), `TICHandler::Send`.
+
+The tool learnt: inline helpers in our own headers; `DisposePtr` is
+`DisposPtr`; and three more marks, for differences that are ours to have -
+*virtual* (a name some class declares virtual: the ROM calls it through the
+vtable), *inline* (`ZeroBytes`, `SetRect`, `GetCString`, ...: written out in
+place by the ROM's compiler) and *fixed* (a function that fixes a ROM bug
+beside the ROM's behaviour).
+
+### 2026-12-17, later: unnamed functions, and down the list to 0.60
+
+The tool now knows the ROM's unnamed static functions (`mov ip, sp` and a
+push begins one): the function before ends there, they are compared
+themselves when cited, and calls to them are looked into two deep.  With
+that, 13843 functions are compared, 2007 differ, 965 of them with a
+difference not marked.  Nearly all at 0.86 and above were read; below
+that only those whose differing callee could change what the machine does.
+
+**Pop-up menus opened in the wrong place.**  `DoPopup` gave the picker an
+empty box at the view's corner plus the offset, and `TPickView::SetupForm`
+hung the menu under the box to make up for it.  In the ROM the box is the
+view's own (its outer bounds, when y is no integer), and a menu goes
+*beside* its button, level with it, or over the box at the offset given.
+Checked against the original ROM in Einstein: the Notepad's New, "i" and
+Action menus and the print slip's Now/Later all lie where ours now lie, to
+the pixel.  `DoPopup` with no items, or with popups inhibited, now sends
+the callback context its `pickCancelledScript`; over a modal dialog the
+popup is modal itself; it clones `canonicalPopup`; a nil callback context
+opens it too (only true does not).  `AdjustPopupInRect` answers whether it
+went above also when the menu fits on neither side.  The demos tap at
+fixed places, so those that pick from a menu were moved (walkthrough,
+walkthrough2, print*, soak, inetsetup, recordnote, monthoverview).
+
+Also fixed:
+
+- **Soups and cursors.**  A cursor is registered in a soup that joins its
+  union (`SoupAdded`): before, a cursor open when a card went in did not
+  hear of the changes in the card's soup.  The natives that write, make,
+  delete or resize a store object leave write protection to the store, and
+  writing a whole object (`StoreWriteWholeObject`) writes over it, its size
+  kept.  `EntryUndoChanges` uses `UncacheIfFaultBlock`.
+- **Views.**  A modifier key redraws every on-screen keyboard that shows the
+  modifiers, not the first (`TRootView::HandleKeyIn`); `GetView(context,
+  name)` searches from the root; `DrawShape` forces the scaler on.
+- **The newt world's idle** lets the screen lock go after the delayed
+  actions.
+- **Docking**: a password accepted on the retry marks the connection made.
+- **Handwriting**: `StrokePreprocess` gives back its strokes when it fails,
+  `NetPatternMultiCreate` the patterns it had made, `StrokeReInit` reads the
+  tablet's scale again.
+- **The journal** reports a replay's end to the test agent, whose report
+  without a text is an empty block.
+
+`HandleKeyIn` was a misreading with a pattern to it: a `return` put after a
+virtual call, where Ghidra ended the function (before `fix_virtual_calls`).
+The tool cannot see that kind when no other call differs.
+
+**The calls wholly missing, below 0.80** (and under 0.60): the 110
+functions without a comment that explains it where the ROM makes a call
+about an error, a lock, a disposal or a message and ours makes none.  Most
+are no mistake: our macros (`WREC_TRY`, `MUX_CALL`) and wrappers
+(`SendSoup`), the work done in line or under another name, or a gap noted
+elsewhere (the stroke queue's semaphore).  What was wrong, and is fixed:
+
+- **Signatures.**  `GetRandomSignature` drew from a fixed seed of the
+  host's, so the first card or soup made in any run had the signature of
+  the first in any other.  It now uses the machine's generator with a state
+  of its own, taken when the first store object is made (`gStores` + 8), as
+  the ROM does.  Those already on a store stay as they are.
+- `CPipe`'s seven scalar readers (`>>`) throw -2 when the pipe ends inside
+  the value; ours went on with rubbish.
+- `Signum` of a real answers a real (`Signum(-2.5)` is -1.0).
+- The inker's calibration seeds the machine's generator, not the host C
+  library's; `srand`'s seed is cut to the ROM's 32-bit word.  A boot on a
+  new store calibrates, so the seed goes through `GetMachineRandomSeed`
+  (`NEWTON_RANDOM_SEED` holds), and NewtHack's test, now in another
+  dungeon, takes a slanting walk up for a walk up; the Daleks tests seed
+  the generator just before the game deals its board.
+- `TStrXrDomain` and `TXrWordDomain` are disposed of (`TDomain::Dispose`).
+
+The ROM's rectangle code reads halfwords with unaligned word loads (`ldr r0,
+[sp, #2]` then `asr #16` is the halfword at 2, and without the shift the low
+half is the one at *0*): mind it when transcribing a Rect's arithmetic.
+
 ## 2026-12-15: Newton Press books open (branch newton_press_fix)
 
 - Books made with Newton Press (UNNA's *The Rime*, *The Heart of

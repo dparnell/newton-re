@@ -159,6 +159,7 @@ TStrXrUnit::SizeInBytes(void)
 void
 TStrXrDomain::Dispose(void)
 {
+	TDomain::Dispose();
 }
 
 

@@ -81,7 +81,7 @@ wtFirstHour := [
 	// 2 a Names card, typed in
 	call tapStep with ("Names", 100, 460, call isOpen with ('cardfile)),
 	call tapStep with ("New", 82, 416, func() call viewWithText with ("Person") or GetRoot():ChildViewFrames()[Length(GetRoot():ChildViewFrames()) - 1].viewClass = 91),
-	call tapStep with ("Person", 100, 358, func() GetKeyView() <> nil),
+	call tapStep with ("Person", 134, 373, func() GetKeyView() <> nil),
 	settleStep,
 	call keysStep with (kAnn),
 	call tapLineStep with ("the Last line", 150, 200),
@@ -152,10 +152,10 @@ wtFirstHour := [
 	// 5 a To Do
 	call tapStep with ("Show", 153, 424, func() call viewWithText with ("To Do List") or true),
 	settleStep,
-	call tapStep with ("To Do List", 170, 378, func() call findView with (GetRoot(), func(v) v.viewClass = 99)),
+	call tapStep with ("To Do List", 210, 393, func() call findView with (GetRoot(), func(v) v.viewClass = 99)),
 	call tapStep with ("New", 112, 424, func() true),
 	settleStep,
-	call tapStep with ("To Do Task", 150, 407, func() GetKeyView() <> nil),
+	call tapStep with ("To Do Task", 185, 422, func() GetKeyView() <> nil),
 	settleStep,
 	call keysStep with (kShopMilk),
 	call tapStep with ("close the task", 281, 345, func() call anyEntry with ("To do List", func(e) e.topics and Length(e.topics) > 0)),
@@ -223,7 +223,7 @@ wtFirstHour := [
 	settleStep,
 	call tapStep with ("the Fax button", 228, 304, func() true),		// Now or Later
 	settleStep,
-	call tapStep with ("Later", 232, 289, func() Length(call soupEntries with ("OutBox")) > 0),
+	call tapStep with ("Later", 261, 314, func() Length(call soupEntries with ("OutBox")) > 0),
 	func(done) begin
 		local items := call soupEntries with ("OutBox");
 		call wtCheck with ("route", Length(items) = 1, NumberStr(Length(items)) & " items in the Out Box");

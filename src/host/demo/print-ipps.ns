@@ -112,8 +112,8 @@ printNote := func() begin
 							and StrEqual(userConfiguration.currentPrinter.name, kIPPPrinter), func() begin
 						Print("print-ipps: chose " & userConfiguration.currentPrinter.name & "; expecting " & ippsExpect);
 						call tapAt with (226, 284);	// Print
-						call waitFor with ("print-ipps: Now or Later", func() call shows with (207, 250), func() begin
-							call tapAt with (221, 256);	// Now
+						call waitFor with ("print-ipps: Now or Later", func() call pickerUp with (), func() begin
+							call pickItem with ("Now");
 							call afterNow with ();
 						end, 20);
 					end, 20);

@@ -393,6 +393,7 @@ public:
 };
 
 extern TRootView*	gRootView;
+extern Ref			(*gFilterDialogProc)(RefArg context);	// FilterDialog, set by the newt world (views/ViewNatives.cpp)
 extern long			gModalCount;		// ROM 0x0c105524 gModalCount - how many modal dialogs are up				// 0x0c101a20
 extern RefStruct*	gSlotCacheTable;		// 0x0c10204c slotCacheRefs: the ROM keeps a pointer to the 34 slot symbols of Rslotcachetable; the host the array (SlotCacheRef)
 Ref			SlotCacheRef(long index);		// the slot symbol of a cache index

@@ -202,6 +202,7 @@ FIaAtWork(RefArg /*rcvr*/, RefArg progress)
 	RefVar result;
 	RefVar phrase;
 	RefVar found;
+	char* volatile ascii = nil;
 	newton_try
 	{
 		RefVar assistant(AssistantSlip());
@@ -218,9 +219,10 @@ FIaAtWork(RefArg /*rcvr*/, RefArg progress)
 			NSCall(RefVar(Rtickleiaprogress), progress);
 			if (NOTNIL(trimmed) && (long) ((ULong) Length(trimmed) / sizeof(UniChar) - 1) > 0)
 			{
-				char* ascii = NewASCIIString(trimmed);
+				ascii = NewASCIIString(trimmed);
 				found = MatchString(gTrie, ascii, info);
 				DisposPtr(ascii);
+				ascii = nil;
 				if (NOTNIL(found))
 				{
 					PhraseHitExt();
@@ -248,6 +250,8 @@ FIaAtWork(RefArg /*rcvr*/, RefArg progress)
 	}
 	newton_catch("evt.ex")
 	{
+		if (ascii != nil)
+			DisposPtr(ascii);
 		result = AllocateArray(RSSYMarray, 0);
 	}
 	end_try;
