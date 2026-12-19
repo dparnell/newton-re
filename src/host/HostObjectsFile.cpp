@@ -69,6 +69,31 @@ ProgramDirectory(const char* argv0, char* dir, size_t size)
 
 
 const char*
+HostWordsFile(const char* argv0, const char* objects)
+{
+	static const char kName[] = "english-words.bin";
+	const char* env = getenv("NEWTON_WORDS");
+	if (env != NULL && env[0] != 0)
+		return env;
+	static char path[4096];
+	char dir[4096];
+	const char* slash = objects != NULL ? strrchr(objects, '/') : NULL;
+	if (objects != NULL)
+	{
+		snprintf(path, sizeof(path), "%.*s%s", slash != NULL ? (int) (slash + 1 - objects) : 0, objects, kName);
+		if (IsFile(path))
+			return path;
+	}
+	ProgramDirectory(argv0, dir, sizeof(dir) - 64);
+	snprintf(path, sizeof(path), "%s%s", dir, kName);
+	if (dir[0] != 0 && IsFile(path))
+		return path;
+	snprintf(path, sizeof(path), "%s../%s", dir, kName);
+	return dir[0] != 0 && IsFile(path) ? path : NULL;
+}
+
+
+const char*
 HostDefaultObjectsFile(const char* argv0, const char* compiledIn)
 {
 	const char* env = getenv("NEWTON_OBJECTS");

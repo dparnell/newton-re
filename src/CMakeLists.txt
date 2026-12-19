@@ -84,6 +84,8 @@ set(NEWTON_ROM_BIN "${NEWTON_ROM_BUILD_DIR}/rom.bin")
 if(NOT DEFINED NEWTON_OBJECTS_FILE)
     set(NEWTON_OBJECTS_FILE "${CMAKE_BINARY_DIR}/romsrc-objects.bin")
 endif()
+# the word chooser's counts of English (recognition/WordChooser.h), beside it
+configure_file(recognition/data/english-words.bin ${CMAKE_BINARY_DIR}/english-words.bin COPYONLY)
 if(EXISTS "${NEWTON_ROM_BIN}" AND EXISTS "${NEWTON_ROM_IMAGE}")
     set(NEWTON_HAVE_ROM TRUE)
 else()

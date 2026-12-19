@@ -486,6 +486,7 @@ set(NEWTON_SOURCES
     recognition/WordEngines.cpp
     recognition/WordInfo.cpp
     recognition/WordList.cpp
+    recognition/WordChooser.cpp
     recognition/WordReader.cpp
     recognition/WordRecog.cpp
     recognition/WordRecognizer.cpp
@@ -2183,6 +2184,7 @@ set(NEWTON_GROUP_41_SOURCES
     recognition/WordEngines.cpp
     recognition/WordInfo.cpp
     recognition/WordList.cpp
+    recognition/WordChooser.cpp
     recognition/WordReader.cpp
     recognition/WordRecog.cpp
     recognition/WordRecognizer.cpp

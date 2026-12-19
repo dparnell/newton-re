@@ -23,6 +23,11 @@
 // (HostObjectsFileMissing) and stops.
 const char*	HostDefaultObjectsFile(const char* argv0, const char* compiledIn);
 
+// The word chooser's counts of English (recognition/WordChooser.h): NEWTON_WORDS
+// in the environment, or english-words.bin beside the file booted from, or
+// beside the program or in the directory above it.  nil when there is none.
+const char*	HostWordsFile(const char* argv0, const char* objects);
+
 // what to say when there is none: how to build the object file, and how to
 // boot a ROM image instead
 void		HostObjectsFileMissing(const char* program, const char* compiledIn);

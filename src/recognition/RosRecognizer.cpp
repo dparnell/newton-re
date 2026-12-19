@@ -23,6 +23,7 @@
 #include "Frames.h"
 #include "Interpreter.h"	// GetVariable
 #include "RecogTrace.h"
+#include "WordChooser.h"
 #include "WordReader.h"
 #include "host/HostPasswordForm.h"
 #include "UserTasks.h"		// Sleep
@@ -118,7 +119,7 @@ AreaTakesWords(void)
 }
 
 
-// Whether what is written may be a password: not for the host's reader
+// Whether what is written may be a password: not for the host's reader or the chooser
 static Boolean
 WritingPassword(void)
 {
@@ -575,6 +576,9 @@ RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 	// DEVIATION: the host's own reader, when the writer has it on, is shown
 	// the word too and its readings come first (WordReader.h)
 	WordReaderAnswer answer;
+	Boolean password = WritingPassword();
+	if (password)
+		ForgetWordBefore();
 	if (AskWordReader(self, target, words, scores, count, &answer))
 	{
 		const char* merged[kWordReaderMaxWords + 10];
@@ -584,6 +588,23 @@ RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 		long n = MergeReaderWords(&answer, words, scores, rescued ? 0 : (long) count, merged, mergedScores, kWordReaderMaxWords + 10);
 		for (long i = 0; rescued && i < n; i++)
 			mergedScores[i] = kWordReaderRescueScore;
+		self->AddRosettaWordsToInterpretation(target, (ULong) n, (char**) merged, mergedScores);
+	}
+	else if (UsingWordChooser() && !password && AreaTakesWords() && count > 0)
+	{
+		// DEVIATION: or the one of Rosetta's that fits the words around it
+		// best, when the writer has that on (WordChooser.h)
+		double start = RecogTraceMs();
+		char before[kWordReaderMaxLength];
+		snprintf(before, sizeof(before), "%s", WordBefore());
+		Boolean other = ChooseWord(words, scores, (long) count, answer.fWords[0], kWordReaderMaxLength);
+		if (RosTracing())
+			fprintf(stderr, "chooser: %.0f ms: \"%s\" %s \"%s\" after \"%s\", %.0f ms\n", RecogTraceMs(), words[0],
+					other ? "->" : "kept", answer.fWords[0], before, RecogTraceMs() - start);
+		answer.fCount = other ? 1 : 0;
+		const char* merged[kWordReaderMaxWords + 10];
+		UniChar mergedScores[kWordReaderMaxWords + 10];
+		long n = MergeReaderWords(&answer, words, scores, (long) count, merged, mergedScores, kWordReaderMaxWords + 10);
 		self->AddRosettaWordsToInterpretation(target, (ULong) n, (char**) merged, mergedScores);
 	}
 	else

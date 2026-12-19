@@ -66,6 +66,19 @@ bugs and ROM bugs found on the way.
   `recognition/RosRecognizer.cpp`; `IsPasswordView`, `recognition/Areas.cpp`);
   ctest `host.NewtonWordReader`.
 
+## 2026-12-17: choosing better among Rosetta's guesses
+
+- `recognition/WordChooser`: of the readings Rosetta gives for a word, and the
+  listed words a slip away from them, the one that fits best - by Rosetta's score, how common the word
+  is and how often it follows the word before - is written. A checkbox of the
+  Handwriting Recognition slip, off until set. On one writer's 475 words, 372
+  right became 412 (`docs/recognition/word-chooser.md`).
+- The counts of English (`src/recognition/data/english-words.bin`) are made by
+  `tools/recognition/wordcounts.py` from Tatoeba's sentences.
+- The slip's checkbox code serves two checkboxes now (`MakeReaderBox`).
+- Next: the word before taken from the text itself, so that a correction or
+  a moved caret counts; the Android and ESP32 builds.
+
 ## 2026-12-17: The Move sleeps when the Newton does (branch rm_ghost_cleanup)
 
 - With xochitl stopped nobody held a wake lock, so off its charger the tablet

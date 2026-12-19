@@ -339,7 +339,8 @@ if(APPLE AND NOT NEWTON_HOST_WINDOW STREQUAL "x11" AND Python3_FOUND)
     set(app_objects_copy "")
     set(app_objects_depends "")
     if(TARGET romsrc)
-        set(app_objects_copy COMMAND ${CMAKE_COMMAND} -E copy ${NEWTON_OBJECTS_FILE} ${app}/Contents/Resources/romsrc-objects.bin)
+        set(app_objects_copy COMMAND ${CMAKE_COMMAND} -E copy ${NEWTON_OBJECTS_FILE} ${app}/Contents/Resources/romsrc-objects.bin
+            COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/english-words.bin ${app}/Contents/Resources/english-words.bin)
         set(app_objects_depends ${NEWTON_OBJECTS_FILE})
     endif()
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/Newton.app.stamp
@@ -1730,6 +1731,14 @@ set_tests_properties(host.NewtonWordReader PROPERTIES TIMEOUT 300
                      ENVIRONMENT "NEWTON_TEST_WORDREADER=boox;NEWTON_TRACE_ROSETTA=1"
                      PASS_REGULAR_EXPRESSION "Test read [0-9]+ strokes as \"boox\". Rosetta \"to\": Test's taken.*wordreader: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|!!! Exception")
+
+# the word chooser (recognition/WordChooser.h) switched on there, and Rosetta's guesses shown to it
+add_test(NAME host.NewtonWordChooser COMMAND newton --display 320x480 --headless 200
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/wordchooser.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonWordChooser PROPERTIES TIMEOUT 300
+                     ENVIRONMENT "NEWTON_TRACE_ROSETTA=1"
+                     PASS_REGULAR_EXPRESSION "(chooser: [0-9]+ ms: \"to\" kept \"to\" after \"<s>\".*)(chooser: [0-9]+ ms: \"to\" kept \"to\" after \"<s>\".*)wordchooser: done, 0 failed"
+                     FAIL_REGULAR_EXPRESSION "chooser: [0-9]+ ms: [^\n]*after \"(to|not)\"|chooser: [0-9]+ ms: \"not|FAILED|waited in vain|!!! Exception")
 
 # "ton" and "to" written with the pen and read by Rosetta, the second at the first's caret (demo/write.ns)
 # the host's handwriting engines chosen in the Handwriting Recognition slip
