@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "HostDeveloper.h"
+#include "HostPasswordForm.h"
 #include "Frames.h"
 #include "ObjectHeap.h"
 #include "Interpreter.h"
@@ -69,6 +70,26 @@ FHostLoggingHandwriting(RefArg /*rcvr*/)
 }
 
 
+// HostPasswordForm(open) - a form with a password line opened, or closed:
+// nothing written is recorded while any is open (HostPasswordForm.h) ==> how many are
+static Ref
+FHostPasswordForm(RefArg /*rcvr*/, RefArg open)
+{
+	if (NOTNIL(open))
+		gHostPasswordForms++;
+	else if (gHostPasswordForms.load() > 0)
+		gHostPasswordForms--;
+	return MAKEINT(gHostPasswordForms.load());
+}
+
+// HostPasswordFormOpen() ==> whether one is
+static Ref
+FHostPasswordFormOpen(RefArg /*rcvr*/)
+{
+	return HostPasswordFormOpen() ? TRUEREF : NILREF;
+}
+
+
 void
 HostInstallDeveloper(void)
 {
@@ -77,6 +98,10 @@ HostInstallDeveloper(void)
 				 RefVar(MakeCFunction((void*) FHostLogHandwriting, 1, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostLoggingHandwriting")),
 				 RefVar(MakeCFunction((void*) FHostLoggingHandwriting, 0, nil)));
+	SetFrameSlot(functions, RefVar(Intern((char*) "HostPasswordForm")),
+				 RefVar(MakeCFunction((void*) FHostPasswordForm, 1, nil)));
+	SetFrameSlot(functions, RefVar(Intern((char*) "HostPasswordFormOpen")),
+				 RefVar(MakeCFunction((void*) FHostPasswordFormOpen, 0, nil)));
 	SetFrameSlot(functions, RefVar(Intern((char*) "HostDeveloperReportPath")),
 				 RefVar(MakeCFunction((void*) FHostDeveloperReportPath, 0, nil)));
 	newton_try

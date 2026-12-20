@@ -29,6 +29,9 @@
 							what newton prints meanwhile: the recognisers'
 							traces, what each word was read as.
 
+				Nothing the pen does is recorded while a form with a password
+				line is open (HostPasswordForm.h).
+
 				The milliseconds are the host's steady clock's, the one the
 				traces are stamped with, so a word read can be put beside its
 				strokes (docs/recognition/README.md, "Tracing a session").

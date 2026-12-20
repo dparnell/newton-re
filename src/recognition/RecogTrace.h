@@ -27,7 +27,7 @@ enum
 	kTraceInk		= 8			// ink: each stroke nobody read, and the words they are closed into
 };
 
-Boolean	RecogTracing(int which);		// that trace on now
+Boolean	RecogTracing(int which);		// that trace on now (none is while a password's form is open: host/HostPasswordForm.h)
 void	RecogTraceSwitch(Boolean on);	// all of them on or off (each environment variable's stays on)
 Boolean	RecogTraceSwitched(void);
 double	RecogTraceMs(void);				// now, on the host's steady clock

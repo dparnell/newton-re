@@ -52,6 +52,20 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-19: Passwords kept out of every record of handwriting
+
+- "Log handwriting" gave a written password away in Rosetta's lines, and in
+  the pen's strokes: the Boox's `pen-*.log`, and the reMarkable's, which is
+  kept in every session.  While the mail account's form is open none of them
+  records anything (`host/HostPasswordForm.h`, `docs/host-settings.md`
+  "Passwords").
+- A word read in a password line was also added to the writer's own words
+  (`AutoAdd`), as any unknown word is: the lines are `_noAutoAdd` now.
+- The machine's own reader (the Boox's) is not shown what is written in a
+  password line, or while the form is open (`WritingPassword`,
+  `recognition/RosRecognizer.cpp`; `IsPasswordView`, `recognition/Areas.cpp`);
+  ctest `host.NewtonWordReader`.
+
 ## 2026-12-17: The Move sleeps when the Newton does (branch rm_ghost_cleanup)
 
 - With xochitl stopped nobody held a wake lock, so off its charger the tablet

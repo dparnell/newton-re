@@ -6,7 +6,8 @@
 //       --display 320x480 --headless 200 --script src/host/demo/wordreader.ns
 //
 // After the Setup walk the checkbox is in the slip, not checked, and "to"
-// is read by Rosetta; checked, the next word is the reader's "boox";
+// is read by Rosetta; checked, the next word is the reader's "boox", but one
+// in a password's line is Rosetta's;
 // checked again, the one after is Rosetta's once more.  Each time the slip is
 // open, Cursive and Unistroke grey the checkbox and Printing brings it back.
 //
@@ -110,13 +111,32 @@ wrWrite := func(y, word, times, what, done) begin
   end, 30);
 end;
 
+// a word written in a password's line while the reader is on: Rosetta reads it
+wrPassword := func(done) begin
+  wrSlip := BuildContext({_proto: @179, viewBounds: {left: 20, top: 250, right: 300, bottom: 400}, viewJustify: 0,	// protoFloatNGo
+    stepChildren: [{_proto: @189, label: "Password", viewBounds: {left: 8, top: 20, right: 270, bottom: 60},	// protoLabelInputLine
+      viewJustify: 0, passwordLine: true, role: 'wrLine}]});
+  wrSlip:Open();
+  local line;
+  foreach child in wrSlip:ChildViewFrames() do if child.role = 'wrLine then line := child.entryLine;
+  local box := line:GlobalBox();
+  call penWriteWord with ("to", box.left + 10, box.bottom - 6);
+  IdleStrokes();
+  call waitFor with ("wordreader: the password read", func() StrFilled(line.text), func() begin
+    call wrCheck with ("a password is not shown to the reader", not StrPos(line.text, "boox", 0));
+    wrSlip:Close();
+    call done with ();
+  end, 30);
+end;
+
 call walkSetup with (name, func() begin
   call wrWrite with (200, "to", 1, "off, Rosetta reads", func()
     call wrSwitch with (nil, func()
       call wrWrite with (260, "boox", 1, "on, the reader reads", func()
-        call wrSwitch with (true, func()
-          call wrWrite with (320, "to", 2, "off again, Rosetta reads", func() begin
-            Print("wordreader: done, " & NumberStr(wrFailures) & " failed");
-            HostQuit();
-          end)))));
+        call wrPassword with (func()
+          call wrSwitch with (true, func()
+            call wrWrite with (320, "to", 2, "off again, Rosetta reads", func() begin
+              Print("wordreader: done, " & NumberStr(wrFailures) & " failed");
+              HostQuit();
+            end))))));
 end);

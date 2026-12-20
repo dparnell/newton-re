@@ -1109,12 +1109,30 @@
 		viewSetupFormScript: func() begin
 			local p := GetAppParams();
 			viewBounds := RelBounds(p.appAreaLeft, p.appAreaTop, p.appAreaWidth, p.appAreaHeight);
+			// (nothing written here is recorded: host/HostPasswordForm.h)
+			if not notRecorded then begin
+				notRecorded := true;
+				HostPasswordForm(true);
+			end;
 			inherited:?viewSetupFormScript();
 		end,
+		notRecorded: nil,
 
 		viewSetupDoneScript: func() begin
 			inherited:?viewSetupDoneScript();
+			// (nor learnt: a word read there is not added to the writer's own words)
+			foreach c in :ChildViewFrames() do
+				if c.passwordLine and c.entryLine then c.entryLine._noAutoAdd := true;
 			:Load(editing);
+		end,
+
+		viewQuitScript: func() begin
+			if notRecorded then begin
+				notRecorded := nil;
+				// (what was written last may still be being read)
+				AddDelayedCall(func() HostPasswordForm(nil), [], 2000);
+			end;
+			inherited:?viewQuitScript();
 		end,
 
 		Child: func(role) begin

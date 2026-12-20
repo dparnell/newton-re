@@ -24,6 +24,7 @@
 #include "Interpreter.h"	// GetVariable
 #include "RecogTrace.h"
 #include "WordReader.h"
+#include "host/HostPasswordForm.h"
 #include "UserTasks.h"		// Sleep
 
 #include <string.h>
@@ -101,6 +102,7 @@ RosTracing(void)
 // HOST ONLY (WordReader.h): what the area in force expects, as
 // AreaInfoConfigure made it of the field's input mask
 static unsigned int	gReaderAreaFlags = 0;
+static Boolean		gReaderPassword = false;	// ... and whether it is a password's
 
 // Whether words are written in the area: the field takes characters
 // (vCharsAllowed, 0x1000) or letters (vLettersAllowed, 0x4000), or is one
@@ -116,13 +118,21 @@ AreaTakesWords(void)
 }
 
 
+// Whether what is written may be a password: not for the host's reader
+static Boolean
+WritingPassword(void)
+{
+	return HostPasswordFormOpen() || gReaderPassword || CaretInPassword();
+}
+
+
 // The host's reader asked about the unit's strokes; the trace of both
 // readings is written here.  ==> whether its answer is to be used.
 static Boolean
 AskWordReader(TRosRecognizer* self, TWRecUnit* unit, char** words, UniChar* scores, ULong count,
 			  WordReaderAnswer* answer)
 {
-	if (!UsingHostWordReader() || !AreaTakesWords())
+	if (!UsingHostWordReader() || !AreaTakesWords() || WritingPassword())
 		return false;
 	// what Rosetta leaves as ink stays ink unless the reader finds a word there
 	Boolean ink = count == 0 || scores[0] >= kWordReaderInkScore;
@@ -720,9 +730,11 @@ TRosRecognizer::AreaInfoConfigure(Handle info, RefArg config)
 {
 	ULong mask = (ULong) RINT(RefVar(GetVariable(config, RSSYMinputmask, nil, false)));
 	long customs = CountCustomDictionaries(config);
+	Boolean password = NOTNIL(GetFrameSlot(config, RefVar(Intern((char*) "passwordLine"))));	// HOST ONLY (MakeArea)
 
 	HLock(info);
 	RosettaAreaInfo* area = (RosettaAreaInfo*) *info;
+	area->fPassword = password;
 
 	// the dictionaries this locale would rather the engine read by
 	// itself than be handed
@@ -923,6 +935,7 @@ TRosRecognizer::AreaInfoSetParameters(Handle info)
 	NewtonErr set = RosettaSetArea(area);
 	fLabel = area->fLabel;
 	gReaderAreaFlags = area->fFlags;		// HOST ONLY
+	gReaderPassword = area->fPassword;		// HOST ONLY
 	HUnlock(info);
 	if (set != noErr || values != noErr || classified != noErr)
 		Throw(exAbort, nil, nil);

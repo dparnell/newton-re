@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "HostPenRecord.h"
+#include "HostPasswordForm.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -144,6 +145,26 @@ main()
 			EXPECT(e[4].what == 2 && e[4].ms == 1030 && e[4].fields == 4);
 		}
 	}
+
+	// nothing while a password's form is open, nor the rest of a stroke begun then
+	fs::remove_all(dir);
+	fs::create_directories(dir);
+	HostPenRecordSwitch(true);
+	gHostPasswordForms++;
+	HostPenRecordHover(8, 8, 384, 512);
+	HostPenRecordDown(8, 8, 384, 512);
+	HostPenRecordMove(16, 16);
+	HostPenRecordUp();
+	HostPenRecordDown(24, 24, 384, 512);
+	gHostPasswordForms--;
+	HostPenRecordMove(32, 32);
+	HostPenRecordUp();
+	EXPECT(Files(dir, "pen-", ".log").empty());
+	HostPenRecordDown(40, 40, 384, 512);
+	HostPenRecordUp();
+	HostPenRecordSwitch(false);
+	upright = Files(dir, "pen-", "-384x512.log");
+	EXPECT(upright.size() == 1 && Read(upright[0]).size() == 2);
 
 	// on again at once: the first session's files are left as they were
 	HostPenRecordSwitch(true);

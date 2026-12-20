@@ -240,6 +240,9 @@ only the last few minutes of that:
 for `src/host/demo/penreplay.ns` at `--display <width>x<height>`;
 `words-<date>-<time>.log` is what each word was read as, on the same clock.
 
+Neither file has anything written while the mail account's form is open
+(`docs/host-settings.md`, "Passwords"): a session played back has a gap there.
+
 The pen file keeps more than the Newton is given (2026-12-16, for training
 handwriting recognisers):
 

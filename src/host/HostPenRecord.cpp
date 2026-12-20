@@ -10,6 +10,7 @@
 #include <chrono>
 #include <string>
 #include "HostPenRecord.h"
+#include "HostPasswordForm.h"
 #include <stdio.h>
 #include <time.h>
 
@@ -135,6 +136,9 @@ HostPenRecordDown(long x8, long y8, long width, long height, const HostPenSample
 	std::lock_guard<std::mutex> hold(gLock);
 	if (!gOn.load())
 		return;
+	gDown = false;
+	if (HostPasswordFormOpen())			// (the whole stroke left out: gDown)
+		return;
 	PenFileFor(width, height);
 	gDown = gPen != nullptr;
 	if (gDown)
@@ -160,7 +164,7 @@ HostPenRecordHover(long x8, long y8, long width, long height, const HostPenSampl
 	if (!gOn.load())
 		return;
 	std::lock_guard<std::mutex> hold(gLock);
-	if (!gOn.load() || gDown)			// (a hover reported in mid-stroke: not one)
+	if (!gOn.load() || gDown || HostPasswordFormOpen())	// (a hover reported in mid-stroke: not one)
 		return;
 	PenFileFor(width, height);
 	if (gPen != nullptr)

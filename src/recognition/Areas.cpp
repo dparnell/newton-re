@@ -524,6 +524,24 @@ ConfigureArea(TRecArea* area, RefArg config)
 }
 
 
+// HOST ONLY: whether what is written in the view is a password: it, or a
+// view it is in, has a `passwordLine` slot (comms/host/HostMail.ns).
+static Boolean
+IsPasswordView(TView* view)
+{
+	return view != nil && NOTNIL(RefVar(view->GetVar(RefVar(Intern((char*) "passwordLine")))));
+}
+
+
+// HOST ONLY: ... and whether the caret is in one, where writing done
+// elsewhere may go (the `remoteWriting` preference).
+Boolean
+CaretInPassword(void)
+{
+	return gRootView != nil && IsPasswordView(gRootView->fCaretView);
+}
+
+
 // ROM 0x00035484 MakeArea__FP11TControllerP5TViewUlRC6RefVar
 // The area for a view: its recognition configuration built (RecConfig.h),
 // the recognisers enabled in it, the domains that implies worked out, and
@@ -536,6 +554,8 @@ MakeArea(TController* controller, TView* view, ULong flags, RefArg config)
 	if (area != nil)
 	{
 		built = (view == nil) ? BuildRCProto(nil, built) : BuildRecConfig(view, flags);
+		if (IsPasswordView(view))
+			SetFrameSlot(built, RefVar(Intern((char*) "passwordLine")), RefVar(TRUEREF));	// HOST ONLY
 		SetUpArea(area, built);
 		controller->BuildGTypes(area);
 		ConfigureArea(area, built);
