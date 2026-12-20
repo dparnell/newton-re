@@ -51,6 +51,7 @@
 			local transport := GetRoot().|PhoneHome:Newton|;
 			if not transport then
 				return;
+			:WatchOnHook(transport);
 			transport:SetConfig('enableAutoUI, true);
 			if not transport:GetConfig('hostCellOffered) then begin
 				transport:SetConfig('hostCellOffered, true);
@@ -65,6 +66,19 @@
 				:Listen(transport, kListenTries);
 		end, nil);
 	end,
+
+	// DEVIATION (host addition): the ROM's EventOnHook cancels whatever call
+	// there is.  The last call's end is told a moment after it was hung up,
+	// and a call made in that moment was hung up by it
+	// (THostCellTool::ForgetLastCall cannot take back what is on its way): an
+	// on-hook is passed over while the module is dialling or in a call.  (Not
+	// while one rings: the last call is over then, and its end is to be heard.)
+	WatchOnHook: func(transport)
+		transport.EventOnHook := func() begin
+			local state := HostCellStatus().callState;
+			if state <> 'dialing and state <> 'active then
+				inherited:EventOnHook();
+		end,
 
 	// DEVIATION (host addition): waiting for calls started, and tried again
 	// when it fails.  The transport's Shutdown, after an endpoint that did not

@@ -52,6 +52,28 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-19: A call made just after another is no longer hung up by it
+
+ctest `host.NewtonPhoneCall` failed now and then in a full run ("the second
+call: waited in vain"), the Newton sending `AT+CHUP` right after the second
+`ATD`. 2026-12-11 had fixed one way this happens (`ForgetLastCall`: an end
+still queued in the comm tool when the next call is dialled); two were left:
+
+- The last call's end already on its way from the tool to the transport when
+  the next call is dialled. The ROM's `EventOnHook` cancels whatever call there
+  is. The host's provider now passes an on-hook over while the module is
+  dialling or in a call (`HostCell.ns`, `WatchOnHook`, DEVIATION).
+- The module telling the last call's end (`VOICE CALL: END`, `NO CARRIER`) only
+  while the next `ATD` waits for its answer: the engine took it for the new
+  call's. What comes before the answer is now the last call's
+  (`HostCellular.cpp`, `kRequestDial`).
+
+For the first, `HostCellularStatus` says dialling from the moment a call is
+asked for, not from when the engine's thread gets to it. Tests:
+`hal.Cellular` `TestRedial` (a module that tells the end late) and a redial in
+the same breath in `demo/phonecall.ns`; both fail on the old code. Tried
+against the pretend module only, not yet on a telephone.
+
 ## 2026-12-17: The Move sleeps when the Newton does (branch rm_ghost_cleanup)
 
 - With xochitl stopped nobody held a wake lock, so off its charger the tablet
