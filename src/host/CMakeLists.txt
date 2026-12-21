@@ -1710,6 +1710,16 @@ set_tests_properties(host.NewtonOverwrite PROPERTIES TIMEOUT 180
                      PASS_REGULAR_EXPRESSION "the page reads .too.: ok.*overwrite: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "FAILED|waited in vain")
 
+# the button bar's down arrow tapped as the pen taps it, held 150 ms
+# (demo/buttonbararrow.ns): Notes scrolls one note - the arrow's repeat while
+# held is paced (protoExtrasControlButton, DEVIATION); unpaced, a tap scrolled
+# past several notes (the reMarkable Move, 2026-12-21)
+add_test(NAME host.NewtonButtonBarArrow COMMAND newton --display 320x480 --headless 120
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/buttonbararrow.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonButtonBarArrow PROPERTIES TIMEOUT 180
+                     PASS_REGULAR_EXPRESSION "one tap, one note further[^\n]*: ok.*buttonbararrow: done, 0 failed"
+                     FAIL_REGULAR_EXPRESSION "FAILED|waited in vain")
+
 # the caret gestures on a line of writing, drawn with the pen
 # (demo/caretspace.ns): the join closes a space, a caret opens one, and a
 # caret with a tail opens an insert area that a word is written into, the

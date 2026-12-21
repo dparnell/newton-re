@@ -40,7 +40,7 @@ protoExtrasControlButton := {
 	// buttonPressedScript is sent repeatedly; lifting the pen there sends
 	// buttonClickScript. Returns true.
 	viewClickScript: func(unit) begin
-		local box, l2, top, hilited, l5, l6, y2, pt, l9, y, l11;
+		local box, l2, top, hilited, l5, l6, y2, pt, l9, y, l11, pressed, nextPress;
 		InkOff(unit);
 		clicker();
 		l2 := (box := self:GlobalBox()).left;
@@ -49,9 +49,21 @@ protoExtrasControlButton := {
 		RefreshViews();
 		hilited := iconPro.hilited;
 		l5 := true;
-		(repeat if l5 then begin
-					self:?buttonPressedScript()
-				end; l9 := (pt := GetPoint(finalXY, unit)).x; y := pt.y; if ((l9 <> l6) or (y <> y2)) then begin
+		// DEVIATION: the repeat paced, as abstractArrow's - the first press at
+		//  once, the next a third of a second later, then one every tenth
+		//  while the pen stays on the button.  The ROM's loop has no pacing:
+		//  each turn took the SA-110 long enough that a tap pressed once, but
+		//  the host runs a turn in well under a millisecond, and a tap of a
+		//  tenth of a second on the button bar's down arrow posted 14 scrolls
+		//  (Notes went past two notes into the last one's paper - the
+		//  reMarkable Move, 2026-12-21; ctest host.NewtonButtonBarArrow).
+		pressed := 0;
+		nextPress := Ticks();
+		(repeat if l5 and Ticks() >= nextPress then begin
+					self:?buttonPressedScript();
+					pressed := pressed + 1;
+					nextPress := Ticks() + (if pressed = 1 then 20 else 6)
+				end else Sleep(1); l9 := (pt := GetPoint(finalXY, unit)).x; y := pt.y; if ((l9 <> l6) or (y <> y2)) then begin
 					l11 := (PtInPicture((l9 - l2), (y - top), hilited) <> nil);
 					if (l5 <> l11) then begin
 							self:hilite(l11);

@@ -52,6 +52,23 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-21: A tap on the button bar's arrow scrolls once
+
+On the reMarkable Move a tap on the button bar's down arrow sometimes sent
+Notes past two notes into the last one's paper.  The Move's pictures (the
+Newton's own and the glass's) agreed, and a trace of each tap and scroll
+showed one tap of a tenth of a second making 14 scrolls.  The arrows are protoExtrasControlButtons, whose
+viewClickScript sends buttonPressedScript (PostCommand aeScrollDown) again and
+again until the pen lifts, with no pause: the SA-110 took long enough over a
+turn that a tap scrolled once, the host does a turn in well under a
+millisecond.  Paced now as abstractArrow's repeat already was (DEVIATION):
+once at once, again after 20 ticks, then every 6 while held.  ctest
+`host.NewtonButtonBarArrow` (`demo/buttonbararrow.ns`) taps it through the
+window's pen for 150 ms and wants one note further; unpaced it went two.
+On the way: "the line across the page does not make a note" was lines drawn
+in an empty note, which make another empty note that looks the same (the
+notes' times showed every line had made one).
+
 ## 2026-12-20: The Move's pen line drawn as the Newton's ink
 
 Writing on the reMarkable Move showed "a line, a gap, a line" until the
