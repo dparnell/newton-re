@@ -1166,6 +1166,13 @@ against the Newton's display at the end of its run.
   Newton's own is there, and the type folio).
 - `tools/remarkable/epaperstub.py` runs it on another host, with a stand-in
   for the library and the input devices: a tap, a stroke and the power button.
+  It passes when newton ends by itself, the glass is the Newton's display at
+  the end, and the pen's line put the Newton's ink there first (the ink not
+  sent again: "a line, a gap, a line", 2026-12-20).  ctest
+  `host.RemarkableEpaperStub` runs it in a build made with
+  `-DNEWTON_HOST_WINDOW=remarkable` for the computer itself (`build/rmhost`:
+  configured with the system's clang, `-DCMAKE_CXX_FLAGS="-isystem ..."` for
+  OpenSSL's headers where they are not installed).
 
 ## Battery life (2026-11-02)
 

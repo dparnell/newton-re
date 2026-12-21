@@ -1495,6 +1495,20 @@ set_tests_properties(host.NewtonHostSettings.kept PROPERTIES TIMEOUT 300
                      PASS_REGULAR_EXPRESSION "at boot beaming over the network on, kept on.*turned off, kept off.*docking on.*docking turned off.*docking turned on.*hostsettings: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception")
 
+# the reMarkable window run on this computer over a stand-in for the Move's
+# screen library and input devices (tools/remarkable/epaperstub.py): taps,
+# a stroke with the Marker, the glass the Newton's display at the end, the
+# pen's line drawn as the live ink - only in a build made with
+# -DNEWTON_HOST_WINDOW=remarkable for the computer it runs on (the stub,
+# C, compiled by the C++ compiler as C)
+if(NEWTON_HOST_WINDOW STREQUAL "remarkable" AND NOT CMAKE_CROSSCOMPILING AND Python3_FOUND)
+    add_test(NAME host.RemarkableEpaperStub
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/remarkable/epaperstub.py --newton $<TARGET_FILE:newton> --cc "${CMAKE_CXX_COMPILER} -x c"
+                     -o ${CMAKE_CURRENT_BINARY_DIR}/epaperstub -- --objects ${CMAKE_BINARY_DIR}/romsrc-objects.bin --display 318x564 --scale 3
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(host.RemarkableEpaperStub PROPERTIES TIMEOUT 240)
+endif()
+
 # the sums that turn the display onto the reMarkable's panel image
 # (remarkable/PanelTurn.h: no platform headers, so tested on every host)
 add_executable(test_PanelTurn remarkable/tests/test_PanelTurn.cpp)
