@@ -13,6 +13,8 @@
 #include "NameServer.h"
 #include "os600/kernel/host/TaskRuntime.h"
 #include "HostTablet.h"
+#include "Inker.h"				// gInker: the live ink's pen
+#include "Draw.h"				// InkerLineSpans
 #include "hal/host/HostPower.h"
 #include "power/host/HostPowerSwitch.h"
 #include "hal/host/Host.h"				// HostMonotonicNanoseconds
@@ -312,6 +314,50 @@ void
 HostWindowCalibrated8(long x8, long y8, long* cx8, long* cy8)
 {
 	HostTabletCalibrated8(x8, y8, cx8, cy8);
+}
+
+// the points of the Newton's samples, for a window drawing the pen's line
+// itself (HostTabletNextSample)
+void
+HostWindowKeepPenSamples(void)
+{
+	HostTabletKeepSamples();
+}
+
+int
+HostWindowNextPenSample(long* x8, long* y8, int* starts)
+{
+	Boolean s;
+	if (!HostTabletNextSample(x8, y8, &s))
+		return 0;
+	*starts = s ? 1 : 0;
+	return 1;
+}
+
+// the Newton's live ink, for a window drawing the pen's line as the ink
+// will be: the pen's size now (0: the stroke is not inked - a button, a
+// slider), and a segment's pixels on a display width x height
+// (InkerLineSpans; damaged: left, top, right, bottom)
+int
+HostWindowInkPen(void)
+{
+	return gInker != nil ? gInker->GetCurrentPenMode() : 0;
+}
+
+int
+HostWindowInkSpans(long fromH, long fromV, long toH, long toV, long pen, long width, long height,
+				   long* damaged, void (*span)(long y, long a, long b, void* context), void* context)
+{
+	Point from, to, size;
+	from.h = (short) fromH; from.v = (short) fromV;
+	to.h = (short) toH; to.v = (short) toV;
+	size.h = size.v = (short) pen;
+	Rect bounds, drawn;
+	SetRect(&bounds, 0, 0, (short) width, (short) height);
+	if (!InkerLineSpans(from, to, size, &bounds, &drawn, span, context))
+		return 0;
+	damaged[0] = drawn.left; damaged[1] = drawn.top; damaged[2] = drawn.right; damaged[3] = drawn.bottom;
+	return 1;
 }
 
 void

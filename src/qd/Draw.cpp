@@ -1235,14 +1235,39 @@ InkerLine(const Point from, const Point to, Rect* damaged, const Point pen)
 void
 InkerLine(const Point from, const Point to, Rect* damaged, const Point pen, const PixelMap* map)
 {
+	struct Ink { PixelMap* map; long black; };
+	Ink ink = { (PixelMap*) map, (1L << PixelMapDepth(map)) - 1 };
+	if (!InkerLineSpans(from, to, pen, &map->bounds, damaged, nil, nil))
+		return;
+	QDStartDrawing((PixelMap*) map, damaged);
+	InkerLineSpans(from, to, pen, &map->bounds, damaged,
+				   [](long y, long a, long b, void* context)
+				   {
+					   Ink* ink = (Ink*) context;
+					   for (long x = a; x < b; x++)
+						   SetPixel(ink->map, x, y, GetPixel(ink->map, x, y) | ink->black);
+				   }, &ink);
+	QDStopDrawing((PixelMap*) map, damaged);
+}
+
+
+// (host) InkerLine's rows without the drawing: what it inks within bounds,
+// each row's run [a, b) handed to span (none when span is nil: only
+// damaged worked out) - InkerLine's own arithmetic, so a host drawing the
+// pen's line ahead of the ink draws the very pixels the ink will
+Boolean
+InkerLineSpans(const Point from, const Point to, const Point pen, const Rect* bounds, Rect* damaged,
+			   void (*span)(long y, long a, long b, void* context), void* context)
+{
 	Rect box;
 	Pt2Rect(from, to, &box);
 	box.right = (short) (box.right + pen.h);
 	box.bottom = (short) (box.bottom + pen.v);
-	if (!RSect(damaged, 2, &map->bounds, &box))
-		return;
+	if (!RSect(damaged, 2, bounds, &box))
+		return false;
+	if (span == nil)
+		return true;
 	Rect clip = *damaged;
-
 	// The arithmetic below goes through Ports.h's ToFixed/AddFixed/
 	// ScaleFixed rather than the plain operators: every one of these
 	// numbers can be negative (a line drawn leftwards or upwards, a point
@@ -1298,9 +1323,6 @@ InkerLine(const Point from, const Point to, Rect* damaged, const Point pen, cons
 		}
 	}
 
-	long depth = PixelMapDepth(map);
-	long black = (1L << depth) - 1;
-	QDStartDrawing((PixelMap*) map, damaged);
 	for (long y = clip.top; y < clip.bottom; y++)
 	{
 		long a = left >> 16;
@@ -1309,10 +1331,10 @@ InkerLine(const Point from, const Point to, Rect* damaged, const Point pen, cons
 		long b = right >> 16;
 		if (b > clip.right)
 			b = clip.right;
-		for (long x = a; x < b; x++)
-			SetPixel((PixelMap*) map, x, y, GetPixel(map, x, y) | black);
+		if (a < b)
+			span(y, a, b, context);
 		left = AddFixed(left, slope);
 		right = AddFixed(right, slope);
 	}
-	QDStopDrawing((PixelMap*) map, damaged);
+	return true;
 }

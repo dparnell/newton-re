@@ -553,6 +553,28 @@ What changed (`src/host/remarkable/HostWindow.cpp`):
   lay ~10 of the Move's dots apart at the right, the overlay staying until
   the writing was tidied - every stroke drawn twice there (found and fixed
   2026-12-18; Newton's own picture, `kill -USR2`, was clean).
+  Since 2026-12-20 the line is drawn from the Newton's own samples
+  (`HostTabletNextSample`), not from each pen event: the Move's pen sends
+  four or five events to each of the Newton's 80 samples a second, and on a
+  quick, tight curve (the bottom of an e) the ink's straight pieces from
+  sample to sample cut across where the events' line went round - up to
+  2.25 display pixels apart, two lines with a gap until the writing was
+  tidied (seen on the glass with `kill -USR2`'s `panel-N-glass.pgm`).  The
+  line is now the ink's own, at most a sample's interval (12.5 ms) behind
+  the pen, and a lift too short for a sample to see (the Move's pen makes
+  some of 0-10 ms) is no break in it, as it is none in the ink.  A tap
+  still draws nothing: the pen's events decide whether the line is wanted.
+  And it is drawn as the ink is, pixel for pixel: the samples rounded as
+  the inker rounds them, joined by the inker's own line
+  (`InkerLineSpans`, which `InkerLine` uses) with the live ink's pen size
+  (nothing where it is 0: a button, a slider).  The Newton's ink then
+  finds every pixel already on the glass and is not sent (`PaintInk`
+  answers what went darker).  Sent anyway, a pixel or two wider than the
+  line, its update came over the line's while that was still under way on
+  the panel and left the dots at its edge paler: a line, a gap, a line
+  until the writing was tidied (2026-12-20: gone with
+  `NEWTON_RM_PEN_OVERLAY=0`; holding the ink 200 ms instead showed every
+  letter thicken after it was written).
 - **rmkit's pen** works: rmkit leaves `eraser` at -1 until a rubber or
   side-button event, so `eraser == 0` never held and no pen ever went
   down; and rmkit's reMarkable build turns the digitiser's axes for the
@@ -641,7 +663,11 @@ The window traces itself for this (`run.sh` turns both on):
   `NEWTON_RM_FRAME` (33).
 - `kill -USR2 <newton's pid>` writes the display as it is to
   `$NEWTON_RM_SNAPDIR/panel-N.pgm` (`/home/root/newton-data/`): what newton
-  handed the panel.
+  handed the panel; and, since 2026-12-20, `panel-N-glass.pgm`, the panel's
+  own image at its size (954 x 1692 on the Move at scale 3): what is on the
+  glass, the pen's line and the ink held while writing included - a
+  screenshot of the tablet, taken from the desk while someone writes
+  (`kill -USR2` in a loop over ssh).
 - A NewtonScript file at `/home/root/newton-data/script.ns` is run at boot
   (`--script`), for tests that need no hand.
 

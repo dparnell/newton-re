@@ -52,6 +52,30 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-20: The Move's pen line drawn as the Newton's ink
+
+Writing on the reMarkable Move showed "a line, a gap, a line" until the
+writing was tidied, anywhere on the screen.  Found with a new snapshot of the
+glass itself (`kill -USR2` also writes `panel-N-glass.pgm`, the panel's
+image) taken twice a second while the owner wrote, and the pen log: the pen
+line the window draws ahead of the Newton's ink followed every pen event,
+four or five to each of the Newton's 80 samples a second, one pixel wide,
+where the ink cuts a quick curve with straight pieces from sample to sample
+and is wider; and the ink's update over the line's, still under way on the
+panel, left the dots at its edge paler.  With the line off
+(`NEWTON_RM_PEN_OVERLAY=0`) the gaps were gone; holding the ink back 200 ms
+showed every letter thicken after it was written (taken out again).  Now the
+line is the live ink itself: the tablet driver keeps its samples' points
+(`HostTabletKeepSamples`, `HostTabletNextSample`), the window rounds them as
+the inker does and joins them with the inker's own line (`InkerLineSpans`,
+which `InkerLine` now uses) at the live ink's pen size (none at 0: a button,
+a slider), and the Newton's ink then finds every pixel already on the glass
+and is not sent (`PaintInk` answers what went darker).  A lift too short for
+a sample to see is no break in the line, as in the ink.  `epaperstub.py`:
+all 26 ink updates already on the glass; on the Move 1,422 in a session, and
+the owner saw no gaps and no thickening.  Tests: `qd.Draw`, the pen and ink
+ctests.
+
 ## 2026-12-20: The Move's writing tidied after half a second
 
 "Writing tidied" (the reMarkable's pen rest before what was written goes out

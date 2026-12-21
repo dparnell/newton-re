@@ -61,6 +61,11 @@ void	HostWindowPenUp(void);
 void	HostWindowPenDownFine(long x8, long y8);		// eighths of a display pixel
 void	HostWindowPenMoveFine(long x8, long y8);
 void	HostWindowCalibrated8(long x8, long y8, long* cx8, long* cy8);	// the pen calibration applied (HostTablet.h)
+void	HostWindowKeepPenSamples(void);						// HostTabletKeepSamples
+int		HostWindowNextPenSample(long* x8, long* y8, int* starts);	// HostTabletNextSample
+int		HostWindowInkPen(void);								// the live ink's pen size (0: none)
+int		HostWindowInkSpans(long fromH, long fromV, long toH, long toV, long pen, long width, long height,
+						   long* damaged, void (*span)(long y, long a, long b, void* context), void* context);	// InkerLineSpans
 void	HostWindowKey(long virtualKey, int down);
 void	HostWindowClosed(void);
 void	HostWindowThreadStarted(void);
@@ -155,7 +160,10 @@ HostWindowScreenChanged(void)
 
 	  kill -USR2 <newton>      the display as it is, written as
 	                           $NEWTON_RM_SNAPDIR/panel-N.pgm (default: the
-	                           working directory) - what newton handed the panel
+	                           working directory) - what newton handed the panel;
+	                           and the glass, panel-N-glass.pgm: the panel's
+	                           image at its own size, the pen's line and the ink
+	                           held while writing in it
 	  NEWTON_RM_TRACE=1        each update (waveform, rectangle) and, for each
 	                           stroke, how many pen events came, how fast, and
 	                           how long from a pen event to the update that
@@ -196,6 +204,27 @@ WriteSnapshot(const unsigned char* pixels)
 		fputc(255 - pixels[i], f);			// (the display's 0 is white; a PGM's 255 is)
 	fclose(f);
 	fprintf(stderr, "[host] reMarkable: wrote %s\n", path);
+	// and the glass: the panel's image, the pen's line and the ink held
+	// while writing in it, as shown (panel-N-glass.pgm, the panel's pixels)
+	if (gPanel == nil || gPanel->Pixels() == nil)
+		return;
+	snprintf(path, sizeof(path), "%s/panel-%d-glass.pgm", dir != nil ? dir : ".", sNumber);
+	f = fopen(path, "wb");
+	if (f == nil)
+		return;
+	const long width = gTurn.ImageWidth(), height = gTurn.ImageHeight();
+	const uint16_t* image = gPanel->Pixels();
+	const long rowWords = gPanel->RowWords();
+	fprintf(f, "P5\n%ld %ld\n255\n", width, height);
+	std::vector<unsigned char> row(width);
+	for (long y = 0; y < height; y++)
+	{
+		for (long x = 0; x < width; x++)
+			row[x] = (unsigned char) (((image[y * rowWords + x] >> 5) & 63) * 255 / 63);	// (RGB565's green)
+		fwrite(row.data(), 1, width, f);
+	}
+	fclose(f);
+	fprintf(stderr, "[host] reMarkable: wrote %s\n", path);
 }
 
 typedef std::chrono::steady_clock Clock;
@@ -219,6 +248,7 @@ struct PanelCounts
 	long	fCleaned = 0;				// of those, the ghosts cleared at a pause (GhostCleaner.h)
 	long	fOverlay = 0;
 	long	fStrokes = 0;
+	long	fInkOnGlass = 0;			// the Newton's ink not sent: the pen's line had put all of it there
 	long	fTouchPen = 0;				// touches that were the pen
 	long	fTouchRefusedWindow = 0;	// refused: the Marker down or just up, a second finger
 	long	fTouchRefusedGuard = 0;		// refused: the Marker in range, a palm (PalmGuard.h)
@@ -251,8 +281,8 @@ struct PanelCounts
 	}
 	void	Report(double seconds)
 	{
-		fprintf(stderr, "[rm] %.0f s: updates ink %ld ui %ld quick %ld content %ld, whole-screen %ld, waveform changes %ld, full refreshes %ld (%ld at a pause), pen overlay %ld, strokes %ld\n",
-				seconds, fUpdates[0], fUpdates[1], fUpdates[2], fUpdates[3], fWholeScreen, fModeChanges, fFullRefreshes, fCleaned, fOverlay, fStrokes);
+		fprintf(stderr, "[rm] %.0f s: updates ink %ld ui %ld quick %ld content %ld, whole-screen %ld, waveform changes %ld, full refreshes %ld (%ld at a pause), pen overlay %ld, strokes %ld, ink already on the glass %ld\n",
+				seconds, fUpdates[0], fUpdates[1], fUpdates[2], fUpdates[3], fWholeScreen, fModeChanges, fFullRefreshes, fCleaned, fOverlay, fStrokes, fInkOnGlass);
 		fprintf(stderr, "[rm] %.0f s: touches the pen %ld, refused %ld (the Marker down or just up, a second finger) and %ld (the Marker in range, a palm)\n",
 				seconds, fTouchPen, fTouchRefusedWindow, fTouchRefusedGuard);
 		if (fChangedFrames > 0)
@@ -421,26 +451,45 @@ enum { kChangedRectsSent = 8 };
 
 // The same, but only what is darker than the image already is: ink is added
 // and nothing taken away (a panel with a waveform for each update, while
-// something is being written)
-static void
-PaintInk(const unsigned char* pixels, long left, long top, long right, long bottom)
+// something is being written).  ==> false when nothing went darker, else
+// the display pixels that did, bounded in (*l, *t, *r, *b): only those are
+// to go to the glass.  The pen's line has put most of the ink there already
+// (the pen overlay, from the samples), and an update over dots whose own update is still
+// under way left them paler at its edge - a line, a gap, a line, until the
+// writing was tidied (2026-12-20: gone with the line off)
+static bool
+PaintInk(const unsigned char* pixels, long left, long top, long right, long bottom,
+		 long* l, long* t, long* r, long* b)
 {
 	uint16_t* image = gPanel->Pixels();
 	long rowWords = gPanel->RowWords();
+	*l = right; *t = bottom; *r = left; *b = top;
 	for (long y = top; y < bottom; y++)
 		for (long x = left; x < right; x++)
 		{
 			uint16_t pixel = PanelPixel(pixels[y * gWidth + x]);
 			long X, Y;
 			gTurn.Pixel(x, y, &X, &Y);
+			bool darker = false;
 			for (long j = 0; j < gScale; j++)
 				for (long i = 0; i < gScale; i++)
 				{
 					uint16_t& at = image[(Y + j) * rowWords + X + i];
 					if (pixel < at)
+					{
 						at = pixel;
+						darker = true;
+					}
 				}
+			if (darker)
+			{
+				if (x < *l) *l = x;
+				if (y < *t) *t = y;
+				if (x + 1 > *r) *r = x + 1;
+				if (y + 1 > *b) *b = y + 1;
+			}
 		}
+	return *r > *l;
 }
 
 
@@ -459,6 +508,19 @@ Union(long* l, long* t, long* r, long* b, long left, long top, long right, long 
 }
 
 
+// A point of the display (eighths of a pixel, calibrated: where the
+// Newton has its ink) in the image's pixels, kept on the display.
+static void
+ImagePointOf8(long x8, long y8, long* X, long* Y)
+{
+	if (x8 < 0) x8 = 0;
+	if (y8 < 0) y8 = 0;
+	if (x8 > gWidth * 8 - 1) x8 = gWidth * 8 - 1;
+	if (y8 > gHeight * 8 - 1) y8 = gHeight * 8 - 1;
+	gTurn.ImagePoint8(x8, y8, X, Y);
+}
+
+
 // The pen overlay's point for a pen event at (x8, y8) (the display's
 // eighths): where the Newton will put its ink - the pen calibration (Align
 // Pen) applied, as the tablet driver applies it to each sample - in the
@@ -472,52 +534,7 @@ OverlayPoint(long x8, long y8, long* X, long* Y)
 {
 	long cx8, cy8;
 	HostWindowCalibrated8(x8, y8, &cx8, &cy8);
-	if (cx8 < 0) cx8 = 0;
-	if (cy8 < 0) cy8 = 0;
-	if (cx8 > gWidth * 8 - 1) cx8 = gWidth * 8 - 1;
-	if (cy8 > gHeight * 8 - 1) cy8 = gHeight * 8 - 1;
-	gTurn.ImagePoint8(cx8, cy8, X, Y);
-}
-
-
-// The pen overlay's line: from (x0, y0) to (x1, y1) in the image's pixels,
-// black, scale pixels wide (one display pixel - the Newton's own ink),
-// straight into the panel's image.  ==> its rectangle, false if off it.
-static bool
-DrawPanelLine(long x0, long y0, long x1, long y1, long width, long imageWidth, long imageHeight,
-			  long* left, long* top, long* right, long* bottom)
-{
-	uint16_t* image = gPanel->Pixels();
-	long rowWords = gPanel->RowWords();
-	long dx = labs(x1 - x0), dy = labs(y1 - y0);
-	long sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
-	long err = dx - dy;
-	long l = imageWidth, t = imageHeight, r = 0, b = 0;
-	long x = x0, y = y0;
-	for (;;)
-	{
-		for (long j = 0; j < width; j++)
-			for (long i = 0; i < width; i++)
-			{
-				long px = x - width / 2 + i, py = y - width / 2 + j;
-				if (px < 0 || py < 0 || px >= imageWidth || py >= imageHeight)
-					continue;
-				image[py * rowWords + px] = 0;
-				if (px < l) l = px;
-				if (py < t) t = py;
-				if (px + 1 > r) r = px + 1;
-				if (py + 1 > b) b = py + 1;
-			}
-		if (x == x1 && y == y1)
-			break;
-		long e2 = 2 * err;
-		if (e2 > -dy) { err -= dy; x += sx; }
-		if (e2 < dx) { err += dx; y += sy; }
-	}
-	if (r <= l || b <= t)
-		return false;
-	*left = l; *top = t; *right = r; *bottom = b;
-	return true;
+	ImagePointOf8(cx8, cy8, X, Y);
 }
 
 
@@ -614,6 +631,8 @@ WindowThread(void)
 	// did not ink (a drag on a button) is put back from its display once the
 	// pen has been up NEWTON_RM_OVERLAY_HOLD ms
 	const bool overlay = EnvLong("NEWTON_RM_PEN_OVERLAY", 1) != 0;
+	if (overlay)
+		HostWindowKeepPenSamples();
 	// NEWTON_RM_PENLOG=<file>: every pen event the Newton is given, as
 	// "milliseconds what x y" in display pixels (what 0 down, 1 move, 2 up),
 	// for host/HostPenReplay.h to play back on another host
@@ -663,6 +682,11 @@ WindowThread(void)
 	// stroke has moved far enough to draw, what it has drawn, when to undo it
 	long penX = 0, penY = 0, penDownX = 0, penDownY = 0;
 	bool penDrawing = false;
+	// the line itself is drawn from the Newton's samples (HostTabletNextSample):
+	// whether this touch of the pen is to have it (it has moved, the screen
+	// is not locked), and the points not drawn yet - the last drawn first
+	bool lineWanted = false;
+	std::vector<std::pair<long, long>> linePoints;
 	long ovL = 0, ovT = 0, ovR = 0, ovB = 0;	// display pixels
 	auto ovRestoreAt = started;
 	bool ovPending = false;
@@ -840,6 +864,73 @@ WindowThread(void)
 			counts.Report(Ms(std::chrono::steady_clock::now() - started) / 1000.0);
 			lastReport = std::chrono::steady_clock::now();
 		}
+		// the pen's line: the Newton's live ink itself, drawn ahead of it -
+		// its samples as they are taken, rounded to the pixel as the inker
+		// rounds them, joined by the inker's own line (InkerLineSpans) with
+		// its pen, so the ink then finds every pixel already there and adds
+		// nothing (PaintInk: nothing sent).  Drawn from the pen's events
+		// instead, four or five to a sample and one pixel wide, the line
+		// went round a quick curve where the ink cut across, and the ink's
+		// update came over the line's still under way: a line, a gap, a
+		// line, until the writing was tidied (2026-12-20).  At most a
+		// sample's interval (12.5 ms) behind the pen; a lift no sample saw
+		// is no break in the ink and none in the line; nothing where the
+		// Newton inks nothing (a button, a slider: its pen size 0)
+		if (overlay)
+		{
+			long sx8, sy8;
+			int starts;
+			while (HostWindowNextPenSample(&sx8, &sy8, &starts))
+			{
+				const long h = (sx8 + 4) >> 3, v = (sy8 + 4) >> 3;	// (DrawInk's (x + 0x8000) >> 16)
+				if (starts)
+					linePoints.clear();
+				if (!linePoints.empty() && linePoints.back().first == h && linePoints.back().second == v)
+					continue;				// (a repeat is not inked again)
+				if (linePoints.size() >= 512)
+					linePoints.erase(linePoints.begin() + 1, linePoints.end() - 1);	// (a stroke not drawn yet, long held still: its ends kept)
+				linePoints.emplace_back(h, v);
+			}
+			const long pen = HostWindowInkPen();
+			if (lineWanted && !gLocked.load() && pen > 0 && linePoints.size() > 1)
+			{
+				struct Dots { uint16_t* image; long rowWords; };
+				Dots dots = { gPanel->Pixels(), gPanel->RowWords() };
+				for (size_t i = 1; i < linePoints.size(); i++)
+				{
+					long d[4];
+					if (!HostWindowInkSpans(linePoints[i - 1].first, linePoints[i - 1].second, linePoints[i].first, linePoints[i].second,
+											pen, gWidth, gHeight, d,
+											[](long y, long a, long b, void* context)
+											{
+												Dots* dots = (Dots*) context;
+												for (long x = a; x < b; x++)
+												{
+													long X, Y;
+													gTurn.Pixel(x, y, &X, &Y);
+													for (long j = 0; j < gScale; j++)
+														for (long k = 0; k < gScale; k++)
+															dots->image[(Y + j) * dots->rowWords + X + k] = 0;	// (black)
+												}
+											}, &dots))
+						continue;
+					long L, T, R, B;
+					gTurn.Rect(d[0], d[1], d[2], d[3], &L, &T, &R, &B);
+					send(L, T, R, B, policy == kWaveUI ? kRefreshUI : kRefreshInk);
+					counts.fOverlay++;
+					Union(&ovL, &ovT, &ovR, &ovB, d[0], d[1], d[2], d[3]);
+					Union(&strokeL, &strokeT, &strokeR, &strokeB, d[0], d[1], d[2], d[3]);
+				}
+				linePoints.erase(linePoints.begin(), linePoints.end() - 1);
+				if (!gPenDown.load() && ovR > ovL)
+				{
+					// (a stroke's last samples, after the pen lifted: undone
+					// with the rest)
+					ovPending = true;
+					ovRestoreAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(overlayHoldMs);
+				}
+			}
+		}
 		while (gSnapshotsAsked.load() > 0 && pixels != nil)
 		{
 			gSnapshotsAsked.fetch_sub(1);
@@ -970,7 +1061,14 @@ WindowThread(void)
 						trace.Updated("held", l, t, r, b);
 						continue;
 					}
-					PaintInk(shown, l, t, r, b);
+					long dl, dt, dr, db;
+					if (!PaintInk(shown, l, t, r, b, &dl, &dt, &dr, &db))
+					{
+						counts.fInkOnGlass++;
+						trace.Updated("on the glass", l, t, r, b);
+						continue;
+					}
+					l = dl; t = dt; r = dr; b = db;
 				}
 				else
 					each = paint(shown, l, t, r, b, how);
@@ -1172,6 +1270,7 @@ WindowThread(void)
 					penDownX = penX;
 					penDownY = penY;
 					penDrawing = false;
+					lineWanted = false;
 					strokeR = strokeL;
 					counts.fStrokes++;
 				}
@@ -1212,16 +1311,7 @@ WindowThread(void)
 						}
 						else if (penDrawing)
 						{
-							long rl, rt, rr, rb;
-							if (DrawPanelLine(penX, penY, px, py, gScale, imageWidth, imageHeight, &rl, &rt, &rr, &rb))
-							{
-								send(rl, rt, rr, rb, policy == kWaveUI ? kRefreshUI : kRefreshInk);
-								counts.fOverlay++;
-								long dl, dt, dr, db;
-								gTurn.DisplayRect(rl, rt, rr, rb, &dl, &dt, &dr, &db);
-								Union(&ovL, &ovT, &ovR, &ovB, dl, dt, dr, db);
-								Union(&strokeL, &strokeT, &strokeR, &strokeB, dl, dt, dr, db);
-							}
+							lineWanted = true;			// (drawn from the samples)
 							penX = px;
 							penY = py;
 						}

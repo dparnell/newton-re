@@ -57,6 +57,16 @@ void	HostTabletRawPenUp(void);
 // on each other.  The point unchanged when there is no driver yet or Align
 // Pen is under way.
 void	HostTabletCalibrated8(long x8, long y8, long* cx8, long* cy8);
+// The points the Newton's samples put the pen at (eighths of a display
+// pixel, the calibration applied), in the order they are taken - for a
+// host that draws the pen's line itself ahead of the Newton's ink (the
+// reMarkable's pen overlay): drawn as straight pieces from sample to
+// sample, the line is the Newton's own, its corners cut where the ink's
+// are, and a lift too short for a sample to see no break in it.  Kept only
+// once asked for; `starts` marks a stroke's first point, and the first
+// after any the host fell too far behind to be kept.  One reader.
+void	HostTabletKeepSamples(void);
+Boolean	HostTabletNextSample(long* x8, long* y8, Boolean* starts);
 void	HostTabletRawTap(long x, long y, ULong milliseconds);	// down at (x, y) for so long, then up
 // A scripted tap's press and release (HostTabletRawTap, and the calibration
 // targets' taps) handed to this instead of put on the panel straight away,

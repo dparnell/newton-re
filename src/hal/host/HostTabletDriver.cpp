@@ -120,6 +120,35 @@ static std::atomic<ULong>	gTapReads(0);		// the pen-down samples the calibration
 static ULong				gTapReadsAtDown;
 static Int64				gTapGiveUpAt;
 
+// the samples' points kept for HostTabletNextSample: written by the
+// sampling interrupt, read by one host thread (the window's)
+struct SamplePoint { long x8, y8; Boolean starts; };
+const unsigned				kSamplePoints = 256;		// (three seconds of samples)
+static SamplePoint			gSamplePoints[kSamplePoints];
+static std::atomic<unsigned>	gSamplesWritten(0), gSamplesRead(0);
+static std::atomic<bool>	gKeepSamples(false);
+static Boolean				gSampleStarts = true;		// (the interrupt's) the next point kept starts a line
+
+// a sample word's point kept (the word packs x and y in eighths of a
+// pixel: Convert); none to spare - the reader fallen behind - and the
+// line starts again after the gap
+static void
+KeepSample(ULong32 word)
+{
+	unsigned w = gSamplesWritten.load(std::memory_order_relaxed);
+	if (w - gSamplesRead.load(std::memory_order_acquire) >= kSamplePoints)
+	{
+		gSampleStarts = true;
+		return;
+	}
+	SamplePoint& p = gSamplePoints[w % kSamplePoints];
+	p.x8 = (long) (word >> 18);
+	p.y8 = (long) ((word >> 4) & 0x3fff);
+	p.starts = gSampleStarts;
+	gSampleStarts = false;
+	gSamplesWritten.store(w + 1, std::memory_order_release);
+}
+
 // the calibration screen's targets (TInker::GetRawPoint tells them)
 static std::atomic<bool>	gAutoCalibrate(false);
 void	(*gHostTabletTapHook)(long x, long y, Boolean down) = nil;
@@ -412,6 +441,7 @@ TMainTabletDriver::Sample(void)
 	{
 		TBCInsertTabletSample(kTabletPenDown, Now());
 		fPenInBuffer = true;
+		gSampleStarts = true;
 		fState = kTabletStatePenDown;
 		TBCWakeUpInkerFromInterrupt(0);
 	}
@@ -419,7 +449,15 @@ TMainTabletDriver::Sample(void)
 	{
 		long rawX, rawY;
 		RawReading(gRawX.load(), gRawY.load(), &rawX, &rawY);
-		TBCInsertTabletSample(Convert(rawX, rawY), 0);
+		ULong word = Convert(rawX, rawY);
+		TBCInsertTabletSample(word, 0);
+		if (gKeepSamples.load(std::memory_order_relaxed))
+		{
+			if (fDoingCalibration)
+				gSampleStarts = true;			// (the word is the raw pair: no point)
+			else
+				KeepSample((ULong32) word);
+		}
 	}
 	if (!gRawDown.load() && fPenInBuffer)
 	{
@@ -504,6 +542,28 @@ HostTabletCalibrated8(long x8, long y8, long* cx8, long* cy8)
 	double y = ((double) driver->fCalibration.fYScale * (double) rawY + (double) driver->fCalibration.fYOffset) / 65536.0;
 	*cx8 = lround(x * 8);
 	*cy8 = lround(y * 8);
+}
+
+
+void
+HostTabletKeepSamples(void)
+{
+	gKeepSamples.store(true);
+}
+
+
+Boolean
+HostTabletNextSample(long* x8, long* y8, Boolean* starts)
+{
+	unsigned r = gSamplesRead.load(std::memory_order_relaxed);
+	if (r == gSamplesWritten.load(std::memory_order_acquire))
+		return false;
+	const SamplePoint& p = gSamplePoints[r % kSamplePoints];
+	*x8 = p.x8;
+	*y8 = p.y8;
+	*starts = p.starts;
+	gSamplesRead.store(r + 1, std::memory_order_release);
+	return true;
 }
 
 
