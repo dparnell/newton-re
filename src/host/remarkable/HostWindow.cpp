@@ -102,7 +102,7 @@ static std::atomic<int>		gWaveform(-1);
 static std::atomic<int>		gWindows(getenv("NEWTON_RM_WINDOWS") != nil ? atoi(getenv("NEWTON_RM_WINDOWS")) : 0);
 // and how long the pen rests before what was written is tidied (ms,
 // NEWTON_RM_INK_REST)
-static std::atomic<long>	gInkRest(getenv("NEWTON_RM_INK_REST") != nil ? atol(getenv("NEWTON_RM_INK_REST")) : 1500);
+static std::atomic<long>	gInkRest(getenv("NEWTON_RM_INK_REST") != nil ? atol(getenv("NEWTON_RM_INK_REST")) : 500);
 // the Newton's own animations (off, a window is shown once, when it is
 // drawn), and a button turning black under a quick tap
 static std::atomic<bool>	gAnimations(getenv("NEWTON_RM_ANIMATIONS") != nil && atoi(getenv("NEWTON_RM_ANIMATIONS")) != 0);

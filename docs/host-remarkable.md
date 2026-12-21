@@ -1105,7 +1105,7 @@ strips had not: there the ink lay still for 1.5 s and went in one update.  The
 Newton draws its own ink over the window's line 50 ms behind, which took away
 the line's edges in the pen's waveform, and it takes recognised words away
 while the next is being written.  Now, from a stroke's beginning until the pen
-has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 1500 ms),
+has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 500 ms; 1500 until 2026-12-20),
 the glass is only added to (`PaintInk`); what the Newton takes away is held,
 and all of it goes out at the end in one update in the quality waveform.  A
 window opened over the writing, or something dragged by the pen, does not wait;

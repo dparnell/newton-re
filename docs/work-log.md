@@ -52,6 +52,13 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-20: The Move's writing tidied after half a second
+
+"Writing tidied" (the reMarkable's pen rest before what was written goes out
+in the quality waveform, `NEWTON_RM_INK_REST`) is half a second by default,
+not 1.5 s: tried at 0.5 s on the Move, the ink cleared sooner after the pen
+stopped, and the owner preferred it.
+
 ## 2026-12-18: The pen overlay follows the pen calibration
 
 - On the Move the live ink thickened towards the right of the screen
