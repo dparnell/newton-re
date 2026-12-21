@@ -9,6 +9,8 @@
 //      the ROM's busy picture at the top middle of the display; hidden
 //      again (-1): the screen as it was - both seen within the one event,
 //      since the busy box is taken away when an event ends
+//   4. the user's pen size reaches the inker (SetInkerPenSize, the inker's
+//      commands 12-16): the next stroke's live ink as thick as chosen
 //   3. an event lasting more than a second shows the busy box by itself
 //      (the newt world's dispatch asks for it in a second, 0x36) and it
 //      goes when the event is over (0x35)
@@ -109,7 +111,45 @@ inkStep := func() begin
 		call liveCheck with ("nothing beside it", ScreenPixel(165, 260) >= 128);
 		PenUp();
 		IdleStrokes();
-		AddDelayedCall(busyStep, nil, 500);
+		AddDelayedCall(sizeStep, nil, 500);
+	end, 20);
+end;
+
+// the line's thickness along x0..x1 near row y: the fewest dark pixels in a
+// column (a level stroke may step a row after the calibration: where it
+// steps, a column has more)
+inkRows := func(x0, x1, y) begin
+	local fewest := 99;
+	for x := x0 to x1 do begin
+		local n := 0;
+		for i := y - 3 to y + 8 do
+			if ScreenPixel(x, i) < 128 then n := n + 1;
+		if n < fewest then fewest := n;
+	end;
+	fewest;
+end;
+
+// 4. a level stroke drawn at each size: the live ink as many rows thick
+sizeSizes := [4, 1];
+sizeStep := func() begin
+	local size := sizeSizes[0];
+	local y := 300 + size * 10;
+	call liveCheck with ("SetInkerPenSize(" & NumberStr(size) & ") answers nil", SetInkerPenSize(size) = nil);
+	PenDown(60, y);
+	for i := 1 to 15 do
+		PenMove(60 + i * 10, y);
+	call waitFor with ("liveink: the live ink at size " & NumberStr(size), func() ScreenPixel(150, y) < 128, func() begin
+		local rows := call inkRows with (100, 180, y);
+		call liveCheck with ("the live ink " & NumberStr(rows) & " rows thick at size " & NumberStr(size), rows = size);
+		PenUp();
+		IdleStrokes();
+		sizeSizes := ArrayMunger(sizeSizes, 0, 1, nil, 0, 0);
+		if Length(sizeSizes) > 0 then
+			AddDelayedCall(sizeStep, nil, 500)
+		else begin
+			SetInkerPenSize(GetUserConfig('userPenSize));
+			AddDelayedCall(busyStep, nil, 500);
+		end;
 	end, 20);
 end;
 
