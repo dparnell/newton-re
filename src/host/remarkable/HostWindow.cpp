@@ -508,19 +508,6 @@ Union(long* l, long* t, long* r, long* b, long left, long top, long right, long 
 }
 
 
-// A point of the display (eighths of a pixel, calibrated: where the
-// Newton has its ink) in the image's pixels, kept on the display.
-static void
-ImagePointOf8(long x8, long y8, long* X, long* Y)
-{
-	if (x8 < 0) x8 = 0;
-	if (y8 < 0) y8 = 0;
-	if (x8 > gWidth * 8 - 1) x8 = gWidth * 8 - 1;
-	if (y8 > gHeight * 8 - 1) y8 = gHeight * 8 - 1;
-	gTurn.ImagePoint8(x8, y8, X, Y);
-}
-
-
 // The pen overlay's point for a pen event at (x8, y8) (the display's
 // eighths): where the Newton will put its ink - the pen calibration (Align
 // Pen) applied, as the tablet driver applies it to each sample - in the
@@ -534,7 +521,11 @@ OverlayPoint(long x8, long y8, long* X, long* Y)
 {
 	long cx8, cy8;
 	HostWindowCalibrated8(x8, y8, &cx8, &cy8);
-	ImagePointOf8(cx8, cy8, X, Y);
+	if (cx8 < 0) cx8 = 0;
+	if (cy8 < 0) cy8 = 0;
+	if (cx8 > gWidth * 8 - 1) cx8 = gWidth * 8 - 1;
+	if (cy8 > gHeight * 8 - 1) cy8 = gHeight * 8 - 1;
+	gTurn.ImagePoint8(cx8, cy8, X, Y);
 }
 
 
@@ -874,8 +865,10 @@ WindowThread(void)
 		// update came over the line's still under way: a line, a gap, a
 		// line, until the writing was tidied (2026-12-20).  At most a
 		// sample's interval (12.5 ms) behind the pen; a lift no sample saw
-		// is no break in the ink and none in the line; nothing where the
-		// Newton inks nothing (a button, a slider: its pen size 0)
+		// is no break in the ink and none in the line; nothing while the
+		// Newton inks nothing (its pen size 0: the stroke world has had the
+		// inker stop, InkerOff).  What a pass draws goes to the glass as one
+		// update
 		if (overlay)
 		{
 			long sx8, sy8;
@@ -896,6 +889,7 @@ WindowThread(void)
 			{
 				struct Dots { uint16_t* image; long rowWords; };
 				Dots dots = { gPanel->Pixels(), gPanel->RowWords() };
+				long dl = 0, dt = 0, dr = 0, db = 0;	// (display pixels)
 				for (size_t i = 1; i < linePoints.size(); i++)
 				{
 					long d[4];
@@ -914,12 +908,16 @@ WindowThread(void)
 												}
 											}, &dots))
 						continue;
+					Union(&dl, &dt, &dr, &db, d[0], d[1], d[2], d[3]);
+				}
+				if (dr > dl)
+				{
 					long L, T, R, B;
-					gTurn.Rect(d[0], d[1], d[2], d[3], &L, &T, &R, &B);
+					gTurn.Rect(dl, dt, dr, db, &L, &T, &R, &B);
 					send(L, T, R, B, policy == kWaveUI ? kRefreshUI : kRefreshInk);
 					counts.fOverlay++;
-					Union(&ovL, &ovT, &ovR, &ovB, d[0], d[1], d[2], d[3]);
-					Union(&strokeL, &strokeT, &strokeR, &strokeB, d[0], d[1], d[2], d[3]);
+					Union(&ovL, &ovT, &ovR, &ovB, dl, dt, dr, db);
+					Union(&strokeL, &strokeT, &strokeR, &strokeB, dl, dt, dr, db);
 				}
 				linePoints.erase(linePoints.begin(), linePoints.end() - 1);
 				if (!gPenDown.load() && ovR > ovL)

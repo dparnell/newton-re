@@ -1205,6 +1205,20 @@ InkerLine(const Point from, const Point to, Rect* damaged, const Point pen)
 }
 
 
+static void	InkerRows(const Point from, const Point to, const Point pen, const Rect* box, const Rect* clip,
+						  void (*span)(long y, long a, long b, void* context), void* context);
+
+// the segment's box, grown by the nib, cut to bounds: ==> false when empty
+static Boolean
+InkerBox(const Point from, const Point to, const Point pen, const Rect* bounds, Rect* box, Rect* damaged)
+{
+	Pt2Rect(from, to, box);
+	box->right = (short) (box->right + pen.h);
+	box->bottom = (short) (box->bottom + pen.v);
+	return RSect(damaged, 2, bounds, box);
+}
+
+
 // ROM 0x002f7c64 InkerLine__FC5PointT1P4RectT1PC8PixelMap
 // The segment between two pen samples, inked into the map.  There is no
 // port, no pen state and no clipping region: the inker runs at interrupt
@@ -1235,39 +1249,46 @@ InkerLine(const Point from, const Point to, Rect* damaged, const Point pen)
 void
 InkerLine(const Point from, const Point to, Rect* damaged, const Point pen, const PixelMap* map)
 {
+	Rect box;
+	if (!InkerBox(from, to, pen, &map->bounds, &box, damaged))
+		return;
 	struct Ink { PixelMap* map; long black; };
 	Ink ink = { (PixelMap*) map, (1L << PixelMapDepth(map)) - 1 };
-	if (!InkerLineSpans(from, to, pen, &map->bounds, damaged, nil, nil))
-		return;
 	QDStartDrawing((PixelMap*) map, damaged);
-	InkerLineSpans(from, to, pen, &map->bounds, damaged,
-				   [](long y, long a, long b, void* context)
-				   {
-					   Ink* ink = (Ink*) context;
-					   for (long x = a; x < b; x++)
-						   SetPixel(ink->map, x, y, GetPixel(ink->map, x, y) | ink->black);
-				   }, &ink);
+	InkerRows(from, to, pen, &box, damaged,
+			  [](long y, long a, long b, void* context)
+			  {
+				  Ink* ink = (Ink*) context;
+				  for (long x = a; x < b; x++)
+					  SetPixel(ink->map, x, y, GetPixel(ink->map, x, y) | ink->black);
+			  }, &ink);
 	QDStopDrawing((PixelMap*) map, damaged);
 }
 
 
 // (host) InkerLine's rows without the drawing: what it inks within bounds,
-// each row's run [a, b) handed to span (none when span is nil: only
-// damaged worked out) - InkerLine's own arithmetic, so a host drawing the
-// pen's line ahead of the ink draws the very pixels the ink will
+// each row's run [a, b) handed to span - InkerLine's own arithmetic, so a
+// host drawing the pen's line ahead of the ink draws the very pixels the
+// ink will
 Boolean
 InkerLineSpans(const Point from, const Point to, const Point pen, const Rect* bounds, Rect* damaged,
 			   void (*span)(long y, long a, long b, void* context), void* context)
 {
 	Rect box;
-	Pt2Rect(from, to, &box);
-	box.right = (short) (box.right + pen.h);
-	box.bottom = (short) (box.bottom + pen.v);
-	if (!RSect(damaged, 2, bounds, &box))
+	if (!InkerBox(from, to, pen, bounds, &box, damaged))
 		return false;
-	if (span == nil)
-		return true;
-	Rect clip = *damaged;
+	InkerRows(from, to, pen, &box, damaged, span, context);
+	return true;
+}
+
+
+// the rows of the segment's parallelogram within clip (box: the segment's
+// box grown by the nib), each run handed to span
+static void
+InkerRows(const Point from, const Point to, const Point pen, const Rect* box, const Rect* clipped,
+		  void (*span)(long y, long a, long b, void* context), void* context)
+{
+	const Rect clip = *clipped;
 	// The arithmetic below goes through Ports.h's ToFixed/AddFixed/
 	// ScaleFixed rather than the plain operators: every one of these
 	// numbers can be negative (a line drawn leftwards or upwards, a point
@@ -1314,10 +1335,10 @@ InkerLineSpans(const Point from, const Point to, const Point pen, const Rect* bo
 			else
 				right = AddFixed(right, slope);
 		}
-		if (box.top != clip.top)
+		if (box->top != clip.top)
 		{
 			// the rows above the clip stepped over
-			Fixed skip = ScaleFixed(slope, clip.top - box.top);
+			Fixed skip = ScaleFixed(slope, clip.top - box->top);
 			left = AddFixed(left, skip);
 			right = AddFixed(right, skip);
 		}
@@ -1336,5 +1357,4 @@ InkerLineSpans(const Point from, const Point to, const Point pen, const Rect* bo
 		left = AddFixed(left, slope);
 		right = AddFixed(right, slope);
 	}
-	return true;
 }

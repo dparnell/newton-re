@@ -13,7 +13,7 @@
 #include "NameServer.h"
 #include "os600/kernel/host/TaskRuntime.h"
 #include "HostTablet.h"
-#include "Inker.h"				// gInker: the live ink's pen
+#include "Inker.h"				// gHostLiveInkPen
 #include "Draw.h"				// InkerLineSpans
 #include "hal/host/HostPower.h"
 #include "power/host/HostPowerSwitch.h"
@@ -335,13 +335,14 @@ HostWindowNextPenSample(long* x8, long* y8, int* starts)
 }
 
 // the Newton's live ink, for a window drawing the pen's line as the ink
-// will be: the pen's size now (0: the stroke is not inked - a button, a
-// slider), and a segment's pixels on a display width x height
-// (InkerLineSpans; damaged: left, top, right, bottom)
+// will be: the pen's size now (0: none - no inker yet, or the stroke world
+// has had the inker stop inking this stroke: InkerOff), and a segment's
+// pixels on a display width x height (InkerLineSpans; damaged: left, top,
+// right, bottom)
 int
 HostWindowInkPen(void)
 {
-	return gInker != nil ? gInker->GetCurrentPenMode() : 0;
+	return gHostLiveInkPen.load();
 }
 
 int

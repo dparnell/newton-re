@@ -74,7 +74,11 @@ and is not sent (`PaintInk` answers what went darker).  A lift too short for
 a sample to see is no break in the line, as in the ink.  `epaperstub.py`:
 all 26 ink updates already on the glass; on the Move 1,422 in a session, and
 the owner saw no gaps and no thickening.  Tests: `qd.Draw`, the pen and ink
-ctests.
+ctests.  Then, checked against the code rules: the samples' ring is
+`hal/host/PenSamples.h` with its own ctest (`hal.PenSamples`), the pen size
+is read through an atomic (`gHostLiveInkPen`) instead of the inker task's
+field from the window's thread, `InkerLine` cuts its box once, and a pass
+of the window sends its line as one update.
 
 ## 2026-12-20: The Move's writing tidied after half a second
 

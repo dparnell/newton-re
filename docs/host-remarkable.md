@@ -567,7 +567,8 @@ What changed (`src/host/remarkable/HostWindow.cpp`):
   And it is drawn as the ink is, pixel for pixel: the samples rounded as
   the inker rounds them, joined by the inker's own line
   (`InkerLineSpans`, which `InkerLine` uses) with the live ink's pen size
-  (nothing where it is 0: a button, a slider).  The Newton's ink then
+  (nothing while it is 0: the stroke world has had the inker stop inking
+  the stroke, `InkerOff`), each pass of the window one update.  The Newton's ink then
   finds every pixel already on the glass and is not sent (`PaintInk`
   answers what went darker).  Sent anyway, a pixel or two wider than the
   line, its update came over the line's while that was still under way on
