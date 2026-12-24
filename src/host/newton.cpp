@@ -216,6 +216,7 @@
 #include "HostSettings.h"
 #include "HostQuickSheet.h"
 #include "HostDeveloper.h"
+#include "HostDebugger.h"
 #include "HostMapping.h"
 #include "ROMImport.h"
 #include "memory/host/KernelHeap.h"
@@ -763,6 +764,7 @@ NewtonPreMain(void)
 	HostQuickSheetSetPowerOff(EndTheRun, nil);
 	HostInstallQuickSheet();			// (host/HostQuickSheet.h: the lock screen and its notifications, its lock before a sleep, the T-Deck Pro's quick sheet)
 	HostInstallSettings();				// (the Host preferences panel, after Network Printers)
+	HostInstallDebugger();				// (host/HostDebugger.h: the debugger on the screen, which the Developer panel switches)
 	HostInstallDeveloper();				// (the Developer preferences panel, after it: the Prefs list's last)
 	HostInstallWordEngines();			// (the host's handwriting engines in the Handwriting Recognition slip)
 	HostInstallBreakLoop();				// (host/HostConsole.h: breakOnThrows and BreakLoop() read the terminal)

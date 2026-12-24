@@ -21,6 +21,7 @@
 
 #include "Interpreter.h"
 #include "FunctionProfiler.h"
+#include "DebugAPI.h"
 #include "NarrowRef.h"
 #include "PackageNatives.h"
 #include "NativeFunctions.h"
@@ -70,6 +71,14 @@ const long gNumFreqFuncs = kNumFreqFuncs;
 // the stacks: the ROM gives each 64 KB from the stack manager (NewStack,
 // paged in as used); here a fixed number of refs
 const long	kRefStackRefs = 16384;
+// ... and more past their limit for the host's debugger, which runs on the
+// stacks of the script it has stopped - full ones, when it is a recursion
+// without an end that was stopped (TInterpreter::DebuggerRoom)
+#ifdef ESP_PLATFORM
+const long	kDebuggerRefs = 0;				// (the T-Deck has no debugger)
+#else
+const long	kDebuggerRefs = 4096;
+#endif
 
 
 /* -------------------------------------------------------------------------------
@@ -112,7 +121,7 @@ TRefStackReleaseProc(void* stack, ULong* start, ULong* end, Boolean flag)
 TRefStack::TRefStack()
 {
 	fSize = 300;
-	fBase = (Ref*) NewPtr(kRefStackRefs * sizeof(Ref));
+	fBase = (Ref*) NewPtr((kRefStackRefs + kDebuggerRefs) * sizeof(Ref));
 	if (fBase == nil)
 		Throw(exOutOfMemory, (void*) kError_No_Memory, nil);
 	fTop = fBase;
@@ -174,7 +183,7 @@ TRefStructStackReleaseProc(void* stack, ULong* start, ULong* end, Boolean flag)
 // ROM 0x001a4a78 __ct__15TRefStructStackFv
 TRefStructStack::TRefStructStack()
 {
-	fHandles = (RefHandle**) NewPtr(kRefStackRefs * sizeof(RefHandle*));
+	fHandles = (RefHandle**) NewPtr((kRefStackRefs + kDebuggerRefs) * sizeof(RefHandle*));
 	if (fHandles == nil)
 		Throw(exOutOfMemory, (void*) kError_No_Memory, nil);
 	fHandlesEnd = fHandles;
@@ -368,6 +377,9 @@ TInterpreter::TInterpreter()
 	fTraceVariables = 0;
 	fTracePrintCalls = 0;
 	fExceptionStackIndex = 0;
+	fDebugAction = kDebugGoOn;
+	fDebugResume = false;
+	fDebugFrame = 0;
 	fVMState = fCtrlStack.NewState();
 	StateRef(fVMState->fPC) = MAKEINT(0);
 	SetFastLoopFlag();
@@ -2801,7 +2813,10 @@ TInterpreter::Run(void)
 		newton_try
 		{
 			IncrementCurrentStackPos();
-			AlternatingLoops(baseDepth);
+			if (fDebugResume)
+				DebugResume();
+			if (ControlPosition() >= baseDepth)				// (always, but for a call DebugResume returned from)
+				AlternatingLoops(baseDepth);
 			DecrementCurrentStackPos();
 		}
 		newton_catch(exRootException)
@@ -2809,7 +2824,16 @@ TInterpreter::Run(void)
 			DecrementCurrentStackPos();
 			ClearRefHandles();
 			if (!HandleException(&_info.exception, baseDepth, state))
+			{
+				if (fDebugAction != kDebugGoOn && !IsDebugUnwind(&_info.exception))
+				{
+					// (the exception is over: its data goes, as end_try has it go)
+					if (_info.exception.data != nil && _info.exception.destructor != nil)
+						_info.exception.destructor(_info.exception.data);
+					ThrowDebugUnwind();
+				}
 				rethrow;
+			}
 		}
 		end_try;
 		if (ControlPosition() < baseDepth)
@@ -2982,6 +3006,142 @@ ForgetDeveloperNotified(char* name)
 }
 
 
+/* -------------------------------------------------------------------------------
+	The host's debugger (Interpreter.h)
+------------------------------------------------------------------------------- */
+
+DebuggerHook	gDebuggerHook = nil;
+
+static const char*	kDebugUnwindName = "evt.ex.host.debugger.unwind";
+
+
+Boolean
+IsDebugUnwind(const Exception* exception)
+{
+	return strcmp(exception->name, kDebugUnwindName) == 0;
+}
+
+
+void
+ThrowDebugUnwind(void)
+{
+	Throw((ExceptionName) kDebugUnwindName, nil, nil);
+}
+
+
+// The control stack's position with call `frame` (TNSDebugAPI's index: the
+// state under the first is the interpreter's own) on top of it.
+static inline long
+DebugFrameDepth(long frame)
+{
+	return (frame + 2) * kVMStateSize - 1;
+}
+
+
+// Whether a NewtonScript handler, in any call on the stack, covers the
+// exception.  (One of a Run further out counts: whether the C++ in between
+// lets the exception through to it cannot be known here.)
+Boolean
+TInterpreter::WillHandle(Exception* exception)
+{
+	RefVar handler(fExceptionContext);
+	while ((Ref) handler != NILREF)
+	{
+		if (GetArraySlotRef(handler, kHandlerException) == NILREF)
+		{
+			RefVar exceptions(GetArraySlotRef(handler, kHandlerExceptions));
+			long count = Length(exceptions);
+			for (long i = 0; i < count; i += 2)
+				if (Subexception(exception->name, (ExceptionName) SymbolName(GetArraySlotRef(exceptions, i))))
+					return true;
+		}
+		handler = GetArraySlotRef(handler, kHandlerNext);
+	}
+	return false;
+}
+
+
+// What is to be done in place of going on with the exception being
+// handled (or, called by a native function that then calls
+// ThrowDebugUnwind, in place of returning from it).
+void
+TInterpreter::DebugUnwind(DebugAction action, long frame, RefArg fn, RefArg implementor, RefArg value)
+{
+	fDebugAction = action;
+	fDebugFrame = frame;
+	fDebugFunction = fn;
+	fDebugImplementor = implementor;
+	fDebugValue = value;
+}
+
+
+// The stacks' limits moved to let the debugger run, and back.
+void
+TInterpreter::DebuggerRoom(Boolean on)
+{
+	fCtrlStack.fLimit = fCtrlStack.fBase + kRefStackRefs + (on ? kDebuggerRefs : 0);
+	fValueStack.fLimit = fValueStack.fBase + kRefStackRefs + (on ? kDebuggerRefs : 0);
+}
+
+
+// The stacks unwound to the call the debugger chose and it left: the value
+// put in its place, or the call made again - with its arguments as they are
+// now, and with the function the debugger found in its place if it has been
+// replaced since.  Called by Run in place of going on, so that what the
+// call throws is an exception like any other.
+void
+TInterpreter::DebugResume(void)
+{
+	fDebugResume = false;
+	RefVar newFunction(fDebugFunction);
+	RefVar newImplementor(fDebugImplementor);
+	RefVar value(fDebugValue);
+	fDebugFunction = NILREF;
+	fDebugImplementor = NILREF;
+	fDebugValue = NILREF;
+
+	TNSDebugAPI api(this);
+	RefVar fn(api.Function(fDebugFrame));
+	RefVar receiver(api.Receiver(fDebugFrame));
+	RefVar implementor(api.Implementor(fDebugFrame));
+	long numArgs = GetFunctionArgCount(fn);
+	RefVar args(AllocateArray(RSSYMarray, numArgs));
+	for (long i = 0; i < numArgs; i++)
+		SetArraySlotRef(args, i, api.GetVar(fDebugFrame, i));
+	long first = api.StackStart(fDebugFrame);		// the value stack without the call's arguments
+
+	long depth = DebugFrameDepth(fDebugFrame);
+	while (ControlPosition() >= depth)
+	{
+		VMState* leaving = fVMState;
+		fVMState = fCtrlStack.PrevState();
+		if (FramesProfiling())
+			gFramesFunctionProfiler(StateVar(fVMState->fFunction), StateVar(leaving->fFunction), ControlPosition(),
+									FramesProfilingGeneration(), kProfileUnwind, gFramesFunctionProfilerData);
+	}
+	fPC = RVALUE(StateRef(fVMState->fPC));
+	PopHandlers();
+	fValueStack.fTop = fValueStack.fBase + first;
+	DebugAction action = fDebugAction;
+	fDebugAction = kDebugGoOn;
+	if (action == kDebugReturn)
+	{
+		PushValue(value);
+		if (StateRef(fVMState->fFunction) != NILREF && fPC != -1)
+			SetFlags();
+		return;
+	}
+	if ((Ref) newFunction != NILREF)
+	{
+		fn = newFunction;
+		implementor = newImplementor;
+	}
+	for (long i = 0; i < numArgs; i++)
+		PushValue(RefVar(GetArraySlotRef(args, i)));
+	Send(receiver, implementor, fn, numArgs);
+}
+
+
 // ROM 0x002f5de8 HandleException__12TInterpreterFP9ExceptionlR10StackState
 // Look for a NewtonScript handler (a try in a function still on the
 // control stack, at baseDepth or deeper) whose exception name covers this
@@ -2995,7 +3155,27 @@ Boolean
 TInterpreter::HandleException(Exception* exception, long baseDepth, StackState& state)
 {
 	ExceptionName name = exception->name;
-	if (!DeveloperNotified(exception) && GetFrameSlotRef(gVarFrame, RSSYMbreakonthrows) != NILREF)
+	// DEVIATION: the host's debugger first (Interpreter.h).  What it asked
+	// for earlier is forgotten once another exception shows that some C++
+	// kept its unwinding from getting there.
+	Boolean unwinding = IsDebugUnwind(exception);
+	if (!unwinding)
+		fDebugAction = kDebugGoOn;
+	if (gDebuggerHook != nil && !unwinding && !DeveloperNotified(exception))
+	{
+		StateRef(fVMState->fPC) = MAKEINT(fPC);
+		if (gDebuggerHook(this, exception, WillHandle(exception)))
+			RememberDeveloperNotified(exception);
+	}
+	if (fDebugAction != kDebugGoOn)
+	{
+		if (fDebugAction != kDebugAbandon && DebugFrameDepth(fDebugFrame) >= baseDepth)
+		{
+			fDebugResume = true;
+			return true;
+		}
+	}
+	else if (!unwinding && !DeveloperNotified(exception) && GetFrameSlotRef(gVarFrame, RSSYMbreakonthrows) != NILREF)
 	{
 		// breakOnThrows: the developer told, the break loop entered (the
 		// global function BreakLoop), and the exception remembered so that
@@ -3008,7 +3188,7 @@ TInterpreter::HandleException(Exception* exception, long baseDepth, StackState& 
 		DoBlock(breakLoop, args);
 		RememberDeveloperNotified(exception);
 	}
-	RefVar handler(fExceptionContext);
+	RefVar handler(unwinding || fDebugAction != kDebugGoOn ? NILREF : (Ref) fExceptionContext);
 	RefVar exceptions;
 	while ((Ref) handler != NILREF)
 	{

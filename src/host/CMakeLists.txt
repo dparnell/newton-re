@@ -225,6 +225,14 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostDeveloper.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
+# host/HostDebugger.ns, the debugger on the screen, compiled in the same way
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerSource.cpp
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/HostDebugger.ns
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerSource.cpp -DNAME=gHostDebuggerSource
+            -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostDebugger.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    VERBATIM)
 # host/HostWordEngines.ns, the host's engines in the Handwriting Recognition
 # slip (recognition/WordEngines.h), compiled in the same way
 add_custom_command(
@@ -254,7 +262,7 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostCardItems.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
-add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
+add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostDebugger.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerSource.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp HostDeveloper.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
@@ -278,7 +286,7 @@ if(ANDROID)
     target_include_directories(newton_android_main PRIVATE ${native_app_glue} ${CMAKE_CURRENT_SOURCE_DIR}/android ${CMAKE_SOURCE_DIR})
     target_link_libraries(newton_android_main PUBLIC android log)
     add_library(newton_android SHARED
-                newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
+                newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostDebugger.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerSource.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp HostDeveloper.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
@@ -1359,8 +1367,26 @@ add_test(NAME host.NewtonDeveloperPanel COMMAND newton --display 320x480 --headl
          --store ${CMAKE_CURRENT_BINARY_DIR}/developer.store
          --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/developer.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonDeveloperPanel PROPERTIES TIMEOUT 300
-                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*Log handwriting, not logging.*developer: handwriting logged.*handwriting not logged.*developer: done"
+                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*Log handwriting, not logging.*developer: handwriting logged.*handwriting not logged.*the debugger on.*the debugger off.*developer: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception")
+# the debugger on the screen (HostDebugger.h, demo/debugger.ns,
+# docs/host-debugger.md) at each kind of screen a host gives it, and switched
+# on from the environment
+foreach(size 240x320 320x480 480x320 810x1080)
+    add_test(NAME host.NewtonDebugger.${size} COMMAND newton --display ${size} --headless 200 --erase
+             --store ${CMAKE_CURRENT_BINARY_DIR}/debugger-${size}.store
+             --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/debugger.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(host.NewtonDebugger.${size} PROPERTIES TIMEOUT 300
+                         PASS_REGULAR_EXPRESSION "restart, by the pen and the keys: ok.*runaway recursion: ok.*stop: ok.*drawn after all: ok.*debugger: done"
+                         FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|could not open|fell over")
+endforeach()
+add_test(NAME host.NewtonDebuggerAtBoot COMMAND ${CMAKE_COMMAND} -E env NEWTON_DEBUGGER=1
+         $<TARGET_FILE:newton> --display 320x480 --headless 120 --erase
+         --store ${CMAKE_CURRENT_BINARY_DIR}/debuggerboot.store
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/debuggerboot.ns WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonDebuggerAtBoot PROPERTIES TIMEOUT 200
+                     PASS_REGULAR_EXPRESSION "debuggerboot: on.*debuggerboot: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain|could not open")
 # the T-Deck Pro's quick sheet and lock screen (HostQuickSheet.h,
 # demo/quicksheet.ns; installed on every host): pulled open and closed, the
 # screen locked from it, a tap at the slider's end and a short drag leaving

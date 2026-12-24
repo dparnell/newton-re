@@ -1,0 +1,234 @@
+// The debugger on the screen (host/HostDebugger.h, HostDebugger.ns): ctests
+// host.NewtonDebugger.<size>.
+//
+// Setup closed, the debugger switched on; then each of dbgCases
+// runs a script that goes wrong, and what is done in the window that opens
+// (drive) should bring the script to the result expected.  The first is
+// driven by the pen and the keys, the others by the window's own methods.
+//
+//   build/host/host/newton --display 320x480 --headless 200 --erase --store build/debugger.store \
+//       --script src/host/demo/debugger.ns
+
+HostInclude("common.ns");			// tapAt, typeKey, waitFor
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// tapCentre, tapButtonText, typeText
+
+dbgWindow := func() call findView with (GetRoot(), func(v) v.hostDebuggerWindow and v.viewCObject);
+dbgCheck := func(what, ok) Print("debugger: " & what & (if ok then ": ok" else ": FAILED"));
+
+// the list's row whose text holds `text`, scrolled to when a small screen
+// does not show it, and tapped
+dbgTapRow := func(list, text) begin
+	local found := nil;
+	for i := 0 to list:RowCount() - 1 do
+		if not found and StrPos(list:RowText(i), text, 0) then found := [i];
+	if not found then return call dbgCheck with ("the row " & text, nil);
+	if found[0] < list.first or found[0] >= list.first + list:Rows() then begin
+		list.first := Max(0, Min(found[0], list:RowCount() - list:Rows()));
+		list:Dirty();
+		RefreshViews();
+	end;
+	local box := list:GlobalBox();
+	call tapAt with (box.left + 30, box.top + (found[0] - list.first) * list:RowHeight() + list:RowHeight() div 2);
+end;
+
+// the call of that name chosen, without the pen
+dbgChoose := func(w, name) begin
+	for i := Length(w.calls) - 1 to 0 by -1 do
+		if w:CallAt(i) and StrPos("" & (w:CallAt(i)).name, name, 0) then begin
+			w:ChooseCall(i);
+			return true;
+		end;
+	call dbgCheck with ("the call " & name, nil);
+end;
+
+// a line run; ==> what it answered, described
+dbgRun := func(w, line) begin
+	w:SetLine(line);
+	w:RunLine();
+	w.result;
+end;
+
+dbgVariable := func(w, name) begin
+	foreach r in w.rows do if StrEqual(r.label, name) then return w.debugger:Describe(r.value, 60);
+	"none";
+end;
+
+dbgThing := {
+	names: nil,
+	total: func(x) begin local n := 7; Length(self.names) + n + x; end,
+	outer: func(y) begin
+		local list := [1, "two", {three: 3}];
+		local more := func() y + 1;
+		:total(y * 2) + call more with ();
+	end,
+	bad: func(x) x + nil,
+	twice: func(x) 2 * :bad(x),
+	// (through C++: Perform's call is a run of the interpreter of its own)
+	around: func(x) begin local start := x; 1 + Perform(self, 'twice, [start]); end,
+	deep: func(n) 1 + :deep(n + 1),
+	careful: func() try :bad(1) onexception |evt.ex| do "caught",
+	stops: func(x) begin Debugger(); x + 1; end,
+};
+dbgBad := dbgThing.bad;
+dbgGlobal := func(x) x.count + 1;
+DefGlobalFn('dbgCount, func(x) begin local seen := x; Length(seen); end);
+
+dbgCases := [
+	{name: "restart, by the pen and the keys",
+	 run: func() dbgThing:outer(4), expect: 24,
+	 drive: func(w) begin
+		call dbgCheck with ("what went wrong", StrPos(w.debugger:Explain(w.debugger.exception), "-48418", 0));
+		call dbgCheck with ("the call that failed is chosen", StrEqual("" & (w:CallAt(w.index)).name, "dbgThing:total")
+			and StrPos((w:CallAt(w.index)).where, "ength", 0));
+		call dbgCheck with ("its variables", StrEqual(call dbgVariable with (w, "x"), "8") and StrEqual(call dbgVariable with (w, "n"), "7"));
+		ScreenSnapshot("debugger.pgm");
+		call dbgTapRow with (w.callsView, "dbgThing:outer");
+		call dbgCheck with ("a closure's variable", StrEqual(call dbgVariable with (w, "y"), "4"));
+		call dbgTapRow with (w.variablesView, "list");
+		call dbgCheck with ("an array looked into", StrEqual(call dbgVariable with (w, "1"), "\"two\""));
+		call dbgTapRow with (w.variablesView, "2:");
+		call dbgCheck with ("a frame in it", StrEqual(w.trail[1].expr, "list[2]") and StrEqual(call dbgVariable with (w, "three"), "3"));
+		call dbgTapRow with (w.variablesView, "three");
+		call dbgCheck with ("a value to change", StrEqual(w:LineText(), "list[2].three := 3"));
+		call tapCentre with (w.headingView);
+		call tapCentre with (w.headingView);
+		call dbgCheck with ("back out", Length(w.trail) = 0);
+		call dbgTapRow with (w.callsView, "dbgThing:total");
+		w:SetLine("");
+		call typeText with ("self.names:=\"a\"");
+		AddDelayedCall(func() begin
+			local w := call dbgWindow with ();
+			call dbgCheck with ("the line typed", StrEqual(w:LineText(), "self.names:=\"a\""));
+			call typeKey with (36);							// Return
+			AddDelayedCall(func() begin
+				local w := call dbgWindow with ();
+				call dbgCheck with ("the line run by Return", IsString(dbgThing.names));
+				call tapButtonText with (w, "Restart");
+			end, nil, 700);
+		end, nil, 700);
+	 end},
+	{name: "a function replaced, its call restarted",
+	 run: func() dbgThing:twice(20), expect: 42,
+	 drive: func(w) begin
+		call dbgRun with (w, "dbgThing.bad := func(x) x + 1");
+		w:RestartCall();
+	 end},
+	{name: "a value returned", before: func() dbgThing.bad := dbgBad,
+	 run: func() dbgThing:twice(20), expect: 10,
+	 drive: func(w) begin w:SetLine("x div 4"); w:ReturnValue(); end},
+	{name: "a call restarted through C++, its argument changed",
+	 run: func() begin dbgThing.bad := dbgBad; dbgThing:around(1); end, expect: 21,
+	 drive: func(w) begin
+		call dbgChoose with (w, ":around");
+		call dbgCheck with ("an argument set", StrEqual(call dbgRun with (w, "x := 9"), "= 9") and StrEqual(call dbgVariable with (w, "x"), "9"));
+		dbgThing.bad := func(x) x + 1;
+		w:RestartCall();
+	 end},
+	{name: "a value returned through C++", before: func() dbgThing.bad := dbgBad,
+	 run: func() dbgThing:around(1), expect: 99,
+	 drive: func(w) begin call dbgChoose with (w, ":around"); w:SetLine("99"); w:ReturnValue(); end},
+	{name: "a global function restarted",
+	 run: func() dbgCount(5), expect: 3,
+	 drive: func(w) begin
+		call dbgCheck with ("its name", StrEqual("" & (w:CallAt(w.index)).name, "dbgCount()"));
+		call dbgRun with (w, "x := [1,2,3]");
+		w:RestartCall();
+	 end},
+	{name: "continue", expectError: -48404,
+	 run: func() dbgThing:bad(1),
+	 drive: func(w) begin
+		call dbgCheck with ("a line that fails", StrPos(call dbgRun with (w, "Length(nil)"), "-48418", 0));
+		call dbgCheck with ("a line that cannot be read", StrPos(call dbgRun with (w, "x +"), "syntax", 0));
+		w:Finish(true);
+	 end},
+	{name: "a handler's exception", quiet: true, run: func() dbgThing:careful(), expect: "caught"},
+	{name: "breakOnThrows stops at it", before: func() vars.breakOnThrows := true, after: func() vars.breakOnThrows := nil,
+	 run: func() dbgThing:careful(), expect: "caught",
+	 drive: func(w) w:Finish(true)},
+	{name: "not again: the first", expectError: -48404, run: func() dbgThing:bad(1),
+	 drive: func(w) begin w.passFromNowOn := true; w:Finish(true); end},
+	{name: "not again: the second", quiet: true, run: func() begin AddDelayedCall(func() dbgThing:bad(1), nil, 1); "went by"; end, expect: "went by"},
+	{name: "not again: nothing opened", before: func() dbgOpened := call dbgWindow with (), after: func() |HostDebugger:host|.ignored := [],
+	 run: func() if dbgOpened then "opened" else "nothing", expect: "nothing"},
+	{name: "Debugger()", run: func() dbgThing:stops(1), expect: 6,
+	 drive: func(w) begin call dbgRun with (w, "x := 5"); w:Finish(true); end},
+	{name: "runaway recursion", run: func() dbgThing:deep(0), expect: 7,
+	 drive: func(w) begin
+		Print("debugger: " & (if Length(w.calls) > 1000 then "over a thousand calls" else "few calls"));
+		w:ChooseCall(1);
+		while not StrPos("" & (w:CallAt(w.index)).name, ":deep", 0) do w:ChooseCall(w.index + 1);
+		w:SetLine("7");
+		w:ReturnValue();
+	 end},
+	{name: "stop", stopped: true,
+	 run: func() begin dbgThing:bad(1); dbgAfterStop := true; 0; end,
+	 drive: func(w) w:Finish([3, 0, nil, nil, nil])},
+];
+dbgAfterStop := nil;
+dbgOpened := nil;
+dbgDrawn := nil;
+
+// Each case is run from a delayed call of its own; the window is driven
+// from another, which the fork runs.
+dbgCase := func(i) begin
+	if i >= Length(dbgCases) then return call dbgEnd with ();
+	local c := dbgCases[i];
+	if c.before then call c.before with ();
+	dbgOutcome := nil;
+	if c.drive then
+		call waitFor with ("debugger: " & c.name, func() call dbgWindow with (), func() begin
+			call c.drive with (call dbgWindow with ());
+			dbgDriven := i;
+		end, 20);
+	AddDelayedCall(func() begin
+		local r := call c.run with ();
+		dbgOutcome := [r];
+	end, nil, 100);
+	call waitFor with ("debugger: the end of " & c.name, func()
+		not call dbgWindow with () and (dbgOutcome or ((c.expectError or c.stopped) and dbgDriven = i)),
+		func() begin
+			if c.after then call c.after with ();
+			call dbgCheck with (c.name, if c.expectError or c.stopped then not dbgOutcome
+				else dbgOutcome and (if IsString(c.expect) then StrEqual(dbgOutcome[0], c.expect) else dbgOutcome[0] = c.expect));
+			AddDelayedCall(dbgCase, [i + 1], 300);
+		end, 20);
+end;
+dbgDriven := nil;
+
+dbgEnd := func() begin
+	call dbgCheck with ("nothing run after Stop", not dbgAfterStop);
+	// a view whose drawing goes wrong
+	dbgView := {viewClass: 74, viewFlags: 64, viewFormat: 337, viewBounds: {left: 20, top: 100, right: 200, bottom: 160},
+		label: nil,
+		viewDrawScript: func() begin if Length(self.label) > 0 then :DrawShape(MakeText(self.label, 5, 5, 100, 30), nil); dbgDrawn := true; end};
+
+	call waitFor with ("debugger: the drawing", dbgWindow, func() begin
+		local w := call dbgWindow with ();
+		call dbgCheck with ("an error in a viewDrawScript", call dbgChoose with (w, "viewDrawScript"));
+		call dbgRun with (w, "self.label := \"drawn\"");
+		w:RestartCall();
+		call waitFor with ("debugger: drawn", func() dbgDrawn and not call dbgWindow with (), func() begin
+			call dbgCheck with ("drawn after all", dbgDrawn);
+			|HostDebugger:host|:Switch(nil);
+			call dbgCheck with ("switched off", not HostDebuggerOn());
+			AddDelayedCall(func() begin
+				ScreenSnapshot("debugger2.pgm");
+				Print("debugger: done");
+				HostQuit();
+			end, nil, 1000);
+		end, 20);
+	end, 20);
+	dbgView := BuildContext(dbgView);
+	dbgView:Open();
+end;
+
+// (the assistant closed, not walked through: walkSetup taps where a 320x480
+// screen has its buttons, and this is run at other sizes too)
+call waitFor with ("debugger: setup", func() GetRoot().setup and GetRoot().setup.viewCObject, func() begin
+	GetRoot().setup:Close();
+	AddDelayedCall(func() begin
+		|HostDebugger:host|:Switch(true);
+		call dbgCase with (0);
+	end, nil, 500);
+end, 60);

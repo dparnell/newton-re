@@ -83,8 +83,18 @@ devRun := func() begin
 								call tapCentre with (hw);
 								call waitFor with ("developer: handwriting not logged", func() not HostLoggingHandwriting(), func() begin
 									Print("developer: handwriting not logged");
-									Print("developer: done");
-									HostQuit();
+									// "Debugger at errors" on and off (host/HostDebugger.h; demo/debugger.ns is its test)
+									local db := call findView with (panel, func(v) v.debuggerSwitch and v.viewCObject);
+									call tapCentre with (db);
+									call waitFor with ("developer: the debugger on", func() HostDebuggerOn(), func() begin
+										Print("developer: the debugger " & (if HostDebuggerOn() then "on" else "off"));
+										call tapCentre with (db);
+										call waitFor with ("developer: the debugger off", func() not HostDebuggerOn(), func() begin
+											Print("developer: the debugger " & (if HostDebuggerOn() then "on" else "off"));
+											Print("developer: done");
+											HostQuit();
+										end, 30);
+									end, 30);
 								end, 30);
 							end, 30);
 						end, 30);

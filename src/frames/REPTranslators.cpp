@@ -754,6 +754,8 @@ REPflush(void)
 void
 REPExceptionNotify(Exception* exception)
 {
+	if (IsDebugUnwind(exception))		// DEVIATION: the host's debugger abandoning a script (Interpreter.h)
+		return;
 	ExceptionName name = (ExceptionName) exception->name;
 	if (Subexception(name, (ExceptionName) "evt.ex.msg"))
 	{

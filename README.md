@@ -102,6 +102,12 @@ bytecode, not a source line; below it are the receiver, the arguments and the
 local variables.  Exceptions that a `try` goes on to catch are traced too, the
 ROM's own among them.
 
+* **The debugger on the screen**: tick "Debugger at errors" on Prefs' Developer
+  page, or start `newton` with `NEWTON_DEBUGGER=1`, and an error nothing catches
+  opens a window on the stopped script.  There you can look at each call's
+  variables, run NewtonScript in it, replace a function, and restart the call
+  or return a value from it.  `Debugger()` in your code opens it too
+  ([docs/host-debugger.md](docs/host-debugger.md)).
 * **`SetDebugMode(true)`** is a NewtonScript function, not an option.  It makes
   the stack traces accurate (without it they carry a warning that they may not
   be) but does not turn them on.  Call it from your own code, or put it in a

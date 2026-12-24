@@ -1,0 +1,635 @@
+// The debugger on the Newton's own screen (host/HostDebugger.h,
+// docs/host-debugger.md).  This file is compiled into newton
+// (HostDebuggerSource.cpp, made by src/cmake/EmbedText.cmake) and evaluated
+// at boot by HostInstallDebugger; it answers the frame kept in the global
+// HostDebugger:host.
+//
+// The window, from the top: what went wrong; the calls on the stack, the
+// innermost first, each with what it is in the middle of; the variables of
+// the call chosen - one tapped is looked into, a level at a time, the
+// heading tapped to go back, and a plain value tapped is put in the line
+// below to be changed; a line of NewtonScript, run in the call chosen (its
+// variables and its self are the call's, and may be set); and how to go on:
+//   Continue   the error goes where it would have gone (Debugger(): on)
+//   Restart    the call chosen is made again, with its arguments as they
+//              are now - by the function in its place now, if a line typed
+//              has put another there
+//   Return     the call chosen answers the value of the line instead
+//   Stop       the script is abandoned
+//
+// It is a modal dialog: the script waits inside view:ModalDialog, on the
+// ROM's fork of the newt world.
+{
+	kFont: 10240,						// the system font, 10 point
+	kBold: 1058816,						// ... bold
+	kSmall: 9216,						// ... 9 point
+	kScrollW: 22,						// (the arrows at a list's right)
+
+	window: nil,						// while it is open
+	request: nil,						// what it was closed with (HostDebugger.cpp's Stop)
+	exception: nil,
+	ignored: [],						// the places not stopped at: [function, pc, error]
+	romBreakLoop: nil,
+
+	// The debugger on or off.  Breakpoints and BreakLoop() come to it
+	// while it is on, in place of the terminal's break loop.
+	Switch: func(on)
+	begin
+		local was := HostDebuggerSwitch(on);
+		if on and not was then begin
+			romBreakLoop := functions.BreakLoop;
+			functions.BreakLoop := functions.Debugger;
+			ignored := [];
+		end else if was and not on then
+			functions.BreakLoop := romBreakLoop;
+		was;
+	end,
+
+	// HostDebugger.cpp's Stop, on the interpreter that has stopped: ex the
+	// exception as a handler sees it, nil for Debugger().  ==> true to go on
+	// as if nothing had stopped it, or [action, call, function, implementor,
+	// value] (Interpreter.h's DebugAction)
+	Stopped: func(ex)
+	begin
+		exception := ex;
+		request := true;
+		local place := :Place();
+		if ex then
+			foreach p in ignored do
+				if p[0] = place[0] and p[1] = place[1] and p[2] = place[2] then
+					return true;
+		window := BuildContext(windowTemplate);
+		window:ModalDialog();
+		// (a script stopped while it was drawing is inside an update, which
+		// loses what the closing window uncovers: the screen drawn again)
+		AddDelayedCall(func() GetRoot():Dirty(), nil, 1);
+		if window.passFromNowOn and ex then
+			AddArraySlot(ignored, place);
+		window := nil;
+		exception := nil;
+		request;
+	end,
+
+	// where it is, to know the place again
+	Place: func()
+	begin
+		local i := HostDebugCalls() - 1;
+		local c := HostDebugCall(i);
+		while i > 0 and (not c or c.builtIn) do begin
+			i := i - 1;
+			c := HostDebugCall(i);
+		end;
+		[if c then c.function, if c then c.pc, :ErrorCode(exception)];
+	end,
+
+	ErrorCode: func(ex)
+		if ex then
+			if ex.error then ex.error
+			else if IsFrame(ex.data) then ex.data.errorCode,
+
+	// the commoner of the object system's errors (frames/NSErrors.h)
+	errorTexts: [
+		-48200, "This is not an object",
+		-48204, "The path does not lead anywhere",
+		-48205, "The index is outside the array or string",
+		-48210, "An argument is wrong",
+		-48214, "The object is read-only",
+		-48216, "There is no memory left for objects",
+		-48219, "A number is out of range",
+		-48400, "A frame was expected",
+		-48401, "An array was expected",
+		-48402, "A string was expected",
+		-48403, "A frame, array or binary was expected",
+		-48404, "A number was expected",
+		-48406, "An integer was expected",
+		-48407, "A character was expected",
+		-48408, "A binary was expected",
+		-48410, "A symbol was expected",
+		-48411, "A function was expected",
+		-48412, "A frame or array was expected",
+		-48418, "A frame, array or binary was expected",
+		-48419, "An array or string was expected",
+		-48803, "The wrong number of arguments",
+		-48804, "A loop's step is zero",
+		-48807, "Undefined variable",
+		-48808, "Undefined global function",
+		-48809, "Undefined method",
+		-48810, "inherited: with no _proto to look in",
+		-48811, "A variable was looked for in nil",
+	],
+
+	Explain: func(ex)
+	begin
+		if not ex then return "Stopped by Debugger()";
+		if IsString(ex.message) then return ex.message;
+		local code := :ErrorCode(ex);
+		local text := nil;
+		for i := 0 to Length(errorTexts) - 2 by 2 do
+			if errorTexts[i] = code then text := errorTexts[i + 1];
+		if not text then text := "Error";
+		if IsFrame(ex.data) then begin
+			if IsSymbol(ex.data.symbol) then text := text & ": " & ex.data.symbol
+			else if HasSlot(ex.data, 'value) then text := text & ", not " & :Describe(ex.data.value, 40);
+			if IsInteger(ex.data.index) then text := text & " (index " & ex.data.index & ")";
+		end else if ex.data then
+			text := text & ": " & :Describe(ex.data, 40);
+		if code then text & " (" & code & ")" else text;
+	end,
+
+	// a value in a few words
+	Describe: func(v, room)
+	begin
+		if v = nil then return "nil";
+		if v = true then return "true";
+		if IsCharacter(v) then return "$" & v;
+		if IsSymbol(v) then return "'" & SPrintObject(v);
+		if IsNumber(v) then return NumberStr(v);
+		if IsString(v) then
+			return if StrLen(v) > room then "\"" & SubStr(v, 0, room) & "...\"" else "\"" & v & "\"";
+		if IsFunction(v) then begin
+			local n := HostDebugArgumentCount(v);
+			return "function of " & n & (if n = 1 then " argument" else " arguments");
+		end;
+		if IsArray(v) then begin
+			local s := "array of " & Length(v);
+			return if ClassOf(v) = 'Array then s else s & ", " & ClassOf(v);
+		end;
+		if IsFrame(v) then begin
+			local s := "{";
+			foreach slot, x in v do
+				if StrLen(s) < room then
+					s := s & (if StrLen(s) > 1 then ", " else "") & slot
+				else if not EndsWith(s, "...") then s := s & "...";
+			return s & "}";
+		end;
+		if IsBinary(v) then return "" & ClassOf(v) & ", " & Length(v) & " bytes";
+		SPrintObject(v);
+	end,
+
+	// a slot's name as NewtonScript writes it
+	SymbolText: func(s)
+	begin
+		local t := SPrintObject(s);
+		local plain := StrLen(t) > 0 and not (t[0] >= $0 and t[0] <= $9);
+		for i := 0 to StrLen(t) - 1 do begin
+			local c := t[i];
+			if not ((c >= $a and c <= $z) or (c >= $A and c <= $Z) or (c >= $0 and c <= $9) or c = $_) then
+				plain := nil;
+		end;
+		if plain then t else "|" & t & "|";
+	end,
+
+	/*----------------------------------------------------------------------
+		A line run in a call
+	----------------------------------------------------------------------*/
+
+	// The line, run as the body of a function whose arguments are the
+	// call's variables, sent to the call's self; those it has changed are
+	// then changed in the call.  ==> [true, value] or [nil, what went wrong]
+	Evaluate: func(index, text)
+	begin
+		local named := [];
+		foreach v in HostDebugVariables(index) do
+			if IsSymbol(v.name) and not StrPos(SPrintObject(v.name), "|", 0) then
+				AddArraySlot(named, v);
+		local args := "", results := "";
+		foreach i, v in named do begin
+			args := args & (if i > 0 then ", " else "") & "|" & SPrintObject(v.name) & "|";
+			results := results & ", |" & SPrintObject(v.name) & "|";
+		end;
+		try begin
+			local make := Compile("func(" & args & ") begin local |value:HostDebugger| := begin " & text
+				& "\n end; ['|evaluated:HostDebugger|, |value:HostDebugger|" & results & "]; end");
+			local call_ := HostDebugCall(index);
+			local r := HostDebugSend(call_.receiver, call make with (), foreach v in named collect v.value);
+			// (a line that returns has run no further: its value is all there is)
+			if not IsArray(r) or Length(r) <> Length(named) + 2 or r[0] <> '|evaluated:HostDebugger| then
+				[true, r]
+			else begin
+				foreach i, v in named do
+					if r[i + 2] <> v.value then
+						HostDebugSetVariable(index, v, r[i + 2]);
+				[true, r[1]];
+			end;
+		end onexception |evt.ex| do begin
+			local ex := CurrentException();
+			// (the compiler's own words, for a line it cannot read)
+			[nil, if IsFrame(ex.data) and IsString(ex.data.value) and ex.data.errorCode <= -48600 and ex.data.errorCode > -48700
+				then ex.data.value else :Explain(ex)];
+		end;
+	end,
+
+	// The function to restart the call with: [function, implementor], or nil
+	// for the same one - what its place holds now: the slot of its
+	// implementor, or of a frame a message to its receiver now finds first,
+	// or the global function
+	Replacement: func(c)
+	begin
+		if c.slot then begin
+			if c.direct then begin
+				local now := HostDebugImplementor(c.receiver, c.slot);
+				if now and IsFunction(now.(c.slot)) and now.(c.slot) <> c.function then
+					return [now.(c.slot), now];
+			end else if HasSlot(c.implementor, c.slot) and IsFunction(c.implementor.(c.slot))
+				and c.implementor.(c.slot) <> c.function then
+				return [c.implementor.(c.slot), c.implementor];
+		end else if c.globalName and IsFunction(functions.(c.globalName)) and functions.(c.globalName) <> c.function then
+			return [functions.(c.globalName), c.implementor];
+		nil;
+	end,
+
+	/*----------------------------------------------------------------------
+		The window
+	----------------------------------------------------------------------*/
+
+	// a list: rows of text, one of them chosen, arrows when they do not all
+	// fit.  Its user has RowCount(), RowText(i) and RowTapped(i)
+	listTemplate: {
+		viewClass: 74, viewFlags: 545, viewFormat: 337,		// visible, clickable, clipping; white, a black frame
+		viewJustify: 0,
+		first: 0,											// the row at the top
+		chosen: nil,
+		viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+		RowHeight: func() FontHeight(debugger.kFont) + 4,
+		Rows: func() (:LocalBox()).bottom div :RowHeight(),
+		Scrolls: func() :RowCount() > :Rows(),
+		viewDrawScript: func()
+		begin
+			local b := :LocalBox();
+			local h := :RowHeight();
+			local w := b.right - (if :Scrolls() then debugger.kScrollW else 0);
+			local font := debugger.kFont;
+			for r := 0 to Min(:Rows(), :RowCount() - first) - 1 do begin
+				local i := first + r;
+				local y := r * h;
+				if i = chosen then
+					:DrawShape(MakeRect(0, y, w, y + h), {penPattern: 0, fillPattern: 5});
+				:DrawShape(MakeText(StyledStrTruncate(:RowText(i), w - 10, font), 5, y + 1, w, y + 1 + FontHeight(font)),
+					{font: font, transferMode: if i = chosen then 3 else 0});
+			end;
+			if :Scrolls() then begin
+				local x := w + debugger.kScrollW div 2;
+				:DrawShape(MakeLine(w, 0, w, b.bottom), {penSize: 1});
+				local up := {penPattern: 0, fillPattern: if first > 0 then 5 else 3};
+				local down := {penPattern: 0, fillPattern: if first + :Rows() < :RowCount() then 5 else 3};
+				:DrawShape(MakePolygon([x, 6, x + 6, 14, x - 6, 14, x, 6]), up);
+				:DrawShape(MakePolygon([x, b.bottom - 6, x + 6, b.bottom - 14, x - 6, b.bottom - 14, x, b.bottom - 6]), down);
+			end;
+		end,
+		viewClickScript: func(unit)
+		begin
+			local box := :GlobalBox();
+			local x := GetPoint(4, unit) - box.left;
+			local y := GetPoint(5, unit) - box.top;
+			if :Scrolls() and x >= box.right - box.left - debugger.kScrollW then begin
+				local page := Max(1, :Rows() - 1);
+				first := if y < (box.bottom - box.top) div 2 then Max(0, first - page)
+					else Min(first + page, :RowCount() - :Rows());
+				:Dirty();
+			end else begin
+				local i := first + y div :RowHeight();
+				if i < :RowCount() then :RowTapped(i);
+			end;
+			true;
+		end,
+	},
+
+	windowTemplate: {
+		_proto: @179,							// protoFloater (on protoDragger)
+		viewJustify: 0,
+		declareSelf: 'base,
+		hostDebuggerWindow: true,
+		debugger: nil,
+		calls: nil,								// what HostDebugCall answered, by index
+		index: 0,								// the call chosen
+		trail: nil,								// what is looked into: [{expr, value}], the innermost last; empty the call itself
+		rows: nil,								// the variables' list: [{label, value, expr}]
+		result: "",
+		resultValue: nil,
+		resultExpr: nil,
+		passFromNowOn: nil,
+
+		headerView: nil, callsView: nil, headingView: nil, variablesView: nil,
+		lineView: nil, resultView: nil,
+
+		viewSetupFormScript: func()
+		begin
+			debugger := GetGlobalVar('|HostDebugger:host|);
+			calls := Array(HostDebugCalls(), nil);
+			trail := [];
+			local p := GetAppParams();
+			local w := Min(p.appAreaWidth - 8, 460);
+			local h := Min(p.appAreaHeight - 8, 520);
+			self.viewBounds := RelBounds(p.appAreaLeft + (p.appAreaWidth - w) div 2, p.appAreaTop + (p.appAreaHeight - h) div 2, w, h);
+			// the innermost call of a NewtonScript function chosen
+			index := Length(calls) - 1;
+			while index > 0 and not (:CallAt(index) and (:CallAt(index)).begun) do
+				index := index - 1;
+			:MakeRows();
+		end,
+
+		viewSetupDoneScript: func()
+		begin
+			inherited:?viewSetupDoneScript();
+			foreach v in :ChildViewFrames() do
+				if v.role then self.(v.role) := v;
+			callsView:Choose(Length(calls) - 1 - index);
+		end,
+
+		// where each part goes: the lists share what the rest leaves
+		BoundsFor: func(role)
+		begin
+			local w := viewBounds.right - viewBounds.left;
+			local h := viewBounds.bottom - viewBounds.top;
+			local fh := FontHeight(debugger.kFont);
+			local headerH := FontHeight(debugger.kBold) + 2 * fh + 6;
+			local headingH := fh + 6;
+			local lineH := 26;
+			local resultH := fh + 6;
+			local footH := 46;
+			local lists := h - 10 - headerH - headingH - lineH - resultH - footH;
+			local callsH := lists * 2 div 5;
+			local y := 10;
+			if role = 'headerView then return RelBounds(8, y, w - 16, headerH);
+			y := y + headerH;
+			if role = 'callsView then return RelBounds(8, y, w - 16, callsH);
+			y := y + callsH;
+			if role = 'headingView then return RelBounds(8, y, w - 16, headingH);
+			y := y + headingH;
+			if role = 'variablesView then return RelBounds(8, y, w - 16, lists - callsH);
+			y := y + lists - callsH;
+			if role = 'lineView then return RelBounds(8, y + 4, w - 16 - 40, lineH - 4);
+			if role = 'runButton then return RelBounds(w - 42, y + 7, 34, 16);
+			y := y + lineH;
+			if role = 'resultView then return RelBounds(8, y, w - 16, resultH);
+			y := y + resultH;
+			if role = 'passBox then return RelBounds(8, y, w - 16, 18);
+			nil;
+		end,
+
+		CallAt: func(i)
+		begin
+			if not calls[i] then calls[i] := [HostDebugCall(i)];
+			calls[i][0];
+		end,
+
+		ChooseCall: func(i)
+		begin
+			index := i;
+			trail := [];
+			:MakeRows();
+			:Redraw();
+		end,
+
+		Redraw: func()
+		begin
+			headingView:Dirty();
+			variablesView.first := 0;
+			variablesView:Dirty();
+		end,
+
+		// the variables' list made: the call's own, or what is in the value
+		// looked into (a big one's first thousand)
+		MakeRows: func()
+		begin
+			rows := [];
+			if Length(trail) = 0 then begin
+				local c := :CallAt(index);
+				if not c then return;
+				AddArraySlot(rows, {label: "self", value: c.receiver, expr: "self"});
+				foreach v in HostDebugVariables(index) do
+					AddArraySlot(rows, {label: "" & v.name, value: v.value,
+						expr: if IsSymbol(v.name) then debugger:SymbolText(v.name)});
+			end else begin
+				local top := trail[Length(trail) - 1];
+				foreach slot, v in top.value do
+					if Length(rows) < 1000 then
+						AddArraySlot(rows, {label: "" & slot, value: v,
+							expr: if top.expr then
+								if IsInteger(slot) then top.expr & "[" & slot & "]"
+								else top.expr & "." & debugger:SymbolText(slot)});
+			end;
+		end,
+
+		// a value looked into
+		LookInto: func(value, expr)
+		begin
+			AddArraySlot(trail, {expr: expr, value: value});
+			:MakeRows();
+			:Redraw();
+		end,
+
+		Back: func()
+			if Length(trail) > 0 then begin
+				SetLength(trail, Length(trail) - 1);
+				:MakeRows();
+				:Redraw();
+			end,
+
+		LineText: func() if IsString(lineView.entryLine.text) then lineView.entryLine.text else "",
+
+		SetLine: func(text)
+		begin
+			SetValue(lineView.entryLine, 'text, text);
+			SetKeyView(lineView.entryLine, StrLen(text));
+		end,
+
+		ShowResult: func(text, value, expr)
+		begin
+			result := text;
+			resultValue := value;
+			resultExpr := expr;
+			resultView:Dirty();
+		end,
+
+		// the line run in the call chosen; ==> [value], nil when it failed
+		RunLine: func()
+		begin
+			local text := :LineText();
+			local r := debugger:Evaluate(index, text);
+			if r[0] then
+				:ShowResult("= " & debugger:Describe(r[1], 60), r[1], "(" & text & ")")
+			else
+				:ShowResult(r[1], nil, nil);
+			// (it may have changed anything shown)
+			:MakeRows();
+			variablesView:Dirty();
+			if r[0] then [r[1]];
+		end,
+
+		// the ways to go on (Interpreter.h's DebugAction)
+		Finish: func(request)
+		begin
+			debugger.request := request;
+			:Close();
+		end,
+
+		CanUnwind: func()
+		begin
+			local c := :CallAt(index);
+			if c and c.begun then true
+			else begin
+				:ShowResult("Choose a NewtonScript call: this one cannot be unwound to.", nil, nil);
+				nil;
+			end;
+		end,
+
+		RestartCall: func()
+			if :CanUnwind() then begin
+				local c := :CallAt(index);
+				local new := debugger:Replacement(c);
+				if new and HostDebugArgumentCount(new[0]) <> HostDebugArgumentCount(c.function) then
+					:ShowResult("The new function takes another number of arguments: restart its caller.", nil, nil)
+				else
+					:Finish([1, index, if new then new[0], if new then new[1], nil]);
+			end,
+
+		ReturnValue: func()
+			if :CanUnwind() then begin
+				local r := if StrLen(TrimString(Clone(:LineText()))) = 0 then [nil] else :RunLine();
+				if r then :Finish([2, index, nil, nil, r[0]]);
+			end,
+
+		viewSetupChildrenScript: func()
+		begin
+			local list := debugger.listTemplate;
+			self.stepChildren := [
+				{viewClass: 74, viewFlags: 33, viewFormat: 0, viewJustify: 0, role: 'headerView,
+				 viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+				 viewDrawScript: func()
+				 begin
+					local w := (:LocalBox()).right;
+					local bh := FontHeight(debugger.kBold);
+					local fh := FontHeight(debugger.kFont);
+					local font := debugger.kFont;
+					:DrawShape(MakeText("Debugger", 0, 0, w, bh), {font: debugger.kBold});
+					local name := if debugger.exception then "" & debugger.exception.name else "";
+					local x := StrFontWidth("Debugger", debugger.kBold) + 10;
+					:DrawShape(MakeText(StyledStrTruncate(name, w - x, debugger.kSmall), x, 1, w, bh), {font: debugger.kSmall});
+					// what went wrong, on two lines when it needs them
+					local text := debugger:Explain(debugger.exception);
+					local n := StrLen(text);
+					if StrFontWidth(text, font) > w then begin
+						while n > 1 and (StrFontWidth(SubStr(text, 0, n), font) > w or text[n] <> $ ) do n := n - 1;
+						if n = 1 then n := StrLen(text);
+					end;
+					:DrawShape(MakeText(StyledStrTruncate(SubStr(text, 0, n), w, font), 0, bh + 1, w, bh + 1 + fh), {font: font});
+					if n < StrLen(text) then
+						:DrawShape(MakeText(StyledStrTruncate(SubStr(text, n + 1, StrLen(text) - n - 1), w, font), 0, bh + 1 + fh, w, bh + 1 + 2 * fh), {font: font});
+				 end},
+				{_proto: list, role: 'callsView,
+				 RowCount: func() Length(base.calls),
+				 RowText: func(i)
+				 begin
+					local c := base:CallAt(Length(base.calls) - 1 - i);
+					if not c then "(a call from outside NewtonScript)"
+					else if c.builtIn then c.name & "  [built in]"
+					else if c.where then c.name & "  at " & c.where
+					else "" & c.name;
+				 end,
+				 RowTapped: func(i)
+				 begin
+					chosen := i;
+					:Dirty();
+					base:ChooseCall(Length(base.calls) - 1 - i);
+				 end,
+				 Choose: func(i)
+				 begin
+					chosen := i;
+					first := Max(0, Min(i - 1, :RowCount() - :Rows()));
+					:Dirty();
+				 end},
+				{viewClass: 74, viewFlags: 545, viewFormat: 0, viewJustify: 0, role: 'headingView,
+				 viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+				 viewDrawScript: func()
+				 begin
+					local b := :LocalBox();
+					local depth := Length(base.trail);
+					local text := "Variables";
+					if depth > 0 then
+						text := if base.trail[depth - 1].expr then base.trail[depth - 1].expr else "The value";
+					local x := 0;
+					if depth > 0 then begin
+						local y := b.bottom div 2;
+						:DrawShape(MakePolygon([0, y, 7, y - 5, 7, y + 5, 0, y]), {penPattern: 0, fillPattern: 5});
+						x := 12;
+					end;
+					:DrawShape(MakeText(StyledStrTruncate(text, b.right - x, debugger.kBold), x, 1, b.right, 1 + FontHeight(debugger.kBold)), {font: debugger.kBold});
+				 end,
+				 viewClickScript: func(unit) begin base:Back(); true; end},
+				{_proto: list, role: 'variablesView,
+				 RowCount: func() Length(base.rows),
+				 RowText: func(i) base.rows[i].label & ": " & debugger:Describe(base.rows[i].value, 60),
+				 // a frame or an array is looked into; anything else is put
+				 // in the line, to be changed
+				 RowTapped: func(i)
+				 begin
+					local r := base.rows[i];
+					if (IsFrame(r.value) or IsArray(r.value)) and not IsFunction(r.value) then
+						base:LookInto(r.value, r.expr)
+					else if r.expr and not StrEqual(r.expr, "self") then
+						base:SetLine(r.expr & " := " & (if IsFunction(r.value) or IsBinary(r.value) and not IsString(r.value) then ""
+							else debugger:Describe(r.value, 1000)));
+				 end},
+				{_proto: @189, role: 'lineView,				// protoLabelInputLine
+				 viewJustify: 0,
+				 label: "Do", labelFont: debugger.kBold, entryFont: debugger.kFont,
+				 viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+				 viewSetupChildrenScript: func()
+				 begin
+					inherited:viewSetupChildrenScript();
+					// Return runs it
+					entryLine.viewKeyDownScript := func(c, flags)
+						if c = $\n or c = $\u000d then begin
+							base:RunLine();
+							true;
+						end;
+				 end},
+				{_proto: @226, role: 'runButton,				// protoTextButton
+				 viewJustify: 6,
+				 text: "Run",
+				 viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+				 buttonClickScript: func() base:RunLine()},
+				{viewClass: 74, viewFlags: 545, viewFormat: 0, viewJustify: 0, role: 'resultView,
+				 viewSetupFormScript: func() self.viewBounds := base:BoundsFor(role),
+				 viewDrawScript: func()
+				 begin
+					local b := :LocalBox();
+					:DrawShape(MakeText(StyledStrTruncate(base.result, b.right, debugger.kFont), 0, 1, b.right, 1 + FontHeight(debugger.kFont)), {font: debugger.kFont});
+				 end,
+				 // a frame or an array it answered is looked into
+				 viewClickScript: func(unit)
+				 begin
+					if (IsFrame(base.resultValue) or IsArray(base.resultValue)) and not IsFunction(base.resultValue) then
+						base:LookInto(base.resultValue, base.resultExpr);
+					true;
+				 end},
+				{_proto: @164, role: 'passBox,				// protoCheckbox
+				 viewJustify: 0,
+				 text: "Do not stop here for this error again",
+				 buttonValue: true,
+				 viewSetupFormScript: func()
+				 begin
+					self.viewBounds := base:BoundsFor(role);
+					inherited:?viewSetupFormScript();
+				 end,
+				 valueChanged: func() base.passFromNowOn := viewValue},
+				:Button("Continue", 0, func() base:Finish(true)),
+				:Button("Restart", 1, func() base:RestartCall()),
+				:Button("Return", 2, func() base:ReturnValue()),
+				:Button("Stop", 3, func() base:Finish([3, 0, nil, nil, nil])),
+			];
+			inherited:?viewSetupChildrenScript();
+		end,
+
+		// one of the four along the bottom
+		Button: func(label, place, action)
+		begin
+			local w := (viewBounds.right - viewBounds.left - 16) div 4;
+			local h := viewBounds.bottom - viewBounds.top;
+			{_proto: @226, text: label, viewJustify: 6,
+			 viewBounds: RelBounds(8 + place * w, h - 24, w - 6, 16),
+			 buttonClickScript: action};
+		end,
+	},
+}

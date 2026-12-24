@@ -271,6 +271,31 @@ FramesProfilingGeneration(void)
 }
 
 
+/* -------------------------------------------------------------------------------
+	The host's debugger (host/HostDebugger.h; DEVIATION: the ROM has only the
+	break loop)
+	A hook HandleException calls before the exception is taken to its
+	handler: the stacks are still as they were at the throw, so the
+	debugger can show them, and it can have the interpreter do something
+	other than go on with the exception - call a function on the stack
+	again, return a value from one, or abandon the lot.  Those unwind the
+	stacks; a call below the running Run's is reached by throwing
+	kDebugUnwindName, which no NewtonScript handler sees, through the C++
+	in between.
+------------------------------------------------------------------------------- */
+
+enum DebugAction { kDebugGoOn = 0, kDebugRestart, kDebugReturn, kDebugAbandon };
+
+// ==> whether the debugger was shown the exception (it then is not shown it
+// again, nor breakOnThrows' break loop entered for it); caught: whether a
+// NewtonScript handler will take it.
+typedef Boolean (*DebuggerHook)(class TInterpreter* interpreter, Exception* exception, Boolean caught);
+extern DebuggerHook	gDebuggerHook;		// nil: none
+
+Boolean		IsDebugUnwind(const Exception* exception);	// the debugger's own unwinding: nothing to report
+void		ThrowDebugUnwind(void);						// after TInterpreter::DebugUnwind, from a native function
+
+
 class TInterpreter
 {
 public:
@@ -313,6 +338,10 @@ public:
 	Ref			TranslateException(Exception* exception);
 	Ref			ExceptionBeingHandled(void);
 	Boolean		HandleException(Exception* exception, long baseDepth, StackState& state);
+	Boolean		WillHandle(Exception* exception);			// host: whether a NewtonScript handler covers it
+	void		DebugUnwind(DebugAction action, long frame, RefArg fn, RefArg implementor, RefArg value);	// host: what the debugger wants done (frame: TNSDebugAPI's index)
+	void		DebuggerRoom(Boolean on);					// host: the stacks' reserve, for the debugger to run on
+	void		DebugResume(void);							// host: ... done, by Run
 
 	// the current call
 	Ref			GetReceiver(void);
@@ -365,6 +394,13 @@ public:
 	RefStruct		fTraceContext;		// +0x74  only in this frame and those whose _parent chain reaches it (nil: any)
 	long			fTraceDepth;		// +0x78  how deep inside fTraceFunction
 	long			fTraceLevel;		// +0x7c  0 none, 1 calls, 2 variable access too
+	// host: what the debugger has asked for (DebugUnwind)
+	DebugAction		fDebugAction;
+	Boolean			fDebugResume;		// the stacks may be unwound to the call by this Run: DebugResume to be called
+	long			fDebugFrame;
+	RefStruct		fDebugFunction;		// kDebugRestart: the function to call instead (nil: the same one)
+	RefStruct		fDebugImplementor;	// ... and its implementor
+	RefStruct		fDebugValue;		// kDebugReturn: the value
 };
 
 // the foreach iterator (Builtins.cpp)

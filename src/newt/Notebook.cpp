@@ -482,6 +482,8 @@ ActionErrorNotify(long errorCode, long kind)
 void
 ExceptionNotify(Exception* exception)
 {
+	if (IsDebugUnwind(exception))		// DEVIATION: the host's debugger abandoning a script (Interpreter.h)
+		return;
 	Ptr probe = NewPtr(0x400);
 	if (probe == nil)
 		OutOfMemory();

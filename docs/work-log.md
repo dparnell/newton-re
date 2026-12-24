@@ -9,6 +9,20 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-24: A debugger on the screen
+
+- The owner asked for a debugger in the environment itself, in the manner of
+  Smalltalk's and Common Lisp's: an error nothing catches stops the script and
+  opens a window with its calls, their variables and a line run in the call
+  chosen; the script goes on by Continue, Restart, Return or Stop
+  (`docs/host-debugger.md`; `host/HostDebugger.cpp`, `HostDebugger.ns`, the
+  hook and the unwinding in `frames/Interpreter.cpp`).  On from Prefs'
+  Developer page or `NEWTON_DEBUGGER=1`; ctests `host.NewtonDebugger.<size>`
+  and `host.NewtonDebuggerAtBoot`.
+- Found on the way: a modal dialog opened inside a `viewDrawScript` is clipped
+  to that view, and what it uncovers as it closes is not drawn again.
+- Not in the T-Deck's build; no source display and no stepping.
+
 ## 2026-12-24: breakOnThrows usable in newton
 
 - `breakOnThrows` (and `BreakLoop()`) froze newton: its REP has the ROM's null

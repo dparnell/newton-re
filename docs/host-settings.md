@@ -214,7 +214,10 @@ which the host had nothing behind, is gone from the list
   `docs/recognition/README.md` "Tracing a session"); the same as
   `NEWTON_TRACE_ROSETTA`, `NEWTON_TRACE_CURSIVE`, `NEWTON_TRACE_ARBITER` and
   `NEWTON_TRACE_INKWORDS`
-  together, switched as newton runs.
+  together, switched as newton runs;
+- **Debugger at errors**: an error no handler takes opens the debugger on the
+  screen (`docs/host-debugger.md`); the same as `NEWTON_DEBUGGER=1`.  Not on
+  the T-Deck, whose build has no debugger.
 
 Nothing on the page is kept: each tool starts off at every boot.  A new
 developer tool goes here (a control in `HostDeveloper.ns`'s panel, a

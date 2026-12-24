@@ -1,0 +1,14 @@
+// NEWTON_DEBUGGER=1 (host/HostDebugger.h): the debugger is on from the boot,
+// and an error opens it.  ctest host.NewtonDebuggerAtBoot.
+HostInclude("common.ns");			// waitFor
+HostInclude("walkhelpers.ns");		// findView
+
+call waitFor with ("debuggerboot: setup", func() GetRoot().setup and GetRoot().setup.viewCObject, func() begin
+	GetRoot().setup:Close();
+	Print("debuggerboot: " & (if HostDebuggerOn() then "on" else "off"));
+	call waitFor with ("debuggerboot: the window", func() call findView with (GetRoot(), func(v) v.hostDebuggerWindow and v.viewCObject), func() begin
+		Print("debuggerboot: done");
+		HostQuit();
+	end, 30);
+	AddDelayedCall(func() Length(nil), nil, 500);
+end, 60);
