@@ -62,6 +62,64 @@ does and what is still NOT YET is in [docs/](docs/) -
 Run the tests with `ctest --test-dir build/host` (about 460 of them; a
 build without the ROM image simply skips the few that compare against it).
 
+### Debugging NewtonScript
+
+An exception nothing catches prints one line, which says what went wrong but
+not where:
+
+```
+!!! Exception: evt.ex.fr.type;type.ref.frame {errorCode: -48418, value: NIL}
+```
+
+Set `NEWTON_TRACE_EXCEPTIONS` before starting `newton` (or `newtonscript`) and
+every exception prints the NewtonScript stack as it is thrown:
+
+```powershell
+$env:NEWTON_TRACE_EXCEPTIONS = "1"
+build\host\host\newton --package app.pkg
+```
+
+In a Windows Command Prompt the first line is `set NEWTON_TRACE_EXCEPTIONS=1`;
+on Linux and macOS put `NEWTON_TRACE_EXCEPTIONS=1` in front of the command.
+Add `> log.txt 2>&1` to keep the output in a file.
+
+```
+--- evt.ex.fr.type;type.ref.frame: {errorCode: -48418, value: NIL}
+Stack trace:
+   3 : (functions.length) [native]
+       Receiver: (vars.myApp)
+       0 [arg 0]: NIL
+   2 : #E4FA90F1.total : 10
+       Receiver: (vars.myApp)
+       0 [arg 0]: 8
+       1: 7
+   1 : #E4FA90F1.Outer : 10
+```
+
+The innermost call comes first: here `Outer` called `Total`, which took the
+`Length` of NIL.  The number after a function's name is its position in the
+bytecode, not a source line; below it are the receiver, the arguments and the
+local variables.  Exceptions that a `try` goes on to catch are traced too, the
+ROM's own among them.
+
+* **`SetDebugMode(true)`** is a NewtonScript function, not an option.  It makes
+  the stack traces accurate (without it they carry a warning that they may not
+  be) but does not turn them on.  Call it from your own code, or put it in a
+  file and start `newton` with `--script debug.ns`; it lasts until `newton`
+  quits.
+* **`stackTracePrintDepth := 1`**, a global set the same way, prints more of
+  each object in the trace (the default is 0).
+* **A program that seems stuck**: when no task has run for about 10 seconds
+  `newton` prints what it was doing, the NewtonScript stack included, without
+  being asked.
+* **Do not set `breakOnThrows`** in `newton`: it stops in a break loop that the
+  window gives no way out of, and looks like a freeze.  It does work in
+  `newtonscript`, which reads the break loop's input from the terminal
+  (`StackTrace()` to look, `ExitBreakLoop()` to go on).
+
+[tools/host/README.md](tools/host/README.md) has the tools for debugging the
+reconstruction itself.
+
 ### Where it runs
 
 | Host | State | Page |
