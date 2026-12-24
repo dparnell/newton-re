@@ -233,6 +233,21 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostDebugger.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
+# the debugger's web server (HostDebugWeb.h) and its page, HostDebugger.html:
+# a library of its own, without the Newton include paths
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerPage.cpp
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_CURRENT_SOURCE_DIR}/HostDebugger.html
+            -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerPage.cpp -DNAME=gHostDebuggerPage
+            -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostDebugger.html ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
+    VERBATIM)
+add_library(host_debug_web STATIC HostDebugWeb.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerPage.cpp)
+target_link_libraries(host_debug_web PUBLIC hal_host_sockets)
+find_package(Threads)
+if(Threads_FOUND)
+    target_link_libraries(host_debug_web PUBLIC Threads::Threads)
+endif()
 # host/HostWordEngines.ns, the host's engines in the Handwriting Recognition
 # slip (recognition/WordEngines.h), compiled in the same way
 add_custom_command(
@@ -267,7 +282,7 @@ add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.c
                ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
                HostQuickSheet.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostQuickSheetSource.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostCardItemsSource.cpp HostAppDefaults.cpp)
-target_link_libraries(newton PRIVATE newt host_views host_window hal_host_sound hal_timers hal_host_serial)
+target_link_libraries(newton PRIVATE newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     target_sources(newton PRIVATE remarkable/Slumber.cpp)      # the tablet's sleep (it has the Newton's headers, the window library none)
 endif()
@@ -292,7 +307,7 @@ if(ANDROID)
                 ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
                 HostQuickSheet.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostQuickSheetSource.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostCardItemsSource.cpp HostAppDefaults.cpp)
     set_target_properties(newton_android PROPERTIES OUTPUT_NAME newton)
-    target_link_libraries(newton_android PRIVATE newton_android_main newt host_views host_window hal_host_sound hal_timers hal_host_serial)
+    target_link_libraries(newton_android PRIVATE newton_android_main newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
     target_link_options(newton_android PRIVATE -u ANativeActivity_onCreate)
     target_compile_definitions(newton_android PRIVATE "NEWTON_DEFAULT_OBJECTS=\"${NEWTON_OBJECTS_FILE}\"")
 endif()
@@ -1367,7 +1382,7 @@ add_test(NAME host.NewtonDeveloperPanel COMMAND newton --display 320x480 --headl
          --store ${CMAKE_CURRENT_BINARY_DIR}/developer.store
          --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/developer.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonDeveloperPanel PROPERTIES TIMEOUT 300
-                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*Log handwriting, not logging.*developer: handwriting logged.*handwriting not logged.*the debugger on.*the debugger off.*developer: done"
+                     PASS_REGULAR_EXPRESSION "has Developer, has no AppleTalk.*profiling on.*the profile written to .*developer.store.nsprofile.txt.*profiling off.*Log handwriting, not logging.*developer: handwriting logged.*handwriting not logged.*the debugger on.*the debugger off.*the web server for this computer.*it says the key.*others let in.*the web server off.*developer: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|fell over|!!! Exception")
 # the debugger on the screen (HostDebugger.h, demo/debugger.ns,
 # docs/host-debugger.md) at each kind of screen a host gives it, and switched
@@ -1387,6 +1402,18 @@ add_test(NAME host.NewtonDebuggerAtBoot COMMAND ${CMAKE_COMMAND} -E env NEWTON_D
 set_tests_properties(host.NewtonDebuggerAtBoot PROPERTIES TIMEOUT 200
                      PASS_REGULAR_EXPRESSION "debuggerboot: on.*debuggerboot: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain|could not open")
+# ... and in a web browser, whose part tools/host/debugweb.py plays (HostDebugWeb.h, demo/debuggerweb.ns)
+if(Python3_FOUND)
+    add_test(NAME host.NewtonDebuggerWeb
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/host/debugweb.py --
+                     $<TARGET_FILE:newton> --display 320x480 --headless 200 --erase --serial-port none
+                     --store ${CMAKE_CURRENT_BINARY_DIR}/debuggerweb.store --debugger web:0
+                     --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/debuggerweb.ns
+             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    set_tests_properties(host.NewtonDebuggerWeb PROPERTIES TIMEOUT 300
+                         PASS_REGULAR_EXPRESSION "debugweb: done"
+                         FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|went on after Stop|window yes|has not run a task")
+endif()
 # the T-Deck Pro's quick sheet and lock screen (HostQuickSheet.h,
 # demo/quicksheet.ns; installed on every host): pulled open and closed, the
 # screen locked from it, a tap at the slider's end and a short drag leaving

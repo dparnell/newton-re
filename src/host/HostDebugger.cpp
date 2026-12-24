@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "HostDebugger.h"
+#include "HostDebugWeb.h"
 #include "Frames.h"
 #include "ObjectHeap.h"
 #include "Interpreter.h"
@@ -18,10 +19,13 @@
 #include "REPTranslators.h"
 #include "NewtonExceptions.h"
 #include "NSErrors.h"
+#include "OSErrors.h"
 #include "RSSymbols.h"
 #include "ROMConstants.h"
 #include "Ports.h"
 #include "NewtWorld.h"
+#include "Screen.h"
+#include "UserTasks.h"
 
 extern const char gHostDebuggerSource[];		// HostDebugger.ns (HostDebuggerSource.cpp, generated)
 extern Ref	FindSlotName(RefArg context, RefArg value);
@@ -90,6 +94,7 @@ Stop(TInterpreter* interpreter, RefArg exception, long calls)
 	GetNewtGlobals()->fPort = worldPort;		// (the fork's switch out left this one there)
 	interpreter->DebuggerRoom(false);
 	gStopped = nil;
+	HostDebugWebSetState(kHostDebugWebRunning);
 	// [action, call, function, implementor, value]
 	if (opened && IsArray(request))
 		interpreter->DebugUnwind((DebugAction) RINT(GetArraySlotRef(request, 0)), RINT(GetArraySlotRef(request, 1)),
@@ -498,6 +503,345 @@ FHostDebugArgumentCount(RefArg /*rcvr*/, RefArg fn)
 }
 
 
+/* -------------------------------------------------------------------------------
+	In a web browser (HostDebugWeb.h)
+------------------------------------------------------------------------------- */
+
+const long	kWebFormSize = 64 * 1024;
+const long	kWebGoneSeconds = 20;		// how long a script waits with no page open
+
+static const char*	gDebuggerMode = nil;		// HostDebuggerSetMode's
+
+
+// Text as it grows, outside the heap: what it is made from may move.
+struct Text
+{
+	char*	fText;
+	long	fLength;
+	long	fSize;
+
+	Text() : fText(nil), fLength(0), fSize(0)	{ }
+	~Text()										{ free(fText); }
+	void	Add(char c)
+	{
+		if (fLength + 1 >= fSize)
+		{
+			long size = fSize == 0 ? 4096 : fSize * 2;
+			char* text = (char*) realloc(fText, size);
+			if (text == nil)
+				Throw(exOutOfMemory, (void*) kError_No_Memory, nil);
+			fText = text;
+			fSize = size;
+		}
+		fText[fLength++] = c;
+		fText[fLength] = 0;
+	}
+	void	Add(const char* s)					{ while (*s != 0) Add(*s++); }
+};
+
+static void
+AddUTF8(Text& out, unsigned long c)
+{
+	if (c < 0x80)
+		out.Add((char) c);
+	else if (c < 0x800)
+	{
+		out.Add((char) (0xC0 | (c >> 6)));
+		out.Add((char) (0x80 | (c & 63)));
+	}
+	else
+	{
+		out.Add((char) (0xE0 | (c >> 12)));
+		out.Add((char) (0x80 | ((c >> 6) & 63)));
+		out.Add((char) (0x80 | (c & 63)));
+	}
+}
+
+static void
+AddJSONCharacter(Text& out, unsigned long c)
+{
+	// (half a surrogate pair is no character: both halves go as escapes)
+	if (c < 32 || c == '"' || c == '\\' || (c >= 0xD800 && c < 0xE000))
+	{
+		char escape[8];
+		snprintf(escape, sizeof(escape), "\\u%04lx", c);
+		out.Add(escape);
+	}
+	else
+		AddUTF8(out, c);
+}
+
+// The value as JSON: frames, arrays, strings, symbols, integers, true and
+// nil, which is all HostDebugger.ns answers with.
+static void
+AddJSON(Text& out, RefArg value)
+{
+	if (ISNIL(value))
+		out.Add("null");
+	else if (ISINT((Ref) value))
+	{
+		char number[32];
+		snprintf(number, sizeof(number), "%ld", (long) RINT(value));
+		out.Add(number);
+	}
+	else if (IsSymbol(value))
+	{
+		out.Add('"');
+		for (const char* s = SymbolName(value); *s != 0; s++)
+			AddJSONCharacter(out, (unsigned char) *s);
+		out.Add('"');
+	}
+	else if (IsString(value))
+	{
+		out.Add('"');
+		const UniChar* s = (const UniChar*) BinaryData(value);
+		for (long i = 0, count = Length(value) / sizeof(UniChar); i < count && s[i] != 0; i++)
+			AddJSONCharacter(out, s[i]);
+		out.Add('"');
+	}
+	else if (IsArray(value))
+	{
+		out.Add('[');
+		for (long i = 0; i < Length(value); i++)
+		{
+			if (i > 0)
+				out.Add(',');
+			AddJSON(out, RefVar(GetArraySlotRef(value, i)));
+		}
+		out.Add(']');
+	}
+	else if (IsFrame(value))
+	{
+		RefVar map(ObjClass(OBJ((Ref) value)));
+		out.Add('{');
+		for (long i = 0; i < Length(value); i++)
+		{
+			if (i > 0)
+				out.Add(',');
+			// (in lower case: a symbol is spelt as whoever used it first did)
+			RefVar tag(GetTag(map, i, nil));
+			out.Add('"');
+			for (const char* s = SymbolName(tag); *s != 0; s++)
+				out.Add(*s >= 'A' && *s <= 'Z' ? (char) (*s + 32) : *s);
+			out.Add("\":");
+			AddJSON(out, RefVar(GetArraySlotRef(value, i)));
+		}
+		out.Add('}');
+	}
+	else
+		out.Add("true");
+}
+
+static int
+HexDigit(char c)
+{
+	return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+// One of a form's fields: its text (percent-encoded UTF-8), nil when it is
+// not there.
+static Ref
+FormField(const char* form, const char* name)
+{
+	size_t length = strlen(name);
+	while (form != nil && !(strncmp(form, name, length) == 0 && form[length] == '='))
+	{
+		form = strchr(form, '&');
+		if (form != nil)
+			form++;
+	}
+	if (form == nil)
+		return NILREF;
+	form += length + 1;
+	UniChar* text = (UniChar*) malloc((strlen(form) + 1) * sizeof(UniChar));
+	if (text == nil)
+		Throw(exOutOfMemory, (void*) kError_No_Memory, nil);
+	long count = 0;
+	unsigned long character = 0;
+	int more = 0;								// bytes of it still to come
+	while (*form != 0 && *form != '&')
+	{
+		unsigned c = (unsigned char) *form++;
+		if (c == '+')
+			c = ' ';
+		else if (c == '%' && HexDigit(form[0]) >= 0 && HexDigit(form[1]) >= 0)
+		{
+			c = HexDigit(form[0]) * 16 + HexDigit(form[1]);
+			form += 2;
+		}
+		if (c >= 0x80 && c < 0xC0 && more > 0)
+		{
+			character = (character << 6) | (c & 63);
+			if (--more > 0)
+				continue;
+		}
+		else if (c >= 0xC0)
+		{
+			more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1;
+			character = c & (0x3F >> more);
+			continue;
+		}
+		else
+			character = c;
+		if (character >= 0x10000)
+		{
+			text[count++] = (UniChar) (0xD800 + ((character - 0x10000) >> 10));
+			text[count++] = (UniChar) (0xDC00 + (character & 0x3FF));
+		}
+		else if (character != 0)
+			text[count++] = (UniChar) character;
+	}
+	RefVar string;
+	newton_try
+	{
+		string = MakeString(text, count);
+	}
+	cleanup
+	{
+		free(text);
+	}
+	end_try;
+	free(text);
+	return string;
+}
+
+
+// HostDebugWebStart(others, port) ==> whether the server started; port nil
+// for the usual one
+static Ref
+FHostDebugWebStart(RefArg /*rcvr*/, RefArg others, RefArg port)
+{
+	if (!HostDebugWebStart(NOTNIL(others), ISINT((Ref) port) ? (unsigned short) RINT(port) : (unsigned short) kHostDebugWebPort))
+	{
+		fprintf(stderr, "[host] the debugger's web server could not start\n");
+		return NILREF;
+	}
+	fprintf(stderr, "[host] the debugger: %s#%s\n", HostDebugWebAddress(), HostDebugWebKey());
+	return TRUEREF;
+}
+
+static Ref
+FHostDebugWebStop(RefArg /*rcvr*/)
+{
+	HostDebugWebStop();
+	return NILREF;
+}
+
+// HostDebugWebInfo() ==> {address, key, others, pages}, nil while it is off
+static Ref
+FHostDebugWebInfo(RefArg /*rcvr*/)
+{
+	if (*HostDebugWebAddress() == 0)
+		return NILREF;
+	RefVar info(AllocateFrame());
+	SetFrameSlot(info, RefVar(Sym("address")), RefVar(MakeString(HostDebugWebAddress())));
+	SetFrameSlot(info, RefVar(Sym("key")), RefVar(MakeString(HostDebugWebKey())));
+	SetFrameSlot(info, RefVar(Sym("others")), RefVar(HostDebugWebForOthers() ? (Ref) TRUEREF : (Ref) NILREF));
+	SetFrameSlot(info, RefVar(Sym("pages")), RefVar(MAKEINT(HostDebugWebPages())));
+	return info;
+}
+
+// HostDebugWebState(state): what the page is told (HostDebugWeb.h).  A
+// script stopped while it draws has the screen locked: let go, so that what
+// it has drawn so far is seen.
+static Ref
+FHostDebugWebState(RefArg /*rcvr*/, RefArg state)
+{
+	if (RINT(state) == kHostDebugWebStopped)
+		ReleaseScreenLock();
+	else if (RINT(state) == kHostDebugWebOnScreen)
+		fprintf(stderr, "[host] no web page is open: the debugger is on the Newton's screen\n");
+	HostDebugWebSetState((int) RINT(state));
+	return NILREF;
+}
+
+// HostDebugWebNext() ==> the page's next question, {verb, index, id, from,
+// text}, waited for with the newt task asleep, so that the other tasks (the
+// screen's, the window's) go on; nil when no page has been open for a while
+static Ref
+FHostDebugWebNext(RefArg /*rcvr*/)
+{
+	static char form[kWebFormSize];
+	const long kNap = 15;
+	for (long alone = 0; !HostDebugWebNext(form, sizeof(form)); )
+	{
+		alone = HostDebugWebPages() > 0 ? 0 : alone + kNap;
+		if (alone > kWebGoneSeconds * 1000)
+			return NILREF;
+		Sleep(kNap * kMilliseconds);
+	}
+	RefVar question(AllocateFrame());
+	static const char* const kNumbers[] = { "index", "id", "from" };
+	for (int i = 0; i < 3; i++)
+	{
+		RefVar field(FormField(form, kNumbers[i]));
+		RefVar number;
+		if (NOTNIL(field))
+		{
+			long n = 0;
+			const UniChar* s = (const UniChar*) BinaryData(field);
+			for (int j = 0; j < 8 && s[j] >= '0' && s[j] <= '9'; j++)
+				n = n * 10 + s[j] - '0';
+			number = MAKEINT(n);
+		}
+		SetFrameSlot(question, RefVar(Sym(kNumbers[i])), number);
+	}
+	SetFrameSlot(question, RefVar(Sym("verb")), RefVar(FormField(form, "verb")));
+	SetFrameSlot(question, RSSYMtext, RefVar(FormField(form, "text")));
+	return question;
+}
+
+static Ref
+FHostDebugWebAnswer(RefArg /*rcvr*/, RefArg answer)
+{
+	Text json;
+	AddJSON(json, answer);
+	HostDebugWebAnswer(json.fText);
+	return NILREF;
+}
+
+// HostDebugName(object, context) ==> what to call it: its name (ObjectName),
+// or that of the context's slot it is in
+static Ref
+FHostDebugName(RefArg /*rcvr*/, RefArg object, RefArg context)
+{
+	RefVar name;
+	if (IsFrame(context))
+		name = FindSlotName(context, object);
+	// (a view's 'debug name is its template's)
+	if (ISNIL(name) && IsFrame(object))
+	{
+		name = GetProtoVariable(object, RefVar(Sym("debug")), nil);
+		if (NOTNIL(name) && !IsString(name) && !IsSymbol(name))
+			name = NILREF;
+	}
+	if (ISNIL(name))
+		name = ObjectName(object);
+	return name;
+}
+
+
+// "screen", "web[:port]" or "lan[:port]"
+Boolean
+HostDebuggerSetMode(const char* mode)
+{
+	const char* rest = mode;
+	if (strcmp(mode, "screen") != 0)
+	{
+		if (strncmp(mode, "web", 3) != 0 && strncmp(mode, "lan", 3) != 0)
+			return false;
+		rest = mode + 3;
+		char* end = nil;
+		if (*rest == ':' && (rest[1] < '0' || rest[1] > '9' || strtol(rest + 1, &end, 10) > 65535 || *end != 0))
+			return false;
+		if (*rest != ':' && *rest != 0)
+			return false;
+	}
+	gDebuggerMode = mode;
+	return true;
+}
+
+
 void
 HostInstallDebugger(void)
 {
@@ -512,6 +856,13 @@ HostInstallDebugger(void)
 		{ "HostDebugSend",			(void*) FHostDebugSend, 3 },
 		{ "HostDebugImplementor",	(void*) FHostDebugImplementor, 2 },
 		{ "HostDebugArgumentCount",	(void*) FHostDebugArgumentCount, 1 },
+		{ "HostDebugName",			(void*) FHostDebugName, 2 },
+		{ "HostDebugWebStart",		(void*) FHostDebugWebStart, 2 },
+		{ "HostDebugWebStop",		(void*) FHostDebugWebStop, 0 },
+		{ "HostDebugWebInfo",		(void*) FHostDebugWebInfo, 0 },
+		{ "HostDebugWebState",		(void*) FHostDebugWebState, 1 },
+		{ "HostDebugWebNext",		(void*) FHostDebugWebNext, 0 },
+		{ "HostDebugWebAnswer",		(void*) FHostDebugWebAnswer, 1 },
 	};
 	RefVar functions(gFunctionFrame);
 	for (size_t i = 0; i < sizeof(kNatives) / sizeof(kNatives[0]); i++)
@@ -521,9 +872,22 @@ HostInstallDebugger(void)
 	{
 		RefVar fn(ParseString(RefVar(MakeString(gHostDebuggerSource))));
 		SetFrameSlot(RefVar(gVarFrame), RefVar(Sym("HostDebugger:host")), RefVar(InterpretBlock(fn, RefVar())));
+		// (--debugger before the environment, where 1 is "screen")
 		const char* on = getenv("NEWTON_DEBUGGER");
-		if (on != nil && *on != 0 && strcmp(on, "0") != 0)
+		if (gDebuggerMode == nil && on != nil && *on != 0 && strcmp(on, "0") != 0 && !HostDebuggerSetMode(on))
+			gDebuggerMode = "screen";
+		if (gDebuggerMode != nil)
+		{
 			NSSend(RefVar(DebuggerFrame()), RefVar(Sym("Switch")), RefVar(TRUEREF));
+			if (strcmp(gDebuggerMode, "screen") != 0)
+			{
+				RefVar port;
+				if (gDebuggerMode[3] == ':')
+					port = MAKEINT(strtol(gDebuggerMode + 4, nil, 10));
+				NSSend(RefVar(DebuggerFrame()), RefVar(Sym("SwitchWeb")), RefVar(TRUEREF),
+					   RefVar(gDebuggerMode[0] == 'l' ? (Ref) TRUEREF : (Ref) NILREF), port);
+			}
+		}
 	}
 	newton_catch_all
 	{

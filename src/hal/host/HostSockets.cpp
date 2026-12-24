@@ -9,6 +9,7 @@
 	in for - docs/comms/README.md).
 */
 
+#include <mutex>				// (first: a C header before it upsets libc++'s locale support)
 #include "HostSockets.h"
 
 #include <string.h>
@@ -56,6 +57,7 @@ typedef int HostSocket;
 // Windows SOCKET (pointer-sized) fits the interface's int.
 enum { kMaxSockets = 64 };
 static HostSocket	sSockets[kMaxSockets];
+static std::mutex	sSocketsLock;				// (NewHandle: the engines with threads of their own make sockets too)
 static int			sInitialised = 0;
 static int			sLastError = 0;
 
@@ -63,6 +65,7 @@ static int			sLastError = 0;
 static int
 NewHandle(HostSocket s)
 {
+	std::lock_guard<std::mutex> hold(sSocketsLock);
 	for (int i = 0; i < kMaxSockets; i++)
 		if (sSockets[i] == INVALID_SOCKET)
 		{

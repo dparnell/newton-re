@@ -16,11 +16,21 @@
 				world runs the machine while the script waits, on an
 				interpreter of its own; what the natives here look at is the
 				stopped one.
+
+				Or in a web browser (HostDebugWeb.h, HostDebugger.html): the
+				Newton's screen is left as the script had it, and the newt
+				task answers the page's questions while the script waits.
 */
 
 #ifndef __HOSTDEBUGGER_H
 #define __HOSTDEBUGGER_H
 
-void	HostInstallDebugger(void);		// in the newt world, once its globals are built: the natives, HostDebugger:host; switched on by NEWTON_DEBUGGER=1
+#include "NewtonTypes.h"
+
+// Before the boot: the debugger on, "screen", or "web[:port]" (a browser on
+// this computer) or "lan[:port]" (on any that can reach it).  ==> whether
+// the mode is one of them.  NEWTON_DEBUGGER is the same (1: "screen").
+Boolean	HostDebuggerSetMode(const char* mode);
+void	HostInstallDebugger(void);		// in the newt world, once its globals are built: the natives, HostDebugger:host
 
 #endif	/* __HOSTDEBUGGER_H */

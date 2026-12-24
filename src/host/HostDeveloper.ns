@@ -15,10 +15,13 @@
 //     the arbitration, stamped on the clock the reMarkable's pen log is
 //     reckoned from (docs/recognition/README.md, "Tracing a session").
 //   - "Debugger": an error no handler takes opens the debugger on the screen
-//     (host/HostDebugger.h, docs/host-debugger.md).
+//     (host/HostDebugger.h, docs/host-debugger.md); "in a web browser", in
+//     one instead, on this computer or, when others are let in, on any that
+//     can reach it - the address and the key it asks for under the boxes.
 // Nothing here is kept: each tool starts off at every boot.
 {
 	kAppSymbol: '|HostDeveloper:host|,
+	webOthers: nil,				// "Let other computers connect"
 	lastWritten: nil,			// where the profile last went (a path, or 'console)
 
 	// the panel's icon, a pair of angle brackets (a 16x12 'bits frame, as the
@@ -59,8 +62,20 @@
 		_proto: @385,								// protoPrefsRollItem
 		overview: "Developer",
 		icon: nil,
-		height: 160,
-		viewBounds: {left: 0, top: 0, right: 0, bottom: 160},
+		height: 236,
+		viewBounds: {left: 0, top: 0, right: 0, bottom: 236},
+		// the debugger switched as its boxes say, and the panel's boxes and
+		// text made again from what is so (one switches another)
+		SwitchDebugger: func(web, others)
+		begin
+			local dev := GetGlobalVar('|HostDeveloper:host|);
+			dev.webOthers := others;
+			if not GetGlobalVar('|HostDebugger:host|):SwitchWeb(web, others, nil) then
+				GetRoot():Notify(3, "Developer", "The debugger's web server could not start.");
+			:ShowAgain();
+		end,
+		// (sent by a box, so self is the box)
+		ShowAgain: func() AddDelayedCall(func(p) if p.viewCObject then p:RedoChildren(), [:Parent()], 1),
 		stepChildren: [
 			{_proto: @218, viewBounds: {left: 10, top: 20, right: -10, bottom: 36},		// protoStaticText
 			 viewJustify: 48, text: "Looking into the OS as it runs:"},
@@ -109,7 +124,44 @@
 				viewValue := HostDebuggerOn();
 				inherited:?viewSetupFormScript();
 			 end,
-			 valueChanged: func() GetGlobalVar('|HostDebugger:host|):Switch(viewValue)},
+			 valueChanged: func() begin
+				local web := HostDebugWebInfo();				// (off with it)
+				GetGlobalVar('|HostDebugger:host|):Switch(viewValue);
+				if web then :ShowAgain();
+			 end},
+			{_proto: @164,												// protoCheckbox
+			 viewBounds: {left: 28, top: 138, right: -10, bottom: 156},
+			 viewJustify: 48,
+			 text: "in a web browser",
+			 buttonValue: true,
+			 viewValue: nil,
+			 webSwitch: true,
+			 viewSetupFormScript: func() begin
+				viewValue := if HostDebugWebInfo() then true;
+				inherited:?viewSetupFormScript();
+			 end,
+			 valueChanged: func() :SwitchDebugger(viewValue, GetGlobalVar('|HostDeveloper:host|).webOthers)},
+			{_proto: @164,												// protoCheckbox
+			 viewBounds: {left: 28, top: 162, right: -10, bottom: 180},
+			 viewJustify: 48,
+			 text: "Let other computers connect",
+			 buttonValue: true,
+			 viewValue: nil,
+			 othersSwitch: true,
+			 viewSetupFormScript: func() begin
+				local web := HostDebugWebInfo();
+				viewValue := if web then web.others else GetGlobalVar('|HostDeveloper:host|).webOthers;
+				inherited:?viewSetupFormScript();
+			 end,
+			 valueChanged: func() :SwitchDebugger(if HostDebugWebInfo() then true, viewValue)},
+			{_proto: @218, viewBounds: {left: 28, top: 184, right: -10, bottom: 214},		// protoStaticText
+			 viewJustify: 48, text: "",
+			 debuggerAddress: true,
+			 viewSetupFormScript: func() begin
+				local web := HostDebugWebInfo();
+				text := if web then web.address & $\u000d & "Key: " & web.key else "";
+				inherited:?viewSetupFormScript();
+			 end},
 		],
 	},
 
@@ -118,7 +170,7 @@
 		panel.icon := :MakeIcon();
 		// (a host without the debugger - the T-Deck - has no switch for it)
 		if not GetGlobalFn('HostDebuggerOn) then begin
-			SetLength(panel.stepChildren, Length(panel.stepChildren) - 1);
+			SetLength(panel.stepChildren, Length(panel.stepChildren) - 4);
 			panel.height := 136;
 			panel.viewBounds.bottom := 136;
 		end;

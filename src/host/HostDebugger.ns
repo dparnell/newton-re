@@ -40,9 +40,25 @@
 			romBreakLoop := functions.BreakLoop;
 			functions.BreakLoop := functions.Debugger;
 			ignored := [];
-		end else if was and not on then
+		end else if was and not on then begin
 			functions.BreakLoop := romBreakLoop;
+			HostDebugWebStop();
+		end;
 		was;
+	end,
+
+	// The debugger in a web browser (HostDebugWeb.h), the debugger itself
+	// switched on for it; or on the Newton's screen again.  others: for other
+	// computers too; port nil for the usual one.  ==> whether it is so
+	SwitchWeb: func(on, others, port)
+	begin
+		if not on then begin
+			HostDebugWebStop();
+			return true;
+		end;
+		if not HostDebugWebStart(others, port) then return nil;
+		:Switch(true);
+		true;
 	end,
 
 	// HostDebugger.cpp's Stop, on the interpreter that has stopped: ex the
@@ -58,6 +74,15 @@
 			foreach p in ignored do
 				if p[0] = place[0] and p[1] = place[1] and p[2] = place[2] then
 					return true;
+		// (with no page open, or once it has gone, the window is opened: a
+		// stopped script must have somebody who can let it go)
+		local web := HostDebugWebInfo();
+		if web and web.pages > 0 and :StoppedOnWeb(place) then begin
+			AddDelayedCall(func() GetRoot():Dirty(), nil, 1);
+			exception := nil;
+			return request;
+		end;
+		if web then HostDebugWebState(2);
 		window := BuildContext(windowTemplate);
 		window:ModalDialog();
 		// (a script stopped while it was drawing is inside an update, which
@@ -238,6 +263,182 @@
 		nil;
 	end,
 
+	// the variables' rows of a call (c, HostDebugCall's answer), itself first:
+	// [{label, value, expr}], expr the NewtonScript for it where there is any
+	CallRows: func(index, c)
+	begin
+		local rows := [];
+		if not c then return rows;
+		AddArraySlot(rows, {label: "self", value: c.receiver, expr: "self"});
+		foreach v in HostDebugVariables(index) do
+			AddArraySlot(rows, {label: "" & v.name, value: v.value,
+				expr: if IsSymbol(v.name) then :SymbolText(v.name)});
+		rows;
+	end,
+
+	// ... and of what is in a value (a big one's first thousand)
+	ValueRows: func(value, expr)
+	begin
+		local rows := [];
+		foreach slot, v in value do
+			if Length(rows) < 1000 then
+				AddArraySlot(rows, {label: "" & slot, value: v,
+					expr: if expr then
+						if IsInteger(slot) then expr & "[" & slot & "]"
+						else expr & "." & :SymbolText(slot)});
+		rows;
+	end,
+
+	CanOpen: func(v) (IsFrame(v) or IsArray(v)) and not IsFunction(v),
+
+	// the line that would set a row's value to what it is, to be changed; nil
+	// for one that cannot be set
+	Assignment: func(r)
+	begin
+		if not r.expr or StrEqual(r.expr, "self") or StrLen(r.label) = 0 then return nil;
+		local v := r.value;
+		if IsString(v) then begin
+			local s := "";
+			for i := 0 to StrLen(v) - 1 do
+				s := s & (if v[i] = $" or v[i] = $\\ then "\\" else "") & (if v[i] = $\u000d then "\\n" else v[i]);
+			return r.expr & " := \"" & s & "\"";
+		end;
+		r.expr & " := " & (if IsFunction(v) or IsBinary(v) then "" else :Describe(v, 1000));
+	end,
+
+	// The request (Stopped's answer) that makes the call again, or a string
+	// saying why it cannot be
+	RestartRequest: func(index, c)
+	begin
+		if not c or not c.begun then return kNotThis;
+		local new := :Replacement(c);
+		if new and HostDebugArgumentCount(new[0]) <> HostDebugArgumentCount(c.function) then
+			return "The new function takes another number of arguments: restart its caller.";
+		[1, index, if new then new[0], if new then new[1], nil];
+	end,
+
+	kNotThis: "Choose a NewtonScript call: this one cannot be unwound to.",
+
+	/*----------------------------------------------------------------------
+		In a web browser (HostDebugger.html)
+	----------------------------------------------------------------------*/
+
+	shown: nil,							// the values the page can ask to look into, by number
+	going: nil,							// set when the script is to go on
+
+	// The page's questions answered until one lets the script go (request
+	// set); ==> nil when the page has gone
+	StoppedOnWeb: func(place)
+	begin
+		shown := [];
+		going := nil;
+		HostDebugWebState(1);
+		while not going do begin
+			local question := HostDebugWebNext();
+			if not question then return nil;
+			local answer;
+			try
+				answer := :WebAnswer(question, place)
+			onexception |evt.ex| do begin
+				going := nil;
+				answer := {error: :Explain(CurrentException())};
+			end;
+			HostDebugWebAnswer(answer);
+		end;
+		shown := nil;
+		HostDebugWebState(0);
+		true;
+	end,
+
+	WebAnswer: func(q, place)
+	begin
+		local verb := Intern(q.verb), index := q.index;
+		if verb = 'stopped then begin
+			local n := HostDebugCalls();
+			index := n - 1;
+			while index > 0 and not (HostDebugCall(index) and (HostDebugCall(index)).begun) do
+				index := index - 1;
+			return {name: if exception then "" & exception.name else "", text: :Explain(exception),
+				count: n, index: index, calls: :WebCalls(n - 1)};
+		end;
+		if verb = 'calls then return {calls: :WebCalls(q.from)};
+		if verb = 'variables then return {rows: :WebRows(:CallRows(index, HostDebugCall(index)))};
+		if verb = 'open then
+			return {rows: :WebRows(:ValueRows(shown[q.id].value, shown[q.id].expr))};
+		if verb = 'views then
+			return {rows: :WebViews(if q.id then shown[q.id].value else GetRoot())};
+		if verb = 'run then begin
+			local r := :Evaluate(index, q.text);
+			if not r[0] then return {error: r[1]};
+			return {row: (:WebRows([{label: "", value: r[1], expr: "(" & q.text & ")"}]))[0]};
+		end;
+		if verb = 'restart then begin
+			local r := :RestartRequest(index, HostDebugCall(index));
+			if IsString(r) then return {error: r};
+			return :WebGo(r);
+		end;
+		if verb = 'answer then begin
+			local c := HostDebugCall(index);
+			if not c or not c.begun then return {error: kNotThis};
+			local r := if StrLen(TrimString(Clone(q.text))) = 0 then [true, nil] else :Evaluate(index, q.text);
+			if not r[0] then return {error: r[1]};
+			return :WebGo([2, index, nil, nil, r[1]]);
+		end;
+		if verb = 'stop then return :WebGo([3, 0, nil, nil, nil]);
+		if verb = 'continue or verb = 'pass then begin
+			if verb = 'pass and exception then AddArraySlot(ignored, place);
+			return :WebGo(true);
+		end;
+		{error: "What?"};
+	end,
+
+	WebGo: func(r)
+	begin
+		request := r;
+		going := true;
+		{going: true};
+	end,
+
+	// a hundred calls from that one outwards
+	WebCalls: func(from)
+	begin
+		local list := [];
+		for i := from to Max(0, from - 99) by -1 do begin
+			local c := HostDebugCall(i);
+			AddArraySlot(list, {index: i,
+				name: if c then "" & c.name else "(a call from outside NewtonScript)",
+				where: if c then c.where, builtIn: if c then c.builtIn, begun: if c then c.begun});
+		end;
+		list;
+	end,
+
+	// rows for the page: {label, text, id (to look into it), set (the line
+	// that sets it)}
+	WebRows: func(rows)
+		foreach r in rows collect begin
+			local id := nil;
+			if :CanOpen(r.value) then begin
+				id := Length(shown);
+				AddArraySlot(shown, r);
+			end;
+			{label: r.label, text: :Describe(r.value, 200), id: id, set: if not id then :Assignment(r)};
+		end,
+
+	// The views in a view, each a row as above whose value is the view's
+	// frame, and how many are in it.  An open view can be reached in the line
+	// by GetRoot() and ChildViewFrames().
+	WebViews: func(view)
+		foreach v in view:ChildViewFrames() collect begin
+			local name := HostDebugName(v, view);
+			local box := v:GlobalBox();
+			local id := Length(shown);
+			AddArraySlot(shown, {label: "", value: v, expr: nil});
+			{label: if name then "" & name else "a view",
+			 text: "" & box.left & ", " & box.top & "  " & (box.right - box.left) & " x " & (box.bottom - box.top)
+				& (if Visible(v) then "" else "  hidden"),
+			 id: id, views: Length(v:ChildViewFrames())};
+		end,
+
 	/*----------------------------------------------------------------------
 		The window
 	----------------------------------------------------------------------*/
@@ -392,23 +593,9 @@
 		// looked into (a big one's first thousand)
 		MakeRows: func()
 		begin
-			rows := [];
-			if Length(trail) = 0 then begin
-				local c := :CallAt(index);
-				if not c then return;
-				AddArraySlot(rows, {label: "self", value: c.receiver, expr: "self"});
-				foreach v in HostDebugVariables(index) do
-					AddArraySlot(rows, {label: "" & v.name, value: v.value,
-						expr: if IsSymbol(v.name) then debugger:SymbolText(v.name)});
-			end else begin
-				local top := trail[Length(trail) - 1];
-				foreach slot, v in top.value do
-					if Length(rows) < 1000 then
-						AddArraySlot(rows, {label: "" & slot, value: v,
-							expr: if top.expr then
-								if IsInteger(slot) then top.expr & "[" & slot & "]"
-								else top.expr & "." & debugger:SymbolText(slot)});
-			end;
+			local top := if Length(trail) > 0 then trail[Length(trail) - 1];
+			rows := if top then debugger:ValueRows(top.value, top.expr)
+				else debugger:CallRows(index, :CallAt(index));
 		end,
 
 		// a value looked into
@@ -469,20 +656,16 @@
 			local c := :CallAt(index);
 			if c and c.begun then true
 			else begin
-				:ShowResult("Choose a NewtonScript call: this one cannot be unwound to.", nil, nil);
+				:ShowResult(debugger.kNotThis, nil, nil);
 				nil;
 			end;
 		end,
 
 		RestartCall: func()
-			if :CanUnwind() then begin
-				local c := :CallAt(index);
-				local new := debugger:Replacement(c);
-				if new and HostDebugArgumentCount(new[0]) <> HostDebugArgumentCount(c.function) then
-					:ShowResult("The new function takes another number of arguments: restart its caller.", nil, nil)
-				else
-					:Finish([1, index, if new then new[0], if new then new[1], nil]);
-			end,
+		begin
+			local r := debugger:RestartRequest(index, :CallAt(index));
+			if IsString(r) then :ShowResult(r, nil, nil) else :Finish(r);
+		end,
 
 		ReturnValue: func()
 			if :CanUnwind() then begin
@@ -565,11 +748,8 @@
 				 RowTapped: func(i)
 				 begin
 					local r := base.rows[i];
-					if (IsFrame(r.value) or IsArray(r.value)) and not IsFunction(r.value) then
-						base:LookInto(r.value, r.expr)
-					else if r.expr and not StrEqual(r.expr, "self") then
-						base:SetLine(r.expr & " := " & (if IsFunction(r.value) or IsBinary(r.value) and not IsString(r.value) then ""
-							else debugger:Describe(r.value, 1000)));
+					if debugger:CanOpen(r.value) then base:LookInto(r.value, r.expr)
+					else if debugger:Assignment(r) then base:SetLine(debugger:Assignment(r));
 				 end},
 				{_proto: @189, role: 'lineView,				// protoLabelInputLine
 				 viewJustify: 0,
@@ -600,7 +780,7 @@
 				 // a frame or an array it answered is looked into
 				 viewClickScript: func(unit)
 				 begin
-					if (IsFrame(base.resultValue) or IsArray(base.resultValue)) and not IsFunction(base.resultValue) then
+					if debugger:CanOpen(base.resultValue) then
 						base:LookInto(base.resultValue, base.resultExpr);
 					true;
 				 end},

@@ -9,6 +9,21 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-24: The debugger in a web browser
+
+- The owner asked for the debugger's window as a small web server, so that it
+  does not cover the views being debugged and a machine with no keyboard can
+  have one: `--debugger web|lan[:port]`, `NEWTON_DEBUGGER`, or the Developer
+  page's two new boxes (`docs/host-debugger.md`, "In a web browser";
+  `host/HostDebugWeb.cpp`, `HostDebugger.html`).  Every request wants a key,
+  and only this computer is listened to unless others are let in.
+- The page also shows the open views.  With no page open the window opens on
+  the Newton as before.
+- ctest `host.NewtonDebuggerWeb`; the Developer page is now in
+  `host.NewtonHostPages`, which checks that pages fit a 240x320 screen.
+- `HostSockets.cpp`'s table of sockets is locked as one is added: three
+  threads of the host's make them now.
+
 ## 2026-12-24: A debugger on the screen
 
 - The owner asked for a debugger in the environment itself, in the manner of

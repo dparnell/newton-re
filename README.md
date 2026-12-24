@@ -164,7 +164,8 @@ you have put things right.  Releases up to v0.0.6 do not have it.
 Turn it on by any of:
 
 * ticking "Debugger at errors" on the Developer page of Prefs;
-* starting `newton` with the environment variable `NEWTON_DEBUGGER=1`;
+* starting `newton` with `--debugger screen`, or with the environment variable
+  `NEWTON_DEBUGGER=1`;
 * calling `|HostDebugger:host|:Switch(true)` from a script.
 
 The page's setting lasts until `newton` quits.  The Newton runs more slowly
@@ -194,6 +195,33 @@ again, and `outer` gets its answer as if nothing had gone wrong.
 `Debugger()` in your own code opens the window at that point.  While the debugger
 is on, `BreakLoop()`, breakpoints and `breakOnThrows` open it too, in place of the
 terminal's prompt.
+
+##### In a web browser
+
+The debugger can be a web page instead, which leaves the Newton's screen as the
+script had it - useful when what you are debugging is a view - and lets you type
+on a real keyboard when the Newton has none:
+
+```powershell
+build\host\host\newton --package app.pkg --debugger web
+```
+
+It prints an address such as `http://127.0.0.1:8086/#qs4urszt`.  Open that and
+keep the page open; a script that goes wrong appears there.
+
+<p align="center"><img src="docs/images/debugger-web.jpg" width="720" alt="The debugger as a web page: the error and the ways to go on, the calls, the chosen call's variables opened as a tree, a line that has been run, and the open views"></p>
+
+* `--debugger lan` lets a browser on another computer connect, for a Newton on a
+  tablet or a phone.  Prefs' Developer page has the same two choices, and shows
+  the address and the key to type.
+* The page also lists the open views with their places and sizes, and their
+  slots.
+* With no page open, the debugger opens on the Newton's screen as usual.
+
+The page can run any NewtonScript, so it wants the key in the address, which is
+new each time.  It is plain HTTP: use `lan` only on a network you trust.
+
+##### Limits
 
 It shows no source and does not step through code, and it debugs one script at a
 time.  The T-Deck builds do not have it.

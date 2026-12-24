@@ -708,6 +708,15 @@ with `.iconset`), and the `.icns` made from it by Apple's `iconutil`
 The build runs it for `Newton.app` (`src/host/CMakeLists.txt`); about eight
 seconds.
 
+## debugweb.py - the browser's part of the web debugger
+
+    python tools/host/debugweb.py -- newton [args...] --debugger web:0 --script src/host/demo/debuggerweb.ns
+
+Runs newton, reads the debugger's address and key from what it prints, and
+asks its server what the page asks (`docs/host-debugger.md`, "In a web
+browser") while the script goes wrong in one way after another; prints each
+check and exits 0 when all held (ctest `host.NewtonDebuggerWeb`).
+
 ## consolelines.py - lines typed at a program's terminal
 
     python tools/host/consolelines.py [--line TEXT]... [--delay S] [--close] -- program [args...]

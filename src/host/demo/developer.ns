@@ -91,8 +91,25 @@ devRun := func() begin
 										call tapCentre with (db);
 										call waitFor with ("developer: the debugger off", func() not HostDebuggerOn(), func() begin
 											Print("developer: the debugger " & (if HostDebuggerOn() then "on" else "off"));
-											Print("developer: done");
-											HostQuit();
+											// ... and in a web browser, which switches the debugger on; for
+											// other computers too; and all of it off by the first box
+											local box := func(role) call findView with (panel, func(v) v.(role) and v.viewCObject);
+											call tapCentre with (call box with ('webSwitch));
+											call waitFor with ("developer: the web server on", func() HostDebugWebInfo() and (call box with ('debuggerSwitch)).viewValue, func() begin
+												Print("developer: the web server " & (if BeginsWith((HostDebugWebInfo()).address, "http://127.0.0.1:") then "for this computer" else "for others"));
+												Print("developer: it says " & (if StrPos((call box with ('debuggerAddress)).text, "Key: " & (HostDebugWebInfo()).key, 0) then "the key" else "nothing"));
+												call tapCentre with (call box with ('othersSwitch));
+												call waitFor with ("developer: others", func() (HostDebugWebInfo()).others and (call box with ('othersSwitch)).viewValue, func() begin
+													Print("developer: others " & (if (HostDebugWebInfo()).others then "let in" else "kept out"));
+													//SNAP
+													call tapCentre with (call box with ('debuggerSwitch));
+													call waitFor with ("developer: all off", func() not HostDebuggerOn() and not (call box with ('webSwitch)).viewValue, func() begin
+														Print("developer: the web server " & (if HostDebugWebInfo() then "on" else "off"));
+														Print("developer: done");
+														HostQuit();
+													end, 30);
+												end, 30);
+											end, 30);
 										end, 30);
 									end, 30);
 								end, 30);

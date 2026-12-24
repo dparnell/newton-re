@@ -1,0 +1,75 @@
+// The debugger in a web browser (host/HostDebugWeb.h, HostDebugger.html):
+// ctest host.NewtonDebuggerWeb.  The browser's part is played by
+// tools/host/debugweb.py, which runs this; each script here goes wrong once
+// a page is listening, and is put right from there.
+//
+//   python tools/host/debugweb.py -- build/host/host/newton --display 320x480 --headless 100 --erase \
+//       --store build/debuggerweb.store --debugger web:0 --script src/host/demo/debuggerweb.ns
+
+HostInclude("common.ns");			// waitFor
+HostInclude("walkhelpers.ns");		// findView
+
+dwWindow := func() call findView with (GetRoot(), func(v) v.hostDebuggerWindow and v.viewCObject);
+dwThing := {
+	names: nil,
+	total: func(x) begin local n := 7; Length(self.names) + n + x; end,
+	outer: func(y) :total(y * 2),
+	bad: func(x) x + nil,
+	twice: func(x) 2 * :bad(x),
+	deep: func(n) 1 + :deep(n + 1),
+};
+
+dwView := {viewClass: 74, viewFlags: 64, viewFormat: 337, viewBounds: {left: 20, top: 100, right: 200, bottom: 160},
+	debug: "dwView", label: nil,
+	viewDrawScript: func() begin
+		if Length(self.label) > 0 then :DrawShape(MakeText(self.label, 5, 5, 100, 30), nil);
+		dwDrawn := true;
+	end};
+dwDrawn := nil;
+
+// run by a delayed call, so that a script is abandoned alone
+dwThen := func(fn) AddDelayedCall(fn, nil, 200);
+
+dwRestart := func() begin
+	Print("debuggerweb: restarted " & dwThing:outer(4));
+	call dwThen with (dwAnswer);
+end;
+dwAnswer := func() begin
+	Print("debuggerweb: answered " & dwThing:twice(20));
+	call dwThen with (dwDeep);
+end;
+dwDeep := func() begin
+	Print("debuggerweb: recursion ended " & dwThing:deep(0));
+	call dwThen with (dwStop);
+end;
+dwStop := func() begin
+	call dwThen with (dwDraw);
+	AddDelayedCall(func() begin dwThing:bad(1); Print("debuggerweb: went on after Stop"); end, nil, 1);
+end;
+dwDraw := func() begin
+	dwOpen := BuildContext(dwView);
+	dwOpen:Open();
+	RefreshViews();
+	Print("debuggerweb: drawn " & (if dwDrawn then "yes" else "no") & ", window " & (if call dwWindow with () then "yes" else "no"));
+	call dwThen with (dwGone);
+end;
+// the page goes away while this one is stopped: the window opens instead
+dwGone := func() begin
+	call waitFor with ("debuggerweb: the window", dwWindow, func() begin
+		Print("debuggerweb: the window opened");
+		// (time for the page to come back and be told)
+		AddDelayedCall(func() begin
+			local w := call dwWindow with ();
+			w:SetLine("5");
+			w:ReturnValue();
+		end, nil, 4000);
+	end, 40);
+	Print("debuggerweb: from the window " & dwThing:bad(1));
+	Print("debuggerweb: done");
+	HostQuit();
+end;
+
+call waitFor with ("debuggerweb: setup", func() GetRoot().setup and GetRoot().setup.viewCObject, func() begin
+	GetRoot().setup:Close();
+	call waitFor with ("debuggerweb: a page", func() (HostDebugWebInfo()).pages > 0, dwRestart, 30);
+end, 60);

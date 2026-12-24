@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<!-- The debugger's page (host/HostDebugWeb.h, docs/host-debugger.md): built into newton, nothing fetched from anywhere else. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Newton debugger</title>
+<style>
+:root { color-scheme: light dark; --bg: #f4f4ef; --card: #fff; --ink: #1d1d1a; --dim: #66665e; --line: #d5d5cb; --pick: #dfe8d2; --go: #3f6212; --bad: #a11d1d; }
+@media (prefers-color-scheme: dark) { :root { --bg: #171816; --card: #21221f; --ink: #ecece5; --dim: #a0a096; --line: #3b3c37; --pick: #36432a; --go: #a9d275; --bad: #ff9a8f; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+header { display: flex; align-items: baseline; gap: 12px; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 13px; color: var(--dim); margin: 0; padding: 10px 12px 6px; }
+#status { color: var(--dim); }
+[hidden] { display: none !important; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow: hidden; }
+#error { padding: 12px; margin: 12px 0; }
+#error strong { display: block; font-size: 17px; color: var(--bad); overflow-wrap: anywhere; }
+#name { color: var(--dim); }
+#ways { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.main { background: var(--go); border-color: var(--go); color: var(--card); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 1px; }
+.columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; }
+@media (max-width: 760px) { .columns { grid-template-columns: minmax(0, 1fr); } }
+.scroll { max-height: 46vh; overflow: auto; }
+code, input, .mono { font: 13.5px/1.5 ui-monospace, Consolas, Menlo, monospace; }
+#calls button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; border-top: 1px solid var(--line); padding: 6px 12px; overflow-wrap: anywhere; }
+#calls button[aria-pressed=true] { background: var(--pick); }
+#calls small { color: var(--dim); font-size: inherit; }
+.tree { padding: 0 8px 8px; }
+.tree .tree { padding: 0 0 0 16px; }
+.row { display: flex; align-items: baseline; gap: 6px; padding: 2px 0; }
+.row > button { padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.row > button:disabled { opacity: 1; }
+.row > .twist { width: 18px; flex: none; text-align: center; color: var(--dim); }
+.label { font-weight: 600; }
+.row small { color: var(--dim); font-size: inherit; white-space: nowrap; }
+#line { display: flex; gap: 8px; padding: 0 12px 12px; }
+#line input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }
+#results { padding: 0 4px 4px; }
+#results .said { padding: 6px 8px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#results code { color: var(--dim); }
+.wrong { color: var(--bad); }
+section { margin-bottom: 12px; }
+#key form { display: flex; gap: 8px; margin-top: 8px; }
+#key input { width: 12em; padding: 8px 10px; }
+#key, #waiting { padding: 16px; margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+<header><h1>Newton debugger</h1><span id="status" role="status">Connecting</span></header>
+
+<div id="key" class="card" hidden>
+	<div id="keytext">Type the key shown on the Newton (Prefs, Developer), or printed where newton was started.</div>
+	<form><input id="keyfield" aria-label="Key" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="main">Connect</button></form>
+</div>
+
+<div id="waiting" class="card" hidden></div>
+
+<div id="stopped" hidden>
+	<section id="error" class="card">
+		<strong id="text"></strong><span id="name" class="mono"></span>
+		<div id="ways">
+			<button data-verb="restart" class="main" title="Make the chosen call again, by the new function if you replaced it">Restart call</button>
+			<button data-verb="answer" title="The chosen call returns the value of the line">Return line's value</button>
+			<button data-verb="continue" title="The error goes where it would have gone">Continue</button>
+			<button data-verb="stop" title="Abandon the script">Stop script</button>
+			<label id="passlabel"><input type="checkbox" id="pass"> Do not stop here for this error again</label>
+		</div>
+	</section>
+	<div class="columns">
+		<section class="card"><h2>Calls, innermost first</h2><div id="calls" class="scroll mono"></div></section>
+		<section class="card"><h2>Variables of <span id="which"></span></h2><div id="variables" class="tree scroll mono"></div></section>
+	</div>
+	<section class="card">
+		<h2><label for="entry">NewtonScript, run in the chosen call</label></h2>
+		<form id="line"><input id="entry" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="main">Run</button></form>
+		<div id="results" class="scroll mono" aria-live="polite"></div>
+	</section>
+	<section class="card"><h2>Open views</h2><div id="views" class="tree scroll mono"></div></section>
+</div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let key = location.hash.slice(1) || sessionStorage.getItem("key") || "";
+let chosen = 0, serial = 0;			// the call chosen; which stop this is, so that a late answer is not shown in another
+const typed = []; let at = 0;
+
+function make(tag, cls, text) {
+	const e = document.createElement(tag);
+	if (cls) e.className = cls;
+	if (text !== undefined) e.textContent = text;
+	if (tag === "button") e.type = "button";
+	return e;
+}
+
+async function ask(verb, fields) {
+	const r = await fetch("ask", { method: "POST", headers: { "X-Debugger-Key": key }, body: new URLSearchParams({ verb, ...fields }).toString() });
+	const answer = await r.json();
+	if (r.status === 403) throw new Error("The key is no longer right: newton has started again.");
+	if (r.status === 409) throw new Error("The script is no longer stopped.");
+	if (answer.error) throw new Error(answer.error);
+	return answer;
+}
+
+function say(line, what) {
+	const e = make("div", "said");
+	if (line) e.append(make("code", "", line));
+	if (what instanceof Error) e.append(make("div", "wrong", what.message));
+	else if (what) { const t = make("div"); t.append(rowOf(what)); e.append(t); }
+	$("results").prepend(e);
+}
+
+// a value or a view: opened in place, or put in the line to be changed
+function rowOf(row, inViews) {
+	const whole = make("div"), line = make("div", "row");
+	const can = row.id !== null && row.id !== undefined;
+	const twist = make("button", "twist", can && !(inViews && !row.views) ? "▸" : "");
+	const button = make("button", "", "");
+	if (row.label) button.append(make("span", "label", row.label), inViews ? "  " : ": ");
+	button.append(row.text);
+	twist.disabled = !twist.textContent;
+	twist.setAttribute("aria-label", "Open " + (row.label || "the value"));
+	twist.setAttribute("aria-expanded", "false");
+	line.append(twist, button);
+	whole.append(line);
+	let inside = null;
+	const toggle = async (verb, mark) => {
+		if (inside) { inside.remove(); const was = inside.dataset.verb; inside = null; twist.textContent = twist.disabled ? "" : "▸"; twist.setAttribute("aria-expanded", "false"); if (was === verb) return; }
+		try {
+			const rows = (await ask(verb, { id: row.id })).rows;
+			inside = make("div", "tree");
+			inside.dataset.verb = verb;
+			fill(inside, rows, verb === "views");
+			whole.append(inside);
+			if (mark) { twist.textContent = "▾"; twist.setAttribute("aria-expanded", "true"); }
+		} catch (e) { say("", e); }
+	};
+	if (inViews) {
+		twist.onclick = () => toggle("views", true);
+		button.onclick = () => toggle("open", false);
+		button.title = "Show the view's slots";
+	} else if (can)
+		twist.onclick = button.onclick = () => toggle("open", true);
+	else if (row.set)
+		button.onclick = () => { $("entry").value = row.set; $("entry").focus(); };
+	else button.disabled = true;
+	return whole;
+}
+
+function fill(where, rows, inViews) {
+	where.replaceChildren(...rows.map(r => rowOf(r, inViews)));
+	if (!rows.length) where.append(make("div", "row", "Nothing here"));
+}
+
+function addCalls(calls) {
+	for (const c of calls) {
+		const b = make("button");
+		b.append(c.name);
+		if (c.builtin) b.append(make("small", "", "  built in"));
+		else if (c.where) b.append(make("small", "", "  at " + c.where));
+		b.dataset.index = c.index;
+		b.dataset.name = c.name;
+		b.onclick = () => choose(c.index);
+		$("calls").append(b);
+	}
+	const last = calls.length ? calls[calls.length - 1].index : 0;
+	if (last > 0) {
+		const more = make("button", "", "More calls (" + last + ")");
+		more.onclick = async () => { try { const a = await ask("calls", { from: last - 1 }); more.remove(); addCalls(a.calls); } catch (e) { say("", e); } };
+		$("calls").append(more);
+	}
+}
+
+async function choose(index) {
+	chosen = index;
+	for (const b of $("calls").children) {
+		const is = b.dataset.index === String(index);
+		b.setAttribute("aria-pressed", is);
+		if (is) $("which").textContent = b.dataset.name;
+	}
+	const now = serial;
+	try {
+		const a = await ask("variables", { index });
+		if (now === serial && chosen === index) fill($("variables"), a.rows);
+	} catch (e) { say("", e); }
+}
+
+async function showStopped() {
+	const now = ++serial;
+	try {
+		const s = await ask("stopped", {});
+		if (now !== serial) return;
+		$("text").textContent = s.text;
+		$("name").textContent = s.name;
+		$("passlabel").hidden = !s.name;
+		$("pass").checked = false;
+		$("calls").replaceChildren();
+		$("results").replaceChildren();
+		addCalls(s.calls);
+		show("stopped", "Stopped");
+		document.title = "● " + s.text;
+		await choose(s.index);
+		const views = (await ask("views", {})).rows;
+		if (now === serial) fill($("views"), views, true);
+	} catch (e) { if (now === serial) { show("waiting", "Stopped"); $("waiting").textContent = e.message; } }
+}
+
+function show(id, status) {
+	for (const part of ["key", "waiting", "stopped"]) $(part).hidden = part !== id;
+	$("status").textContent = status;
+	if (id !== "stopped") document.title = "Newton debugger";
+}
+
+function state(n) {
+	if (n === 1) return showStopped();
+	serial++;
+	$("waiting").textContent = n === 2
+		? "A script is stopped, and its debugger is open on the Newton's own screen."
+		: "Nothing is stopped. When a script goes wrong it will show here; keep this page open.";
+	show("waiting", n === 2 ? "Stopped on the Newton" : "Running");
+}
+
+// The stream (fetch, not EventSource, which cannot send the key).
+async function listen() {
+	for (;;) {
+		try {
+			const r = await fetch("events", { headers: { "X-Debugger-Key": key } });
+			if (r.status === 403) {
+				$("keytext").textContent = key ? "That key is not right. Type the one shown on the Newton (Prefs, Developer), or printed where newton was started." : $("keytext").textContent;
+				show("key", "Not connected");
+				$("keyfield").focus();
+				return;
+			}
+			sessionStorage.setItem("key", key);
+			const reader = r.body.getReader(), decoder = new TextDecoder();
+			let text = "";
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				text += decoder.decode(value, { stream: true });
+				let end;
+				while ((end = text.indexOf("\n\n")) >= 0) {
+					const event = text.slice(0, end);
+					text = text.slice(end + 2);
+					if (event.startsWith("data: ")) state(JSON.parse(event.slice(6)).state);
+				}
+			}
+		} catch (e) { }
+		serial++;
+		$("waiting").textContent = "The Newton is not answering. This page will connect again when it does.";
+		show("waiting", "Not connected");
+		await new Promise(done => setTimeout(done, 1500));
+	}
+}
+
+$("key").querySelector("form").onsubmit = e => { e.preventDefault(); key = $("keyfield").value.trim().toLowerCase(); listen(); };
+window.onhashchange = () => location.reload();
+
+$("line").onsubmit = async e => {
+	e.preventDefault();
+	const text = $("entry").value;
+	if (!text.trim()) return;
+	typed.push(text); at = typed.length;
+	try { say(text, (await ask("run", { index: chosen, text })).row); $("entry").value = ""; }
+	catch (e) { say(text, e); }
+	choose(chosen);				// (it may have changed anything shown)
+};
+$("entry").onkeydown = e => {
+	if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+	e.preventDefault();
+	at = Math.min(typed.length, Math.max(0, at + (e.key === "ArrowUp" ? -1 : 1)));
+	$("entry").value = typed[at] || "";
+};
+for (const b of document.querySelectorAll("[data-verb]"))
+	b.onclick = async () => {
+		let verb = b.dataset.verb;
+		if (verb === "continue" && $("pass").checked) verb = "pass";
+		try { await ask(verb, { index: chosen, text: $("entry").value }); $("entry").value = ""; }
+		catch (e) { say("", e); }
+	};
+listen();
+</script>
+</body>
+</html>
