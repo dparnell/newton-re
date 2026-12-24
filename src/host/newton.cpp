@@ -251,6 +251,7 @@
 #include "HostObjectsFile.h"
 #include "HostRestart.h"
 #include "HostCStack.h"
+#include "HostConsole.h"
 #include "FunctionProfiler.h"
 #include "Colour.h"
 #include "os600/kernel/host/TaskRuntime.h"
@@ -764,6 +765,7 @@ NewtonPreMain(void)
 	HostInstallSettings();				// (the Host preferences panel, after Network Printers)
 	HostInstallDeveloper();				// (the Developer preferences panel, after it: the Prefs list's last)
 	HostInstallWordEngines();			// (the host's handwriting engines in the Handwriting Recognition slip)
+	HostInstallBreakLoop();				// (host/HostConsole.h: breakOnThrows and BreakLoop() read the terminal)
 	InstallJournalHostNatives();		// (testing/Journal.h: JournalReplayWords, for the recognisers' replay metrics)
 	// the boot sound (TNotebook::InitToolbox), which may still be playing,
 	// kept out of what is counted as played, which is what the script's

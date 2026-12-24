@@ -9,6 +9,20 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-24: breakOnThrows usable in newton
+
+- `breakOnThrows` (and `BreakLoop()`) froze newton: its REP has the ROM's null
+  in translator but the host's stdio out translator, and only the null *out*
+  translator ends a break loop that nobody can answer.  A break loop now reads
+  the terminal (`host/HostBreakLoop.cpp`), the reading done by a thread
+  outside the Newton (`host/HostConsole.h`) while the newt task sleeps, so the
+  other tasks run and the window closes.  With no input left the loop ends,
+  in `newtonscript` too (DEVIATION in `PStdioInTranslator::Idle`).
+- The README's "Debugging NewtonScript" says how to use it; ctests
+  `host.NewtonBreakLoop` and `host.NewtonBreakLoopNoInput`.
+- The T-Deck's console still has the old behaviour: its lines are run by the
+  newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
+
 ## 2026-12-17: The Move sleeps when the Newton does (branch rm_ghost_cleanup)
 
 - With xochitl stopped nobody held a wake lock, so off its charger the tablet

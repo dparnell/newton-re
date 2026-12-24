@@ -169,7 +169,7 @@ else()
 endif()
 # the host's fonts (HostFontRaster.h): GDI on Windows, none elsewhere yet
 # (win32/HostFontRaster.cpp's #else)
-add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp HostPenRecord.cpp win32/HostFontRaster.cpp HostMapping.cpp)
+add_library(host_window STATIC ${host_window_source} ${host_audio_source} HostPenReplay.cpp HostPenRecord.cpp HostConsole.cpp win32/HostFontRaster.cpp HostMapping.cpp)
 target_include_directories(host_window PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     target_link_libraries(host_window PUBLIC rt pthread dl)
@@ -254,7 +254,7 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostCardItems.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
-add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
+add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp HostDeveloper.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
@@ -278,7 +278,7 @@ if(ANDROID)
     target_include_directories(newton_android_main PRIVATE ${native_app_glue} ${CMAKE_CURRENT_SOURCE_DIR}/android ${CMAKE_SOURCE_DIR})
     target_link_libraries(newton_android_main PUBLIC android log)
     add_library(newton_android SHARED
-                newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
+                newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp HostDeveloper.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                 ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
@@ -2455,6 +2455,25 @@ add_test(NAME host.NewtonPrefsScrollRomBug COMMAND newton --display 320x480 --he
 set_tests_properties(host.NewtonPrefsScrollRomBug PROPERTIES TIMEOUT 120 ENVIRONMENT "NEWTON_ROM_BUGS=1"
                      PASS_REGULAR_EXPRESSION "prefsscroll: down, [1-9][0-9]* points wrong.*prefsscroll: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
+
+# breakOnThrows (host/HostBreakLoop.cpp): the break loop read from the
+# terminal, tools/host/consolelines.py typing at it; and with no input to
+# read, the loop ended instead of the machine stopped
+add_test(NAME host.NewtonBreakLoop
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/host/consolelines.py
+                 --line "StackTrace()" --line "names := 6 * 7" --line "ExitBreakLoop()"
+                 -- $<TARGET_FILE:newton> --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/breakloop.ns
+         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonBreakLoop PROPERTIES TIMEOUT 120
+                     PASS_REGULAR_EXPRESSION "-48418, value: NIL.*Entering break loop.*break 1> .*Stack trace:.*[.]total : .*[.]outer : .*break 1> #[0-9A-F]+ +42.*Exiting break loop.*breakloop: caught -48418.*breakloop: done"
+                     FAIL_REGULAR_EXPRESSION "has not run a task")
+add_test(NAME host.NewtonBreakLoopNoInput
+         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/../tools/host/consolelines.py --close
+                 -- $<TARGET_FILE:newton> --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/breakloop.ns
+         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(host.NewtonBreakLoopNoInput PROPERTIES TIMEOUT 120
+                     PASS_REGULAR_EXPRESSION "Entering break loop.*no more input.*Exiting break loop.*breakloop: caught -48418.*breakloop: done"
+                     FAIL_REGULAR_EXPRESSION "has not run a task")
 
 # a protoBasicEndpoint over TCP (comms/NewScriptEndpoint.h): the NIE's
 # 'inet service and 'itrs remote socket, to the echo server newton runs

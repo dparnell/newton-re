@@ -112,10 +112,42 @@ ROM's own among them.
 * **A program that seems stuck**: when no task has run for about 10 seconds
   `newton` prints what it was doing, the NewtonScript stack included, without
   being asked.
-* **Do not set `breakOnThrows`** in `newton`: it stops in a break loop that the
-  window gives no way out of, and looks like a freeze.  It does work in
-  `newtonscript`, which reads the break loop's input from the terminal
-  (`StackTrace()` to look, `ExitBreakLoop()` to go on).
+* **`breakOnThrows := true`** stops at each exception as it is thrown and lets
+  you look around from the terminal `newton` was started in - below.
+
+To stop where an exception is thrown, start `newton` from a terminal with a
+script that sets the global:
+
+```
+// debug.ns:  newton --script debug.ns --package app.pkg
+SetDebugMode(true);
+breakOnThrows := true;
+```
+
+When something throws, the Newton stops and the terminal asks for NewtonScript,
+a line at a time, until `ExitBreakLoop()`:
+
+```
+    !!! Exception: evt.ex.fr.type;type.ref.frame {errorCode: -48418, value: NIL}
+Entering break loop
+break 1> StackTrace()
+break 1> myApp.names := []
+break 1> ExitBreakLoop()
+```
+
+The exception then goes on to whatever catches it.  The Newton's screen does
+not answer the pen meanwhile, but its window still closes.  Some things to know:
+
+* It stops for exceptions that a `try` would have caught too.
+* `breakOnThrows := nil`, typed at the prompt, stops the breaking.  Inside a
+  function write `vars.breakOnThrows := true`; without `vars.` it only sets a
+  local variable.
+* A mistake typed at the prompt that throws breaks again, one level deeper:
+  the number in the prompt goes up, and each `ExitBreakLoop()` leaves one level.
+* `BreakLoop()` in your own code stops there in the same way.
+* Without a terminal to read (or at the end of its input) the break loop ends
+  by itself.  Releases up to v0.0.5 have no prompt: there `breakOnThrows`
+  freezes `newton`.
 
 [tools/host/README.md](tools/host/README.md) has the tools for debugging the
 reconstruction itself.

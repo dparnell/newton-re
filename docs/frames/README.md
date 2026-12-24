@@ -780,7 +780,8 @@ asking the global `DebugHashToName` when defined), `SearchForObjectName`/
 `CheckForObjectName` (`"vars"`, `"vars.foo"`, `"functions.bar"`, the
 built-in functions) and `PrintWellKnownObject`; the natives `StackTrace`,
 `SetDebugMode`, `BreakLoop` (a nested REP in the receiver's context, run by
-`REPBreakLoop`/`BreakLoop` until `ExitBreakLoop` sets the done flag),
+`REPBreakLoop`/`BreakLoop` until `ExitBreakLoop` sets the done flag; in
+`newton` its lines come from the terminal, `host/HostBreakLoop.cpp`),
 `Write`, `Load` (`ParseFile`) and `stats`.  `TInterpreter::GetLocalFromStack`,
 `SetLocalOnStack` and `GetSelfFromStack` go through it.  `Uriah` is the heap dump
 (below); NOT YET RECONSTRUCTED: `NTKStackTrace`.  `test_Printer` inspects the stack from a native

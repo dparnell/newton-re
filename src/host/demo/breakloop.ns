@@ -1,0 +1,24 @@
+// breakOnThrows in newton (host/HostBreakLoop.cpp; ctests
+// host.NewtonBreakLoop and host.NewtonBreakLoopNoInput): a function that
+// takes the Length of nil throws, the break loop reads the terminal until
+// ExitBreakLoop() (or the end of the input), and the script goes on.
+//   python tools/host/consolelines.py --line "StackTrace()" --line "ExitBreakLoop()" \
+//       -- build/host/host/newton --headless 60 --script src/host/demo/breakloop.ns
+HostInclude("common.ns");
+
+SetDebugMode(true);
+breakLoopDemo := {
+	names: nil,
+	total: func(x) begin local n := 7; Length(self.names) + n + x; end,
+	outer: func(y) :total(y * 2)
+};
+AddDeferredCall(func() begin
+	vars.breakOnThrows := true;		// (without vars. it would be a local of this function)
+	try
+		breakLoopDemo:outer(4)
+	onexception |evt.ex| do
+		Print("breakloop: caught " & CurrentException().data.errorCode);
+	vars.breakOnThrows := nil;
+	Print("breakloop: done");
+	HostQuit();
+end, []);
