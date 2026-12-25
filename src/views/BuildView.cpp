@@ -313,18 +313,7 @@ GetView(RefArg context, RefArg name)
 		}
 		if (FrameHasSlotRef(name, RSSYMviewcobject))
 			return GetView(name);
-		if (SoupEQ(RefVar(gRootView->DataFrame()), name))
-			return gRootView;
-		if ((gRootView->fFlags & vVisible) == 0)
-			return nil;
-		TViewLoop loop(gRootView->fChildren);
-		for (TView* child = loop.Next(); child != nil; child = loop.Next())
-		{
-			TView* found = child->FindView(name);
-			if (found != nil)
-				return found;
-		}
-		return nil;
+		return gRootView->FindView(name);
 	}
 	if (EQRef(name, RSSYMviewfrontmost))
 		return gRootView->FrontMost();

@@ -4,12 +4,16 @@
 // and over random scenes - a few scattered changes, many, blocks and
 // single pixels at the edges, on displays of odd sizes - every changed
 // pixel lies in a rectangle, no two rectangles overlap, there are no more
-// than asked for, and shown ends up equal to the display.
+// than asked for, and shown ends up equal to the display.  And with the
+// display drawn in meanwhile, every rectangle is still what changed.
 #include "../ChangedRects.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <atomic>
+#include <thread>
 
 static int failures = 0;
 #define EXPECT(cond) do { if (!(cond)) { failures++; fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -199,6 +203,39 @@ TestJoin(void)
 }
 
 
+// The Newton draws while the window looks: one pixel going black and white on
+// another thread.  A row found changed may be as it was by the time its pixels
+// are compared, and the search for the first of them ran on past the row (the
+// Boox's crash, 2026-12-21).  Every rectangle must still lie on the display,
+// wherever the looks fall: a second or less, whatever the machine.
+static void
+TestDrawnMeanwhile(void)
+{
+	const long w = 318, h = 8;
+	static unsigned char pixels[w * h], shown[w * h];
+	memset(pixels, 0, sizeof(pixels));
+	memset(shown, 0, sizeof(shown));
+	std::atomic<bool> stop(false);
+	std::thread newton([&stop]
+	{
+		volatile unsigned char* pixel = pixels + 3 * w + 100;
+		while (!stop.load(std::memory_order_relaxed))
+			*pixel = (unsigned char) ~*pixel;
+	});
+	long wrong = 0;
+	for (long i = 0; i < 300000; i++)
+	{
+		ChangedRect rects[4];
+		long count = FindChangedRects(pixels, shown, w, h, rects, 4);
+		for (long k = 0; k < count; k++)
+			wrong += !(rects[k].left == 100 && rects[k].right == 101 && rects[k].top == 3 && rects[k].bottom == 4);
+	}
+	stop.store(true);
+	newton.join();
+	EXPECT(wrong == 0);
+}
+
+
 int
 main(int argc, char** argv)
 {
@@ -206,6 +243,7 @@ main(int argc, char** argv)
 	TestRandom(argc > 1 ? atol(argv[1]) : 400);
 	TestWide();
 	TestJoin();
+	TestDrawnMeanwhile();
 	if (failures == 0)
 		printf("test_ChangedRects: all passed\n");
 	else

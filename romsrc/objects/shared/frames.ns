@@ -1899,8 +1899,9 @@ LetterSetCluster := {
 			end;
 		wordExample:Dirty();
 		ReadCursiveOptions();
-		// (an addition: the slip's "Use Boox handwriting engine" checkbox
-		//  greyed or not, host/HostWordEngines.ns; nothing in Setup)
+		// DEVIATION: a host addition, the slip's "Use Boox handwriting
+		//  engine" checkbox greyed or not (host/HostWordEngines.ns); the ROM
+		//  ends with ReadCursiveOptions(). Nothing happens in Setup.
 		self:?LetterSetChosen()
 	end,
 	preallocatedContext: 'LetterSetCluster,

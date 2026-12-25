@@ -13,6 +13,7 @@
 #include "OSErrors.h"
 #include "NewtonExceptions.h"
 #include "NewtonMemory.h"
+#include "host/RomBugs.h"
 
 #include <string.h>
 
@@ -244,8 +245,15 @@ TStoreWritePipe::Complete(void)
 	if (fObjectId == (PSSId) -1)
 		fObjectSize = -1;
 	Flush();
+	// ROM BUG (fixed): what the compressor's Flush answers is dropped, so
+	// text that could not all be compressed is left short without a word.
+	// The fix throws it.
 	if (fCompressor != nil)
-		OSErrIf(fCompressor->Flush());
+	{
+		NewtonErr err = fCompressor->Flush();
+		if (RomBugFixed())
+			OSErrIf(err);
+	}
 	if (!fBuffering)
 		OSErrIf(fWrapper->Store()->SetObjectSize(fObjectId, fPosition));
 }

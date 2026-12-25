@@ -495,10 +495,21 @@ FJournalStartRecord(RefArg receiver, RefArg message, RefArg format)
 }
 
 
+// The test agent told that a replay has started.
+// (DEVIATION: the ROM makes the call on a nil reporter too while the agent
+// is not running, which reads low memory and sends nowhere.)
+static void
+ReportReplay(void)
+{
+	if (gTestReporterForNewt != nil)
+		gTestReporterForNewt->AgentReportStatus(13, nil);
+}
+
+
 // ROM 0x000f9130 FJournalReplayAStroke
 // JournalReplayAStroke(stroke, dx, dy, format, sampleRate, other): one
 // recorded stroke played (moved by dx, dy).  ==> 0, or -1 while the
-// journal is busy.  NOT YET: the test agent told (AgentReportStatus 0xd).
+// journal is busy.  The test agent is told (status 13).
 static Ref
 FJournalReplayAStroke(RefArg /*rcvr*/, RefArg stroke, RefArg dx, RefArg dy, RefArg format, RefArg sampleRate, RefArg other)
 {
@@ -517,6 +528,7 @@ FJournalReplayAStroke(RefArg /*rcvr*/, RefArg stroke, RefArg dx, RefArg dy, RefA
 	JournalStroke* data = (JournalStroke*) BinaryData(stroke);
 	gJournalReplayHandler->fStrokeIndex = 1;
 	NewtonErr err = gJournalReplayHandler->PlayAStroke(data, x, y, false);
+	ReportReplay();
 	gJournallingState = 2;
 	return MAKEINT(err);
 }
@@ -529,8 +541,8 @@ FJournalReplayAStroke(RefArg /*rcvr*/, RefArg stroke, RefArg dx, RefArg dy, RefA
 // pixels is held still at its start for 60 samples first, drawn a sample
 // every eight pixels and taking a minute's worth of samples at the rate;
 // a shorter one is drawn twice with a pen-up and a pause between - a
-// double tap.  ==> 0, or -1 while the journal is busy.  NOT YET: the test
-// agent told (AgentReportStatus 0xd).
+// double tap.  ==> 0, or -1 while the journal is busy.  The test agent is
+// told (status 13).
 static Ref
 FJournalReplayALine(RefArg /*rcvr*/, RefArg x1Ref, RefArg y1Ref, RefArg x2Ref, RefArg y2Ref, RefArg hold, RefArg rateRef)
 {
@@ -619,6 +631,7 @@ FJournalReplayALine(RefArg /*rcvr*/, RefArg x1Ref, RefArg y1Ref, RefArg x2Ref, R
 	gJournalReplayHandler->fField1c = 0x14;
 	gJournalReplayHandler->fStrokeIndex = 1;
 	NewtonErr err = gJournalReplayHandler->PlayAStroke(stroke, 0, 0, true);
+	ReportReplay();
 	gJournallingState = 2;
 	return MAKEINT(err);
 }
@@ -627,8 +640,8 @@ FJournalReplayALine(RefArg /*rcvr*/, RefArg x1Ref, RefArg y1Ref, RefArg x2Ref, R
 // ROM 0x000f976c FJournalReplayStrokes
 // JournalReplayStrokes(strokes, dx, dy, count): a file of strokes played,
 // moved by dx, dy - the first count of them when count is an integer.
-// ==> 0, or -1 while the journal is busy.  NOT YET: the test agent told
-// (AgentReportStatus 0xd).
+// ==> 0, or -1 while the journal is busy.  The test agent is told
+// (status 13).
 static Ref
 FJournalReplayStrokes(RefArg /*rcvr*/, RefArg strokes, RefArg dx, RefArg dy, RefArg count)
 {
@@ -644,6 +657,7 @@ FJournalReplayStrokes(RefArg /*rcvr*/, RefArg strokes, RefArg dx, RefArg dy, Ref
 		gJournalReplayHandler->SetStrokesToPlay((short) RVALUE(count));
 	gJournalReplayHandler->fDX = RINT(dx);
 	gJournalReplayHandler->fDY = RINT(dy);
+	ReportReplay();
 	return MAKEINT(0);
 }
 

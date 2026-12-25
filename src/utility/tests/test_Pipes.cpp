@@ -204,6 +204,35 @@ PipeError(void (*step)(void*), void* arg)
 	return error;
 }
 
+// A scalar read from a pipe that ends inside it: an exception (-2), not
+// whatever was there; one that ends just after it is read.
+static void
+ReadLong(void* arg)
+{
+	long value;
+	*(CTestPipe*) arg >> value;
+}
+
+static void
+ReadByte(void* arg)
+{
+	unsigned char value;
+	*(CTestPipe*) arg >> value;
+}
+
+static void
+TestScalarsAtTheEnd(void)
+{
+	CTestPipe pipe(16);
+	pipe << (long) 0x01020304 << (short) 5;
+	pipe.Rewind();
+	long value = 0;
+	pipe >> value;
+	EXPECT(value == 0x01020304);
+	EXPECT(PipeError(ReadLong, &pipe) == -2);
+	EXPECT(PipeError(ReadByte, &pipe) == -2);
+}
+
 static void
 OpenMissing(void*)
 {
@@ -250,6 +279,7 @@ main()
 	TestSegment();
 	TestPipe();
 	TestMemBufferPipe();
+	TestScalarsAtTheEnd();
 	TestStdioPipe();
 	if (failures == 0)
 		printf("test_Pipes: all passed\n");

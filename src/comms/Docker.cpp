@@ -4545,6 +4545,8 @@ FConnRetryPassword(RefArg rcvr, RefArg password)
 {
 	long error = GetTheDocker(rcvr, true)->RetryPassword(password);
 	CleanUpDockerIfError(rcvr, error, true, true);
+	if (error == noErr)
+		SetFrameSlot(rcvr, RSSYMconnected, RefVar(TRUEREF));
 	return NILREF;
 }
 

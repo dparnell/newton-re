@@ -93,8 +93,8 @@ call walkSetup with (name, func() begin
 							and StrEqual(userConfiguration.currentPrinter.name, kIPPPrinter), func() begin
 						Print("print-ipp: chose " & userConfiguration.currentPrinter.name);
 						call tapAt with (226, 284);	// Print
-						call waitFor with ("print-ipp: Now or Later", func() call shows with (207, 250), func() begin
-							call tapAt with (221, 256);	// Now
+						call waitFor with ("print-ipp: Now or Later", func() call shows with (246, 275), func() begin
+							call tapAt with (260, 281);	// Now
 							call afterNow with ();
 						end, 20);
 					end, 20);

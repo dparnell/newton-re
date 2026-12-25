@@ -2,11 +2,18 @@
 // to and from UTF-8, the module's time stamps, and +CMGR's header - each
 // against a line as the A7682E gives it (lilyphone1's notes) or a value
 // worked out by hand.  The engine's conversation with a module is
-// tools/modem/fakecell.py's (ctest host.NewtonCellular).
+// tools/modem/fakecell.py's (ctest host.NewtonCellular), but for what that
+// one cannot time: the last call's end told only when the next is dialled.
+
+#include <thread>				// before anything else: a C header first upsets libc++'s locale support
+#include <mutex>
+#include <chrono>
+#include <string>
 
 #include "HostCellular.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures = 0;
@@ -85,13 +92,150 @@ TestCMGR()
 }
 
 
+// A module on the engine's link: every command is OK, the network is home
+static std::mutex	gModuleLock;
+static std::string	gToRead, gWritten;
+static bool			gInCall = false;			// (a call the module lists)
+static std::string	gBeforeOK;					// said before the next dial's answer
+static bool			gRefuse = false;			// the next dial is an ERROR
+
+static long
+ModuleRead(void*, unsigned char* bytes, long size, long timeoutMs)
+{
+	for (long waited = 0;; waited++)
+	{
+		{
+			std::lock_guard<std::mutex> hold(gModuleLock);
+			long n = (long) gToRead.size() < size ? (long) gToRead.size() : size;
+			memcpy(bytes, gToRead.data(), (size_t) n);
+			gToRead.erase(0, (size_t) n);
+			if (n > 0 || waited >= timeoutMs)
+				return n;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+}
+
+static void
+ModuleWrite(void*, const void* bytes, long size)
+{
+	std::lock_guard<std::mutex> hold(gModuleLock);
+	gWritten.append((const char*) bytes, (size_t) size);
+	size_t end;
+	while ((end = gWritten.find('\r')) != std::string::npos)
+	{
+		std::string command = gWritten.substr(0, end);
+		gWritten.erase(0, end + 1);
+		const char* result = "OK";
+		if (command.find("+CPIN?") != std::string::npos)
+			gToRead += "\r\n+CPIN: READY\r\n";
+		else if (command.find("+CREG?") != std::string::npos)
+			gToRead += "\r\n+CREG: 0,1\r\n";
+		else if (command.find("+CLCC") != std::string::npos && gInCall)
+			gToRead += "\r\n+CLCC: 1,0,2,0,0,\"5551234\",145\r\n";
+		else if (command.find("+CHUP") != std::string::npos)
+			gInCall = false;
+		else if (command.find("ATD") != std::string::npos)
+		{
+			gToRead += gBeforeOK;
+			gBeforeOK.clear();
+			gInCall = !gRefuse;
+			if (gRefuse)
+				result = "ERROR";
+			gRefuse = false;
+		}
+		gToRead += std::string("\r\n") + result + "\r\n";
+	}
+}
+
+static HostCellStatusInfo
+Status()
+{
+	HostCellStatusInfo status;
+	HostCellularStatus(&status);
+	return status;
+}
+
+// Within five seconds
+template <class Test> static bool
+Soon(Test test)
+{
+	for (int i = 0; i < 500; i++)
+	{
+		if (test())
+			return true;
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	return false;
+}
+
+static int
+EndsTold()
+{
+	int ends = 0;
+	HostCellEvent event;
+	while (HostCellularNextEvent(&event, kHostCellReaderTool))
+		ends += event.kind == kHostCellEventEnded;
+	return ends;
+}
+
+static void
+TestRedial()
+{
+	static const HostCellularLink link = { nullptr, ModuleRead, ModuleWrite, nullptr };
+	std::thread(HostCellularRun, &link).detach();
+	EXPECT(Soon([] { return Status().state == kHostCellHome; }));
+	auto listed = [] { std::lock_guard<std::mutex> hold(gModuleLock); return gInCall; };
+
+	// asked for, it is dialling at once, whatever the module is doing
+	EXPECT(HostCellularDial("5551234"));
+	EXPECT(Status().call == kHostCellCallDialing && strcmp(Status().number, "5551234") == 0);
+	EXPECT(Soon(listed));
+
+	// hung up, and the end told only when the next call is dialled: that
+	// call goes on, and nothing says it has ended
+	EXPECT(HostCellularHangUp());
+	EXPECT(Soon([] { return Status().call == kHostCellCallIdle; }));
+	EXPECT(EndsTold() == 1);
+	{
+		std::lock_guard<std::mutex> hold(gModuleLock);
+		gBeforeOK = "\r\nVOICE CALL: END: 0\r\n";
+	}
+	EXPECT(HostCellularDial("5556789"));
+	EXPECT(Status().call == kHostCellCallDialing && strcmp(Status().number, "5556789") == 0);
+	EXPECT(Soon(listed));
+	std::this_thread::sleep_for(std::chrono::milliseconds(300));
+	EXPECT(Status().call == kHostCellCallDialing && EndsTold() == 0);
+
+	// its own end is told
+	{
+		std::lock_guard<std::mutex> hold(gModuleLock);
+		gInCall = false;
+		gToRead += "\r\nVOICE CALL: END: 0\r\n";
+	}
+	EXPECT(Soon([] { return Status().call == kHostCellCallIdle; }));
+	EXPECT(EndsTold() == 1);
+
+	// and so is that of one the module refuses
+	{
+		std::lock_guard<std::mutex> hold(gModuleLock);
+		gRefuse = true;
+	}
+	EXPECT(HostCellularDial("5551234"));
+	EXPECT(Soon([] { return Status().call == kHostCellCallIdle; }));
+	EXPECT(EndsTold() == 1);
+}
+
+
 int
 main()
 {
 	TestUCS2();
 	TestStamps();
 	TestCMGR();
+	TestRedial();
 	if (failures == 0)
 		printf("test_HostCellular: all passed\n");
-	return failures == 0 ? 0 : 1;
+	fflush(stdout);
+	_Exit(failures == 0 ? 0 : 1);		// (the engine's thread never ends)
 }

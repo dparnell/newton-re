@@ -95,6 +95,7 @@ static const HostCellularLink*	gLink = nullptr;
 static bool					gStarted = false;
 static HostCellStatusInfo	gStatus;
 static long long			gCallConnected = 0;			// Millis() at the connection; 0 none
+static char					gDialAsked[kHostCellNumberSize];	// a call asked for that the module has not taken yet; "" none
 static void					(*gClockHandler)(long long, long, bool) = nullptr;
 static bool					(*gPowerSwitch)(bool) = nullptr;	// the host's switch of the module's supply; nil none
 static std::atomic<bool>	gPoweredOff(false);			// switched off: nothing sent to it
@@ -1179,6 +1180,15 @@ Configure(void)
 }
 
 
+// The call asked for has been taken by the module, or never will be
+static void
+DialDone(void)
+{
+	std::lock_guard<std::mutex> hold(gLock);
+	gDialAsked[0] = 0;
+}
+
+
 static void
 Perform(const Request& request)
 {
@@ -1190,9 +1200,16 @@ Perform(const Request& request)
 		// (what is dialled, as it goes: the Newton's dialling rules for its
 		// home city shape the number - a US one puts 1 in front)
 		fprintf(stderr, "[cell] dialling: %s\n", command);
-		SetCall(kHostCellCallDialing, request.number);
-		if (!Exec(command, nullptr, 0, 10000))
-			SetCall(kHostCellCallIdle, nullptr);
+		{
+			// (what the module says before it answers is about the last call:
+			// its end, come late, is not this one's)
+			bool taken = Exec(command, nullptr, 0, 10000);
+			if (!taken || CallState() == kHostCellCallIdle)
+				SetCall(kHostCellCallDialing, request.number);
+			DialDone();
+			if (!taken)
+				SetCall(kHostCellCallIdle, nullptr);
+		}
 		break;
 	case kRequestAnswer:
 		SetCall(Exec("ATA", nullptr, 0, 10000) ? kHostCellCallActive : kHostCellCallIdle, nullptr);
@@ -1342,6 +1359,9 @@ HostCellularRun(const HostCellularLink* link)
 					// (what was asked of the module that went away is not done)
 					std::lock_guard<std::mutex> hold(gLock);
 					gRequestCount = 0;
+					if (gDialAsked[0] != 0)
+						PushEvent(kHostCellEventEnded, gDialAsked);
+					gDialAsked[0] = 0;
 				}
 				configured = false;
 			}
@@ -1452,6 +1472,14 @@ HostCellularStatus(HostCellStatusInfo* info)
 	std::lock_guard<std::mutex> hold(gLock);
 	*info = gStatus;
 	info->callSeconds = gCallConnected != 0 ? (long) ((Millis() - gCallConnected) / 1000) : 0;
+	if (gDialAsked[0] != 0)
+	{
+		// (from the moment it is asked for: until the module takes it, what
+		// is told is still the last call's)
+		info->call = kHostCellCallDialing;
+		Copy(info->number, gDialAsked, kHostCellNumberSize);
+		info->callSeconds = 0;
+	}
 }
 
 
@@ -1469,6 +1497,8 @@ Ask(RequestKind kind, const char* number, const char* text, long id = 0)
 	request->id = id;
 	Copy(request->number, number != nullptr ? number : "", kHostCellNumberSize);
 	Copy(request->text, text != nullptr ? text : "", kHostCellTextSize);
+	if (kind == kRequestDial)
+		Copy(gDialAsked, number, kHostCellNumberSize);
 	return true;
 }
 
