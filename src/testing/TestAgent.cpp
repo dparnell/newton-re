@@ -393,7 +393,8 @@ TAgentReporter::AgentReportStatus(long kind, char* text)
 	now.TimeString(0, time, 0x40);
 	ConvertFromUnicode(date, dateText, kMacRomanEncoding, 0x20);
 	ConvertFromUnicode(time, timeText, kMacRomanEncoding, 0x20);
-	if (text == nil)
+	Boolean noText = text == nil;
+	if (noText)
 		text = (char*) "";
 	switch (kind)
 	{
@@ -412,7 +413,10 @@ TAgentReporter::AgentReportStatus(long kind, char* text)
 		}
 		break;
 	default:
-		BlockMove(text, line, 0xe0 + 16);		// (the block's size: TTestAgentEvent's fText)
+		if (noText)
+			memset(line, 0, 0xe0 + 16);			// (host: no block; the ROM copies what lies after the empty string)
+		else
+			BlockMove(text, line, 0xe0 + 16);	// (the block's size: TTestAgentEvent's fText)
 		break;
 	}
 	SendToTestAgent(kTestAgentStatus, line, kind);

@@ -43,6 +43,11 @@ TestTurn(long quarters, long width, long height, long scale)
 					long x8, y8;
 					turn.Point8(X + i, Y + j, &x8, &y8);
 					EXPECT(x8 / 8 == x && y8 / 8 == y);
+					// and back to the image (the pen overlay's way): the
+					// same square
+					long X2, Y2;
+					turn.ImagePoint8(x8, y8, &X2, &Y2);
+					EXPECT(X2 / scale == (X + i) / scale && Y2 / scale == (Y + j) / scale);
 				}
 		}
 	for (long i = 0; i < (iw / scale) * (ih / scale); i++)

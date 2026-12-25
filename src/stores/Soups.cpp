@@ -32,6 +32,7 @@
 #include "protocols/Protocols.h"
 #include "DES.h"
 #include "ByteOrder.h"
+#include "Random.h"
 #include "HostOrder.h"
 #include "Entries.h"
 #include <stdio.h>
@@ -342,19 +343,53 @@ StoreFromWrapper(RefArg storeObject)
 }
 
 
+// ROM 0x0c105974 (unnamed) - gStores + 8
+// The signatures' own random state: the machine's as it was when the first
+// store object was made, so that a script's SetRandomSeed or SetRandomState
+// does not make two soups with one signature.  (ROM: a block of
+// sizeof_rand_state, nil until then.)
+static Boolean	gHaveSignatureState = false;
+static ULong32	gSignatureState;
+
+
+// MakeStoreObject's start: the state taken from the generator UserBoot
+// has seeded with the clock.
+// DEVIATION: a host program that has not been through UserBoot has not
+// seeded it, and a state of nought stays nought - every signature would be
+// 0 - so a fixed one is taken for it.
+static void
+InitSignatureState(void)
+{
+	if (gHaveSignatureState)
+		return;
+	GetRandState(&gSignatureState);
+	if (gSignatureState == 0)
+		PutBigEndianWord(&gSignatureState, 0x5eed1234);
+	gHaveSignatureState = true;
+}
+
+
 // ROM 0x00353a44 GetRandomSignature__Fv
-// A store's or soup's signature: a random number (never 0; the ROM keeps
-// the C library's random state for it).
+// A store's or soup's signature: the next random number of the signatures'
+// own state, the machine's put back after.
 long
 GetRandomSignature(void)
 {
-	static ULong seed = 0x5eed1234;
 	long value;
-	do {
-		seed = seed * 1103515245 + 12345;
-		value = (long) ((seed >> 4) & 0x0fffffff);
-	} while (value == 0);
-	return value;
+	if (!gHaveSignatureState)
+		value = NewtonRand();
+	else
+	{
+		ULong32 saved;
+		GetRandState(&saved);
+		SetRandState(&gSignatureState);
+		value = NewtonRand();
+		GetRandState(&gSignatureState);
+		SetRandState(&saved);
+	}
+	// (host: rand's 31 bits cut to an integer Ref's 30, sign-extended, as
+	// the ROM's callers' `lsl #2` does)
+	return (Long32) ((ULong32) value << 2) >> 2;
 }
 
 
@@ -372,14 +407,15 @@ NewtonErr
 GetStoreVersion(TStore* store, long* version)
 {
 	StoreRootData rootData;
+	rootData.fVersion = 0;			// (the ROM answers what its stack held when the root cannot be read)
 	long size;
-	PSSId rootId;
-	NewtonErr err = store->GetRootId(&rootId);
-	if (err == noErr)
+	NewtonErr err = ReadStoreRootData(store, 0, &rootData, &size);
+	if (size == 0)
 	{
-		ReadStoreRootData(store, rootId, &rootData, &size);
-		*version = size == 0 ? kStoreRootVersion : rootData.fVersion;
+		*version = kStoreRootVersion;
+		return noErr;
 	}
+	*version = rootData.fVersion;
 	return err;
 }
 
@@ -397,10 +433,8 @@ SetStoreVersion(RefArg storeObject, long version)
 		return err;
 	StoreRootData rootData;
 	long size;
-	ReadStoreRootData(store, rootId, &rootData, &size);
-	if (size < 0)
-		return kSError_ObjectNotFound;		// (the ROM answers the read's own error; the host's ReadStoreRootData does not say which)
-	err = noErr;
+	if ((err = ReadStoreRootData(store, rootId, &rootData, &size)) != noErr)
+		return err;
 	if (rootData.fVersion != version)
 	{
 		rootData.fVersion = version;
@@ -667,6 +701,7 @@ ThrowIndexError(int result)
 Ref
 MakeStoreObject(TStore* store)
 {
+	InitSignatureState();
 	TStoreWrapper* wrapper = new TStoreWrapper(store);
 	if (wrapper == nil)
 		Throw(exOutOfMemory, (void*) kError_No_Memory, nil);
@@ -743,7 +778,7 @@ MakeStoreObject(TStore* store)
 		}
 		else
 		{
-			ReadStoreRootData(store, rootId, &rootData, nil);
+			OSErrIf(ReadStoreRootData(store, rootId, &rootData, nil));
 			if (rootData.fSignature != kStoreRootSignature)
 				Throw(exStoreError, (void*) kNSErrUnknownStoreVersion, nil);
 			if (rootData.fVersion > kStoreRootVersion)
@@ -1399,7 +1434,7 @@ Ref
 StoreTotalSize(RefArg rcvr)
 {
 	long total, used;
-	GetStoreWrapper(rcvr)->GetStoreSizes(&total, &used);
+	OSErrIf(GetStoreWrapper(rcvr)->GetStoreSizes(&total, &used));
 	return MAKEINT(total);
 }
 
@@ -1409,7 +1444,7 @@ Ref
 StoreUsedSize(RefArg rcvr)
 {
 	long total, used;
-	GetStoreWrapper(rcvr)->GetStoreSizes(&total, &used);
+	OSErrIf(GetStoreWrapper(rcvr)->GetStoreSizes(&total, &used));
 	return MAKEINT(used);
 }
 
@@ -1440,17 +1475,19 @@ StoreIsReadOnly(RefArg rcvr)
 
 // ROM 0x00352550 StoreGetPasswordKey__FP6TStore
 // The store's password key: the binary the root data's fifth id names (nil
-// when there is none).  DEVIATION: the host's ReadStoreRootData answers no
-// error, so a root that cannot be read answers nil where the ROM throws.
+// when there is none; a root that cannot be read throws, an empty one does
+// not).
 Ref
 StoreGetPasswordKey(TStore* store)
 {
 	StoreRootData root;
 	long size;
 	root.fExtra = 0;
-	ReadStoreRootData(store, 0, &root, &size);
+	NewtonErr err = ReadStoreRootData(store, 0, &root, &size);
 	RefVar key;
-	if (size > 0 && root.fExtra != 0)
+	if (size != 0)
+		OSErrIf(err);
+	if (size != 0 && root.fExtra != 0)
 	{
 		long keySize;
 		OSErrIf(store->GetObjectSize(root.fExtra, &keySize));
@@ -1547,7 +1584,7 @@ StoreSetPassword(RefArg rcvr, RefArg oldPassword, RefArg newPassword)
 	StoreRootData root;
 	long rootSize;
 	root.fExtra = 0;
-	ReadStoreRootData(store, rootId, &root, &rootSize);
+	OSErrIf(ReadStoreRootData(store, rootId, &root, &rootSize));
 	OSErrIf(store->LockStore());
 	newton_try
 	{
@@ -1725,12 +1762,12 @@ StoreReadObject(RefArg rcvr, RefArg id, RefArg size, RefArg offset)
 
 // ROM 0x0035512c FWriteStoreObject
 // :WriteObject(id, data, length, offset): that many of the binary's
-// bytes written into the object at that offset.
+// bytes written into the object at that offset.  (Write protection is
+// the store's own to refuse, here and in the natives below.)
 Ref
 StoreWriteObject(RefArg rcvr, RefArg id, RefArg data, RefArg length, RefArg offset)
 {
 	TStore* store = StoreFromWrapper(rcvr);
-	CheckWriteProtect(store);
 	OSErrIf(store->Write((PSSId) RINT(id), RINT(offset), BinaryData(data), RINT(length)));
 	return NILREF;
 }
@@ -1738,14 +1775,14 @@ StoreWriteObject(RefArg rcvr, RefArg id, RefArg data, RefArg length, RefArg offs
 
 // ROM 0x00355090 FWriteEntireStoreObject
 // :WriteWholeObject(id, data, ...): the whole binary written over the
-// object from its start.  The ROM's function object is called with two
+// object from its start; the object keeps its size (a binary longer than
+// it is an error).  The ROM's function object is called with two
 // more arguments than the function looks at.
 Ref
 StoreWriteWholeObject(RefArg rcvr, RefArg id, RefArg data, RefArg, RefArg)
 {
 	TStore* store = StoreFromWrapper(rcvr);
-	CheckWriteProtect(store);
-	OSErrIf(store->ReplaceObject((PSSId) RINT(id), BinaryData(data), Length(data)));
+	OSErrIf(store->Write((PSSId) RINT(id), 0, BinaryData(data), Length(data)));
 	return NILREF;
 }
 
@@ -1755,7 +1792,6 @@ Ref
 StoreNewObject(RefArg rcvr, RefArg size)
 {
 	TStore* store = StoreFromWrapper(rcvr);
-	CheckWriteProtect(store);
 	PSSId id;
 	OSErrIf(store->NewObject(LongArg(RINT(size)), &id));
 	return MAKEINT(id);
@@ -1767,7 +1803,6 @@ Ref
 StoreDeleteObject(RefArg rcvr, RefArg id)
 {
 	TStore* store = StoreFromWrapper(rcvr);
-	CheckWriteProtect(store);
 	OSErrIf(store->DeleteObject((PSSId) RINT(id)));
 	return NILREF;
 }
@@ -1778,7 +1813,6 @@ Ref
 StoreSetObjectSize(RefArg rcvr, RefArg id, RefArg size)
 {
 	TStore* store = StoreFromWrapper(rcvr);
-	CheckWriteProtect(store);
 	OSErrIf(store->SetObjectSize((PSSId) RINT(id), LongArg(RINT(size))));
 	return NILREF;
 }

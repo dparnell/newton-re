@@ -195,6 +195,8 @@ NetPatternizerMultiGraph(NetPatternizer* self)
 }
 
 
+static void	NetPatternMultiDestroy(NetPattern* self);
+
 // ROM 0x001326d8 NetPatternMultiCreate
 // A pattern of its own, holding one pattern per child.
 static NetPattern*
@@ -219,7 +221,8 @@ NetPatternMultiCreate(NetPatternizer* self)
 	}
 	cleanup
 	{
-		NetPatternDestroy((NetPattern*) pattern);
+		// (the ROM: the pattern alone, the patternizer's count left as it is)
+		NetPatternMultiDestroy((NetPattern*) pattern);
 	}
 	end_try;
 	return (NetPattern*) pattern;

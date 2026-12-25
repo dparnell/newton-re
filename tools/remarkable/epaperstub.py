@@ -9,7 +9,12 @@ It boots newton, taps with a finger, writes a stroke with the Marker, presses
 the power button, and leaves OUT/log (newton's and the stand-in's lines) and
 OUT/glass.pgm (the picture at the end).  Exit status 0 if newton ended by
 itself, having sent ink in the pen's waveform (mode 0) and the rest in the
-quality one (mode 4).
+quality one (mode 4), the glass at the end is the Newton's display, and the
+pen's line had put the Newton's ink on the glass already at least once (the
+line drawn as the live ink is: an update of the ink over it is what left
+"a line, a gap, a line" on the Move until 2026-12-20).  ctest
+host.RemarkableEpaperStub, in a build with -DNEWTON_HOST_WINDOW=remarkable
+made for this computer.
 """
 import argparse
 import os
@@ -154,7 +159,10 @@ def main():
         print("the slide that woke it %s" % ("unlocked it" if "the screen unlocked" in text else "DID NOT UNLOCK IT"))
     sleeps = (not args.sleep or ("the screen unlocked" in text and lines < 5 and moves > 5)) and all(b[1] + 1 == s[1] and b[0] + 1 == a[0] for _, b, s, a in slept) and locks()[0] > 0
     print("the glass at the end and the Newton's display: %s" % ("the same" if differ == 0 else "%s pixels differ" % differ))
-    return 0 if status == 0 and sleeps and (differ == 0 or args.sleep) and modes.count(("0", "0")) > 10 and ("4", "0") in modes and "epaperstub: shut down" in text else 1
+    reports = re.findall(r"ink already on the glass (\d+)", text)
+    onGlass = int(reports[-1]) if reports else 0
+    print("the Newton's ink already on the glass: %d times" % onGlass)
+    return 0 if status == 0 and sleeps and (differ == 0 or args.sleep) and modes.count(("0", "0")) > 10 and ("4", "0") in modes and "epaperstub: shut down" in text and (onGlass > 0 or args.sleep) else 1
 
 
 if __name__ == "__main__":

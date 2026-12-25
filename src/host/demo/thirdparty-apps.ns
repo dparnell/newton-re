@@ -26,7 +26,8 @@
 
 apps := [
 	{sym: '|RPNcalc:NMad|, icon: [32, 350],
-	 taps: [[149, 187], [102, 272], [175, 187], [233, 272]]},			// 7 Enter 8 +
+	 taps: [[149, 187], [102, 272], [175, 187], [233, 272],			// 7 Enter 8 +
+	        func() SetRandomSeed(7)]},									// (the board Daleks, next, starts on)
 	{sym: '|Daleks:Avarice|, icon: [95, 350],
 	 taps: [func() daleksHuman := GetRoot().|Daleks:Avarice|.gameView.gameBoard.human,
 	        [230, 60], [230, 60],										// two steps towards the human's right

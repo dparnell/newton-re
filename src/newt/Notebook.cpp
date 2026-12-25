@@ -459,6 +459,8 @@ Notify(RefArg args)
 
 // ROM 0x00146648 ActionErrorNotify__FlT1
 // actionNotify(kind, errorCode, nil): an error in what was going on.
+// (The ROM: DoMessage, a throw when the root has none, which its root
+// template has.  Host: printed instead.)
 void
 ActionErrorNotify(long errorCode, long kind)
 {
@@ -474,7 +476,7 @@ ActionErrorNotify(long errorCode, long kind)
 
 // ROM 0x001468d4 ExceptionNotify__FP9Exception
 // An exception shown to the user: the memory is checked (an out-of-memory
-// exception thrown when 1K cannot be had), vars.lastEx (the name),
+// exception thrown when 1K cannot be had, from either heap), vars.lastEx (the name),
 // lastExMessage (a message exception's text, or a frames exception's
 // message slot), lastExError (its code) and lastExData (the frame) set,
 // the port made the default one and the screen lock released, and the
@@ -488,6 +490,11 @@ ExceptionNotify(Exception* exception)
 	if (probe == nil)
 		OutOfMemory();
 	DisposPtr(probe);
+	// ... and the frames heap asked for an array of 256, let go at once
+	{
+		RefVar frames(MakeArray(0x100));
+		frames = NILREF;
+	}
 	long err = GetExceptionErr(exception);
 	RefVar message;
 	RefVar data;

@@ -794,6 +794,9 @@ TestBinaries()
 static void
 TestComparisons()
 {
+	// Signum: an integer's an integer, a real's a real
+	EXPECT_PRINTS("[Signum(-7), Signum(0), Signum(7)]", "[-1, 0, 1]");
+	EXPECT_PRINTS("[Signum(-2.5), Signum(0.0), Signum(2.5)]", "[-1.00000, 0.00000, 1.00000]");
 	// strings are ordered as the machine collates them (TRichString::
 	// CompareSubStringCommon over the sort table), not by their codes:
 	// 'a' (97) comes before 'B' (66), and case alone makes no order

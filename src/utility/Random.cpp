@@ -45,7 +45,7 @@ NewtonRand(void)
 void
 NewtonSrand(ULong seed)
 {
-	gRandState = (long) seed;
+	gRandState = (Long32) seed;		// (the ROM's word)
 }
 
 

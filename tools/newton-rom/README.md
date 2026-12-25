@@ -58,6 +58,13 @@ tools/newton-rom/
     romdisasm.py          a range of rom.bin disassembled with capstone, calls and literals named from
                           symbols.txt - no Ghidra (for when the project is locked or not built);
                           build/venv/Scripts/python tools/newton-rom/analysis/romdisasm.py build/MP2x00US START END
+    callcheck.py          each reconstructed function's calls against the ROM's, callee by callee (the BLs
+                          and tail calls in the ROM's extent; ours from the body after the citation, our own
+                          helpers and the ROM's unnamed functions looked into): differences flagged for review,
+                          closest matches first; likely harmless ones - compiler merges (join), repeated loop
+                          tests (loop), virtual, inline, fixed ROM bugs - marked and put last;
+                          python tools/newton-rom/analysis/callcheck.py build/MP2x00US [--area views]
+                          [--show NAME] [--tsv] [--near 0.6]; tests/test_callcheck.py (no ROM needed)
     rosettarom.py         the Rosetta engine's recorded calls (NEWTON_ROSETTA_CALLS) played through the
                           ROM's own code in the Unicorn ARM emulator, its words written as W lines
                           (--net: the classifier's and the search's stages as well); needs `unicorn`;

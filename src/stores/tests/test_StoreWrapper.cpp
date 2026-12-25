@@ -19,6 +19,7 @@
 #include "memory/host/KernelHeap.h"
 #include "NewtonMemory.h"
 #include "OSErrors.h"
+#include "NSErrors.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -254,13 +255,13 @@ TestSymbolsAndMaps()
 	// the symbol went with the abort; its bucket may have been new
 	EXPECT(wrapper.SymbolToReference(RefVar(SYMBOL("temporary"))) == tempRef);	// re-added at the same place
 	long total, used;
-	wrapper.GetStoreSizes(&total, &used);
+	EXPECT(wrapper.GetStoreSizes(&total, &used) == noErr);
 	EXPECT(total == 0x10000 && used > 0);
 
 	// the root data
 	StoreRootData root;
 	long size = 0;
-	ReadStoreRootData(store, 0, &root, &size);
+	EXPECT(ReadStoreRootData(store, 0, &root, &size) == kNSErrUnknownStoreVersion);	// (too short to be one)
 	EXPECT(size == 0);					// the host store's root is empty until MakeStoreObject writes it
 	root.fSignature = kStoreRootSignature;
 	root.fVersion = kStoreRootVersion;
@@ -270,14 +271,16 @@ TestSymbolsAndMaps()
 	WriteStoreRootData(store, kHostStoreRootId, &root);
 	StoreRootData back;
 	back.fExtra = 99;
-	ReadStoreRootData(store, 0, &back, &size);
+	EXPECT(ReadStoreRootData(store, 0, &back, &size) == noErr);
 	EXPECT(size == kStoreRootDataSize);
 	EXPECT(back.fSignature == kStoreRootSignature);
 	EXPECT(back.fVersion == 4);
 	EXPECT(back.fMapTableId == wrapper.fMapTable->fId);
 	EXPECT(back.fExtra == 0);
-	ReadStoreRootData(store, kHostStoreRootId, &back, nil);
+	EXPECT(ReadStoreRootData(store, kHostStoreRootId, &back, nil) == noErr);
 	EXPECT(back.fSymbolTableId == wrapper.fSymbolTable->fId);
+	// an object there is none of: the store's own error
+	EXPECT(ReadStoreRootData(store, 0x7ff0, &back, &size) == kSError_BadPSSID);
 
 	store2->Delete();
 	store->Delete();
@@ -387,6 +390,7 @@ TestStoreObjects()
 		"empty: \"\", data: b}"));
 	PSSId id = (PSSId) -1;
 	StorePermObject(obj, wrapper, id, nil, nil);
+	EXPECT(!gPrecedentsForWritingUsed);		// the shared table given back for the next object
 	EXPECT(id != 0 && id != (PSSId) -1);
 	StoreObjectHeader header;
 	char headerBytes[kStoreObjectHeaderSize];

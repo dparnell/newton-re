@@ -1410,7 +1410,7 @@ BackupPackagePages(CPipe* pipe, TStore* store, PSSId id, long packageSize, char*
 // decompressor at base 0 and written out, the last one cut to the size.
 // ROM BUG (fixed): a package mapped here is never unmapped.  The fix
 // unmaps it once its size is known (one already mapped is left so).
-// NOT YET RECONSTRUCTED: the progress callback.
+// (The progress callback is never called: the ROM's does not look at it.)
 NewtonErr
 BackupPackage(CPipe* pipe, TStore* store, PSSId id, TLOCallback* /*callback*/)
 {

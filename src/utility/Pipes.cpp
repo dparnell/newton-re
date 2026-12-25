@@ -68,13 +68,24 @@ CPipe::ResetWrite(void)
 // big-endian.  (Host: assembled from bytes; in the ROM the chunk is the
 // variable itself.)
 
+// Host: what each reader does after its ReadChunk, written out in all seven
+// in the ROM: a pipe that ended before the whole value was read throws -2.
+static void
+CheckRead(long count, long wanted, Boolean eof)
+{
+	if (eof && (ULong) count < (ULong) wanted)
+		Throw(exPipeException, (void*) (Long) -2, nil);
+}
+
+
 // ROM 0x0018a6ec __rs__5CPipeFRc
 CPipe&
 CPipe::operator>>(char& c)
 {
 	long count = 1;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(&c, count, eof);
+	CheckRead(count, 1, eof);
 	return *this;
 }
 
@@ -84,8 +95,9 @@ CPipe&
 CPipe::operator>>(signed char& c)
 {
 	long count = 1;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(&c, count, eof);
+	CheckRead(count, 1, eof);
 	return *this;
 }
 
@@ -95,8 +107,9 @@ CPipe&
 CPipe::operator>>(unsigned char& c)
 {
 	long count = 1;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(&c, count, eof);
+	CheckRead(count, 1, eof);
 	return *this;
 }
 
@@ -107,8 +120,9 @@ CPipe::operator>>(short& s)
 {
 	UByte bytes[2];
 	long count = 2;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(bytes, count, eof);
+	CheckRead(count, 2, eof);
 	s = (short) GetBigEndianHalf(bytes);
 	return *this;
 }
@@ -120,8 +134,9 @@ CPipe::operator>>(unsigned short& s)
 {
 	UByte bytes[2];
 	long count = 2;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(bytes, count, eof);
+	CheckRead(count, 2, eof);
 	s = GetBigEndianHalf(bytes);
 	return *this;
 }
@@ -133,8 +148,9 @@ CPipe::operator>>(long& l)
 {
 	UByte bytes[4];
 	long count = 4;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(bytes, count, eof);
+	CheckRead(count, 4, eof);
 	l = (long) (Long32) GetBigEndianWord(bytes);
 	return *this;
 }
@@ -146,8 +162,9 @@ CPipe::operator>>(unsigned long& l)
 {
 	UByte bytes[4];
 	long count = 4;
-	Boolean eof;
+	Boolean eof = false;
 	ReadChunk(bytes, count, eof);
+	CheckRead(count, 4, eof);
 	l = GetBigEndianWord(bytes);
 	return *this;
 }

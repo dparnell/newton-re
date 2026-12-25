@@ -53,8 +53,8 @@ end;
 
 printNow := func(jobs) begin
 	call tapAt with (226, 284);			// Print
-	call waitFor with ("print-network: Now or Later", func() call shows with (207, 250), func() begin
-		call tapAt with (221, 256);		// Now
+	call waitFor with ("print-network: Now or Later", func() call pickerUp with (), func() begin
+		call pickItem with ("Now");
 		call waitFor with ("print-network: the job answered", func() HostIPPJobs() >= jobs, func() begin
 			Print("print-network: the printer answered " & NumberStr(HostIPPLastStatus()));
 			Print("print-network: done");

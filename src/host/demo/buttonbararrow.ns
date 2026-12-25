@@ -1,0 +1,91 @@
+// The button bar's down arrow tapped as a pen taps it (held 150 ms, the
+// window's own pen path): Notes scrolls one note, not many - ctest
+// host.NewtonButtonBarArrow.
+//
+//   build/host/host/newton --display 320x480 --headless 120 --script src/host/demo/buttonbararrow.ns
+//
+// The arrow (protoExtrasControlButton) sends its buttonPressedScript again
+// while the pen stays on it; the ROM's loop had no pacing, and on the host a
+// tap of a tenth of a second posted a dozen scrolls (the reMarkable Move,
+// 2026-12-21).  Three notes are made with lines across the page, the page is
+// put back at the first, and the arrow is tapped: the next note must be at the
+// top - one note further, no more.
+//
+// Prints "buttonbararrow: <step>: ok" or "FAILED", and "buttonbararrow: done, N failed".
+
+HostInclude("common.ns");			// waitFor, walkSetup
+HostInclude("penhelpers.ns");		// penStroke
+
+bbFailures := 0;
+bbCheck := func(what, ok)
+  begin
+    if not ok then bbFailures := bbFailures + 1;
+    Print("buttonbararrow: " & what & (if ok then ": ok" else ": FAILED"));
+  end;
+
+// the notes' layout: the view that lists the entries shown and scrolls
+bbLayout := func()
+  begin
+    local found;
+    local walk;
+    walk := func(v) begin
+        if not found and v.entries and v.viewScrollDownScript then found := v;
+        foreach c in v:ChildViewFrames() do call walk with (c);
+      end;
+    if GetRoot().paperroll then call walk with (GetRoot().paperroll);
+    found;
+  end;
+
+// the button bar's down arrow: the clickable view with a buttonPressedScript
+// lowest on the screen (the up arrow sits above it)
+bbDownArrow := func()
+  begin
+    local best;
+    local walk;
+    walk := func(v) begin
+        if v.buttonPressedScript and v.iconPro and (not best or v:GlobalBox().top > best:GlobalBox().top) then best := v;
+        foreach c in v:ChildViewFrames() do call walk with (c);
+      end;
+    call walk with (GetRoot());
+    best;
+  end;
+
+bbLine := func(y, andThen)
+  begin
+    local pts := [];
+    for x := 10 to 310 by 6 do begin AddArraySlot(pts, x); AddArraySlot(pts, y) end;
+    call penStroke with (pts);
+    IdleStrokes();
+    local up := Ticks();
+    call waitFor with ("buttonbararrow: a line at " & y, func() Ticks() - up > 90, andThen, 10);
+  end;
+
+bbFinish := func()
+  begin
+    Print("buttonbararrow: done, " & bbFailures & " failed");
+    HostQuit();
+  end;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], func() begin
+    call bbLine with (150, func() call bbLine with (230, func() call bbLine with (310, func() begin
+        local l := call bbLayout with ();
+        local n := 0;
+        while l.viewOriginY > 0 or Length(l.entries) < 4 and n < 10 do begin l:viewScrollUpScript(); n := n + 1 end;
+        RefreshViews();
+        local shown := Length(l.entries);
+        call bbCheck with ("four notes, the first at the top", shown = 4 and l.viewOriginY = 0);
+        local arrow := call bbDownArrow with ();
+        call bbCheck with ("the button bar's down arrow", arrow <> nil);
+        if not arrow then return call bbFinish with ();
+        local box := arrow:GlobalBox();
+        HostPenTap((box.left + box.right) div 2, (box.top + box.bottom) div 2);
+        call waitFor with ("buttonbararrow: the tap", func() HostPenReplayDone(), func() begin
+            local t := Ticks();
+            call waitFor with ("buttonbararrow: the scroll", func() Ticks() - t > 60, func() begin
+                call bbCheck with ("one tap, one note further (" & Length(l.entries) & " notes shown, origin " & l.viewOriginY & ")",
+                                   Length(l.entries) = shown - 1 and l.viewOriginY = 0);
+                call bbFinish with ();
+              end, 5);
+          end, 10);
+      end)));
+  end);

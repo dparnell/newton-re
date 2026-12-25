@@ -563,10 +563,7 @@ DoKeyEvent(TResponder* receiver, ULong id, ULong keyCode)
 	if (id == aeKeyRepeat && keyCode == kCommandKey)
 	{
 		FDismissPopup(RefVar());
-		TView* view = (TView*) receiver;
-		if (view == nil || GetView(view->fContext) == nil)
-			view = gRootView;
-		SendKeyMessage(view, RSSYM_keyhelpopenscript);
+		SendKeyMessage(receiver != nil ? (TView*) receiver : gRootView, RSSYM_keyhelpopenscript);
 		gKeyHelpOpen = true;
 		return;
 	}

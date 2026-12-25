@@ -897,6 +897,7 @@ StorePackagesAvailable(RefArg storeObject)
 Ref
 StorePackagesUnavailable(RefArg storeObject)
 {
+	GetStoreWrapper(storeObject);			// (not used: it throws for a store that is not valid)
 	RefVar packages(FGetPackages(RefVar()));
 	RefVar info;
 	long count = Length(packages);

@@ -278,7 +278,7 @@ public:
 	static TStrXrDomain*	Make(TController* controller);		// ROM 0x0021fc7c Make__12TStrXrDomainSFP11TController
 	void				IStrXrDomain(TController* controller);	// ROM 0x0021fcc4 IStrXrDomain__12TStrXrDomainFP11TController
 
-	virtual void		Dispose(void);							// ROM 0x00220210 Dispose__12TStrXrDomainFv (nothing)
+	virtual void		Dispose(void);							// ROM 0x00220210 Dispose__12TStrXrDomainFv
 	virtual void		Classify(TUnit* unit);					// ROM 0x00220214 Classify__12TStrXrDomainFP5TUnit - a unit not yet read (0x8000000) read
 	virtual void		Reclassify(TUnit* unit);				// ROM 0x0022024c Reclassify__12TStrXrDomainFP5TUnit - everything it read thrown away and read again
 	virtual long		Group(TUnit* unit, dInfoRec* info);		// ROM 0x002202e0 Group__12TStrXrDomainFP5TUnitP8dInfoRec
@@ -392,7 +392,7 @@ public:
 	static TXrWordDomain*	Make(TController* controller);		// ROM 0x0024dff4 Make__13TXrWordDomainSFP11TController
 	void				IXrWordDomain(TController* controller);	// ROM 0x0024e03c IXrWordDomain__13TXrWordDomainFP11TController
 
-	virtual void		Dispose(void);							// ROM 0x0024ea2c Dispose__13TXrWordDomainFv (nothing)
+	virtual void		Dispose(void);							// ROM 0x0024ea2c Dispose__13TXrWordDomainFv
 	virtual void		Classify(TUnit* unit);					// ROM 0x0024ea30 Classify__13TXrWordDomainFP5TUnit
 	virtual void		Reclassify(TUnit* unit);				// ROM 0x0024eab4 Reclassify__13TXrWordDomainFP5TUnit
 	virtual long		Group(TUnit* unit, dInfoRec* info);		// ROM 0x0024eb28 Group__13TXrWordDomainFP5TUnitP8dInfoRec

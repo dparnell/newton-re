@@ -16,7 +16,7 @@
 // note's Action button (310, 28), the Names card's (244, 414), the Print
 // slip (45, 134 .. 275, 299), its Printer picker (118, 196), Choose Other
 // Printer (160, 241), the chooser's down arrow (230, 161), its last row
-// (140, 196) and close box (237, 228), Print (226, 284) and Now (221, 256).
+// (140, 196) and close box (237, 228), Print (226, 284) and Now (260, 281).
 
 HostInclude("common.ns");			// tapAt, typeKey, waitFor, walkSetup
 
@@ -39,8 +39,8 @@ kids := func() Length(GetRoot():ChildViewFrames());
 printFromSlip := func(choose, pages, what, andThen) begin
 	local printNow := func() begin
 		call tapAt with (226, 284);			// Print
-		call waitFor with (what & ": Now or Later", func() call shows with (207, 250), func() begin
-			call tapAt with (221, 256);		// Now
+		call waitFor with (what & ": Now or Later", func() call shows with (246, 275), func() begin
+			call tapAt with (260, 281);		// Now
 			call waitFor with (what & ": printed", func() HostPagesPrinted() >= pages, func() begin
 				Print(what & ": " & NumberStr(HostPagesPrinted()) & " page(s) printed");
 				call andThen with ();
@@ -77,7 +77,7 @@ printCard := func() begin
 		local before := call kids with ();
 		call tapAt with (244, 414);			// the card's Action button
 		call waitFor with ("card: the Action menu", func() call kids with () > before, func() begin
-			call tapAt with (180, 286);		// Print Name (first of the menu, above Fax, Beam and the host's Mail)
+			call tapAt with (178, 301);		// Print Name (first of the menu, above Fax, Beam and the host's Mail)
 			call waitFor with ("card: the Print slip", func() call shows with (45, 134), func() begin
 				call printFromSlip with (nil, 2, "card", func() begin
 					Print("print: done");
