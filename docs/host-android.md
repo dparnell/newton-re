@@ -30,15 +30,18 @@ code), the Android SDK's build-tools and a JDK:
 - `newton` (the executable) builds too and runs headless under `adb shell`;
   `newton_android` is the same program as `libnewton.so`, a NativeActivity's
   library.
-- `tools/android/build_apk.py` packs `libnewton.so`, the object file (as an
-  asset) and `tools/android/AndroidManifest.xml` into a signed APK with the
-  SDK's own tools (aapt2, zipalign, apksigner), no Gradle.  It makes
+- `tools/android/build_apk.py` packs `libnewton.so`, the object file and the
+  word chooser's counts (`english-words.bin`; both as assets) and
+  `tools/android/AndroidManifest.xml` into a signed APK with the SDK's own
+  tools (aapt2, zipalign, apksigner), no Gradle.  It makes
   `~/.android/debug.keystore` when there is none.
 
 ## How it runs
 
-- `host/android/AndroidMain.cpp`: `android_main` copies the object file out of
-  the assets into the app's private directory, sends stdout and stderr to
+- `host/android/AndroidMain.cpp`: `android_main` copies the object file and
+  the word chooser's counts out of the assets into the app's private directory
+  (when the bytes differ from the copy there: the size says nothing, the object
+  file being padded to the same length build after build), sends stdout and stderr to
   logcat, runs newton's `main` on a thread of its own (16 MB stack) with
   `--objects ... --store <dir>/Internal.store`, and pumps the activity's events.
 - `host/android/HostWindow.cpp`: the host window (`host/HostWindow.h`) on the

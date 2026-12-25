@@ -1,0 +1,113 @@
+// The word chooser (recognition/WordChooser.h), switched on in the
+// Handwriting Recognition slip: ctest host.NewtonWordChooser.
+//
+//   NEWTON_TRACE_ROSETTA=1 build/host/host/newton \
+//       --display 320x480 --headless 200 --script src/host/demo/wordchooser.ns
+//
+// The checkbox is in the slip, not checked; grey with Cursive and not with
+// Printing; checked, the next word's guesses go through the chooser, which
+// keeps "to" (its trace says so).  "not" written in a password's line does not,
+// and the "to" after that starts a sentence: the password is not the word
+// before it.  What the chooser chooses is test_WordChooser's.
+//
+// Prints "wordchooser: <step>: ok" or "FAILED", and "wordchooser: done, N failed".
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// tapCentre, tapPrefsItem
+HostInclude("penhelpers.ns");		// penWriteWord, penFindPara
+
+wcFailures := 0;
+
+wcCheck := func(what, ok)
+  begin
+    if not ok then wcFailures := wcFailures + 1;
+    Print("wordchooser: " & what & (if ok then ": ok" else ": FAILED"));
+  end;
+
+wcPrefsIcon := func() if GetRoot().extrasDrawer.viewCObject then
+  call findView with (GetRoot().extrasDrawer, func(v) v.target and v.target.fentry
+    and v.target.fentry.app = 'preferenceRoll);
+
+// the slip's letter-set button of that value
+wcButton := func(value) begin
+  local cluster := call findView with (GetRoot(), func(v) v.preallocatedContext = 'LetterSetCluster and v.viewCObject);
+  if cluster then call findView with (cluster, func(v) v.buttonValue = value and v.viewCObject);
+end;
+
+wcBox := func() call findView with (GetRoot(), func(v) v.wordChooserSwitch and v.viewCObject);
+
+wcSwitchOn := func(done) begin
+  call tapAt with (20, 460);				// Extras
+  call waitFor with ("wordchooser: the Prefs icon", func() call wcPrefsIcon with (), func() begin
+    call tapCentre with (call wcPrefsIcon with ());
+    call waitFor with ("wordchooser: Prefs", func() GetRoot().preferenceRoll.viewCObject, func() begin
+      call tapPrefsItem with ("Handwriting Recognition");
+      call waitFor with ("wordchooser: the checkbox", func() call wcBox with (), func() begin
+        local box := call wcBox with ();
+        call wcCheck with ("the checkbox is not checked", not box.viewValue);
+        ScreenSnapshot("build/wordchooser-slip.pgm");
+        call tapCentre with (call wcButton with (0));
+        call waitFor with ("wordchooser: cursive", func() userConfiguration.letterSetSelection = 0, func() begin
+          call wcCheck with ("grey with Cursive", box.readerGrey);
+          call tapCentre with (call wcButton with (2));
+          call waitFor with ("wordchooser: printing", func() userConfiguration.letterSetSelection = 2, func() begin
+            call wcCheck with ("not grey with Printing", not box.readerGrey);
+            call tapCentre with (box);
+            call waitFor with ("wordchooser: switched", func() userConfiguration.hostWordChooser, func() begin
+              GetRoot().preferenceRoll:Close();
+              call waitFor with ("wordchooser: Prefs closed", func() not GetRoot().preferenceRoll.viewCObject, done, 30);
+            end, 30);
+          end, 30);
+        end, 30);
+      end, 30);
+    end, 30);
+  end, 30);
+end;
+
+// "not" written in a password's line, then "to" on the page again
+wcPassword := func(done) begin
+  wcSlip := BuildContext({_proto: @179, viewBounds: {left: 20, top: 250, right: 300, bottom: 400}, viewJustify: 0,	// protoFloatNGo
+    stepChildren: [{_proto: @189, label: "Password", viewBounds: {left: 8, top: 20, right: 270, bottom: 60},	// protoLabelInputLine
+      viewJustify: 0, passwordLine: true, role: 'wcLine}]});
+  wcSlip:Open();
+  local line;
+  foreach child in wcSlip:ChildViewFrames() do if child.role = 'wcLine then line := child.entryLine;
+  local box := line:GlobalBox();
+  call penWriteWord with ("not", box.left + 10, box.bottom - 6);
+  IdleStrokes();
+  call waitFor with ("wordchooser: the password read", func() StrFilled(line.text), func() begin
+    call wcCheck with ("the password is written", true);
+    wcSlip:Close();
+    call penWriteWord with ("to", 60, 320);
+    IdleStrokes();
+    call waitFor with ("wordchooser: a word after it", func() call wcCount with (GetRoot()) >= 2, done, 30);
+  end, 30);
+end;
+
+// how many times "to" is on the screen's pages
+wcCount := func(v) begin
+  local n := 0;
+  if BAnd(v.viewClass, 0xFFFF) = 81 and IsString(v.text) then begin
+    local at := StrPos(v.text, "to", 0);
+    while at do begin
+      n := n + 1;
+      at := StrPos(v.text, "to", at + 2);
+    end;
+  end;
+  foreach child in v:ChildViewFrames() do n := n + call wcCount with (child);
+  n;
+end;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], func()		// "Daniel" in ADB key codes
+  call wcSwitchOn with (func() begin
+    call penWriteWord with ("to", 60, 200);
+    IdleStrokes();
+    call waitFor with ("wordchooser: the word", func() call penFindPara with (GetRoot(), "to"), func() begin
+      call wcCheck with ("the word is written", true);
+      call wcPassword with (func() begin
+        Print("wordchooser: done, " & NumberStr(wcFailures) & " failed");
+        HostQuit();
+      end);
+    end, 30);
+  end));

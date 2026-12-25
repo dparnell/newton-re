@@ -33,12 +33,17 @@
 // Cursive or an engine of the host's chosen it is grey and does not answer a
 // tap, its check left as it is for when Printing is chosen again (the
 // cluster's ClusterChanged sends LetterSetChosen, which the form has).
+//
+// So has the choosing among that recogniser's own guesses by the words
+// around (recognition/WordChooser.h), on every host that has the counts of
+// English beside it: userConfiguration.hostWordChooser, off until it is set.
 
 {
 	// the checkbox (a row of kReaderRow pixels, between the letter set and
 	// "Configure for guest user", placed as that is)
 	kReaderRow: 18,
-	MakeReaderBox: func(title, like)
+	// (`slot` of the user configuration is its choice, `use` puts that in force)
+	MakeReaderBox: func(title, slot, use, like)
 		{
 			_proto: @164,								// protoCheckbox
 			viewBounds: {left: like.viewBounds.left, top: 5, right: like.viewBounds.left + 200, bottom: 18},
@@ -47,16 +52,19 @@
 			viewFont: {family: 'espy, size: 9, face: 1},	// bold, as the others
 			buttonValue: true,
 			viewValue: nil,
-			wordReaderSwitch: true,
+			wordReaderSwitch: slot = 'hostWordReader,
+			wordChooserSwitch: slot = 'hostWordChooser,
+			choiceSlot: slot,
+			useChoice: use,
 			readerGrey: nil,							// drawn grey, taps ignored
 			viewSetupFormScript: func() begin
-				viewValue := userConfiguration.hostWordReader;
+				viewValue := userConfiguration.(choiceSlot);
 				readerGrey := not :PrintingChosen();
 				inherited:?viewSetupFormScript();
 			end,
 			viewSetupDoneScript: func() begin
 				inherited:?viewSetupDoneScript();
-				:Parent().readerBox := self;			// (the form's, which is told of a choice)
+				AddArraySlot(:Parent().readerBoxes, self);	// (the form's, which is told of a choice)
 				if readerGrey then :ShowGrey();
 			end,
 			PrintingChosen: func()
@@ -85,8 +93,8 @@
 						{fillPattern: 3, penSize: 0, transferMode: 3});
 			end,
 			valueChanged: func() begin
-				SetUserConfig('hostWordReader, if viewValue then true else nil);
-				HostUseWordReader(viewValue);
+				SetUserConfig(choiceSlot, if viewValue then true else nil);
+				call useChoice with (viewValue);
 			end,
 		},
 
@@ -94,8 +102,10 @@
 	begin
 		local engines := HostWordEngines();
 		local reader := HostWordReaderTitle();
+		local chooser := HostWordChooserTitle();
 		if reader then HostUseWordReader(userConfiguration.hostWordReader);
-		if Length(engines) = 0 and not reader then return nil;
+		if chooser then HostUseWordChooser(userConfiguration.hostWordChooser);
+		if Length(engines) = 0 and not reader and not chooser then return nil;
 		local values := [];
 		foreach e in engines do AddArraySlot(values, e.value);
 
@@ -105,7 +115,7 @@
 		local below := cluster.viewChildren[1];			// "Cursive", the button under another
 		local row := below.viewBounds.bottom - below.viewBounds.top;
 		local extra := row * Length(engines);
-		local more := if reader then kReaderRow else 0;		// (the form's alone: the box does not hold it)
+		local more := (if reader then kReaderRow else 0) + (if chooser then kReaderRow else 0);		// (the form's alone: the box does not hold it)
 		local grown := func(r) {left: r.left, top: r.top, right: r.right, bottom: r.bottom + extra};
 		local swapped := func(a, old, new) begin
 			local b := Clone(a);
@@ -115,7 +125,8 @@
 
 		local steps := [];
 		foreach i, child in form.stepChildren do begin
-			if i = 1 and reader then AddArraySlot(steps, :MakeReaderBox(reader, child));
+			if i = 1 and reader then AddArraySlot(steps, :MakeReaderBox(reader, 'hostWordReader, func(on) HostUseWordReader(on), child));
+			if i = 1 and chooser then AddArraySlot(steps, :MakeReaderBox(chooser, 'hostWordChooser, func(on) HostUseWordChooser(on), child));
 			AddArraySlot(steps, child);
 		end;
 		local formBounds := call grown with (form.viewBounds);
@@ -125,24 +136,27 @@
 			height: form.height + extra + more,
 			viewBounds: formBounds,
 			stepChildren: steps,
-			readerBox: nil,							// the checkbox, while the panel is open
+			readerBoxes: nil,						// the checkboxes, while the panel is open
+			viewSetupFormScript: func() begin
+				readerBoxes := [];
+				inherited:?viewSetupFormScript();
+			end,
 			// the letter set's cluster says another button is chosen (the
-			// message comes up from it, so self is the cluster: the checkbox
-			// is found by the slot, not among self's children)
+			// message comes up from it, so self is the cluster: the checkboxes
+			// are found by the slot, not among self's children)
 			LetterSetChosen: func()
-				if readerBox and readerBox.viewCObject then readerBox:LetterSetNow(),
+				if readerBoxes then foreach box in readerBoxes do if box.viewCObject then box:LetterSetNow(),
 			// "Use defaults" is the letter set's recogniser as well
 			UseDefault: func()
 			begin
 				RemoveSlot(userConfiguration, 'hostWordEngine);
-				if userConfiguration.hostWordReader then begin
-					SetUserConfig('hostWordReader, nil);
-					HostUseWordReader(nil);
-					if readerBox and readerBox.viewCObject then begin
-						readerBox.viewValue := nil;
-						readerBox:UpdateBitmap();
+				if readerBoxes then foreach box in readerBoxes do
+					if box.viewCObject and userConfiguration.(box.choiceSlot) then begin
+						SetUserConfig(box.choiceSlot, nil);
+						call (box.useChoice) with (nil);
+						box.viewValue := nil;
+						box:UpdateBitmap();
 					end;
-				end;
 				inherited:UseDefault();
 				:LetterSetChosen();
 			end,

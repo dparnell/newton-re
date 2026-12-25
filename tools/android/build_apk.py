@@ -9,6 +9,7 @@ an APK with a classes.dex made Play Protect warn on the Viwoods AiPaper Mini.
 
 Inputs:  --lib <libnewton.so>          build/android/host/libnewton.so
          --objects <romsrc-objects.bin> build/android/romsrc-objects.bin
+         --words <english-words.bin>   default src/recognition/data/english-words.bin (the word chooser's counts)
          --out <file.apk>              default build/android/newton.apk
          --sdk <dir>                   the Android SDK (default $ANDROID_HOME, else ~/Library/Android/sdk)
          --ndk <dir>                   the NDK, for llvm-strip (default $ANDROID_NDK_HOME, else /opt/homebrew/share/android-ndk)
@@ -51,6 +52,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--lib", default="build/android/host/libnewton.so")
     ap.add_argument("--objects", default="build/android/romsrc-objects.bin")
+    ap.add_argument("--words", default=os.path.join(HERE, "../../src/recognition/data/english-words.bin"),
+                    help="the word chooser's counts")
     ap.add_argument("--out", default="build/android/newton.apk")
     ap.add_argument("--sdk", default=os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Library/Android/sdk"))
     ap.add_argument("--ndk", default=os.environ.get("ANDROID_NDK_HOME") or "/opt/homebrew/share/android-ndk")
@@ -92,6 +95,7 @@ def main():
                 dst.writestr(item, src.read(item.filename))
             dst.write(stripped, "lib/%s/libnewton.so" % ABI)
             dst.write(args.objects, "assets/romsrc-objects.bin")
+            dst.write(args.words, "assets/english-words.bin")
             if args.overlay:
                 dst.writestr("assets/overlay.flag", "overlay")
             if args.diag:

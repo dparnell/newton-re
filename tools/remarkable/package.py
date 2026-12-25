@@ -9,6 +9,7 @@ OUT/ then holds
 
     newton, romsrc-objects.bin   the program and what it boots from (the
                                  object file is the same bytes on every host)
+    english-words.bin            the word chooser's counts (src/recognition/data)
     run.sh                       what AppLoad starts: newton on the internal
                                  store /home/root/newton-data/internal.store,
                                  its output appended to newton.log beside it,
@@ -37,6 +38,8 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# the word chooser's counts of English (src/recognition/WordChooser.h), which newton looks for beside its objects
+WORDS = os.path.join(HERE, "../../src/recognition/data/english-words.bin")
 sys.path.insert(0, HERE)
 from icon import newton_icon  # noqa: E402
 
@@ -111,6 +114,7 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     shutil.copy(args.newton, os.path.join(args.out, "newton"))
     shutil.copy(args.objects, os.path.join(args.out, "romsrc-objects.bin"))
+    shutil.copy(WORDS, os.path.join(args.out, "english-words.bin"))
     with open(os.path.join(args.out, "run.sh"), "w", newline="\n") as f:
         script = RUN_SH
         if args.direct:

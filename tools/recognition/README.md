@@ -70,3 +70,25 @@ two times and their sum (0), flags; then shapes likewise.
 and `tools.ReplayMetrics` (`src/host/CMakeLists.txt`).
 
 Python 3 only, no packages.
+
+## `wordcounts.py` - the word chooser's counts of English
+
+**Purpose.**  Makes `src/recognition/data/english-words.bin`: how common
+words and pairs of words are, from which `recognition/WordChooser.cpp`
+chooses among Rosetta's guesses (`docs/recognition/word-chooser.md`).
+
+**Inputs.**  Tatoeba's English sentences (CC BY 2.0 FR,
+https://downloads.tatoeba.org/exports/per_language/eng/eng_sentences.tsv.bz2;
+the committed file is from the export of 2026-12-17), the Newton's word lists
+(`romsrc/lexicons`), and optionally the texts of a recognition test, whose
+sentences are left out.
+
+**Output.**  The file, big-endian; its layout is at the head of the script.
+
+**Invocation.**
+
+```sh
+python3 tools/recognition/wordcounts.py eng_sentences.tsv.bz2 -o src/recognition/data/english-words.bin
+```
+
+Python 3 only, no packages.

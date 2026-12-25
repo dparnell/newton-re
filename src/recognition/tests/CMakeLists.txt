@@ -143,3 +143,8 @@ add_test(NAME recognition.Unistroke COMMAND test_Unistroke)
 add_executable(test_WordReader test_WordReader.cpp)
 target_link_libraries(test_WordReader PRIVATE recognition)
 add_test(NAME recognition.WordReader COMMAND test_WordReader)
+
+# a better choice among Rosetta's guesses (WordChooser.h), with the counts of English the repository has
+add_executable(test_WordChooser test_WordChooser.cpp)
+target_link_libraries(test_WordChooser PRIVATE recognition)
+add_test(NAME recognition.WordChooser COMMAND test_WordChooser ${CMAKE_CURRENT_SOURCE_DIR}/../data/english-words.bin)

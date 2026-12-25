@@ -9,9 +9,9 @@
 				- while the machine, newton's own main, runs on a thread of
 				its own, the way the other hosts' windows leave it.
 
-				Before the machine starts the object file it boots from is
-				copied out of the package's assets (an asset is not a file the
-				machine can map), into the application's private directory,
+				Before the machine starts the object file it boots from and
+				the word chooser's counts are copied out of the package's
+				assets (an asset is not a file the machine can map), into the application's private directory,
 				where its store is kept too; what the machine prints goes to
 				the log (adb logcat -s newton).
 */
@@ -38,6 +38,7 @@ extern "C" int	main(int argc, char** argv);		// host/newton.cpp's
 #define LOG(...)	__android_log_print(ANDROID_LOG_INFO, "newton", __VA_ARGS__)
 
 static const char*	kObjectsAsset = "romsrc-objects.bin";
+static const char*	kWordsAsset = "english-words.bin";		// the word chooser's counts
 
 
 // stdout and stderr to the log, a line at a time
@@ -71,36 +72,60 @@ StartLogPipe(void)
 }
 
 
-// the object file out of the assets, unless the copy is the right size already
+// whether the file at path holds exactly these bytes
 static bool
-ExtractObjects(android_app* app, const std::string& to)
+FileHolds(const std::string& path, const std::vector<char>& bytes)
 {
-	AAsset* asset = AAssetManager_open(app->activity->assetManager, kObjectsAsset, AASSET_MODE_STREAMING);
+	struct stat st;
+	if (stat(path.c_str(), &st) != 0 || (size_t) st.st_size != bytes.size())
+		return false;
+	FILE* f = fopen(path.c_str(), "rb");
+	if (f == nullptr)
+		return false;
+	std::vector<char> held(bytes.size());
+	bool same = fread(held.data(), 1, held.size(), f) == held.size() && held == bytes;
+	fclose(f);
+	return same;
+}
+
+
+// a file out of the assets, unless the copy is the same already.  The bytes
+// are compared, not the size alone: the object file is padded, so that one
+// build's is as long as the next's, and an update would go on running the old
+// one.  Written beside and renamed, so that a copy cut short is never used.
+static bool
+ExtractAsset(android_app* app, const char* name, const std::string& to)
+{
+	AAsset* asset = AAssetManager_open(app->activity->assetManager, name, AASSET_MODE_STREAMING);
 	if (asset == nullptr)
 	{
-		LOG("no %s in the package's assets", kObjectsAsset);
+		LOG("no %s in the package's assets", name);
 		return false;
 	}
-	off_t size = AAsset_getLength(asset);
-	struct stat st;
-	if (stat(to.c_str(), &st) == 0 && st.st_size == size)
-	{
-		AAsset_close(asset);
-		return true;
-	}
-	FILE* f = fopen(to.c_str(), "wb");
-	if (f == nullptr)
-	{
-		AAsset_close(asset);
-		LOG("cannot write %s", to.c_str());
-		return false;
-	}
-	std::vector<char> buffer(1 << 20);
-	for (int n; (n = AAsset_read(asset, buffer.data(), buffer.size())) > 0; )
-		fwrite(buffer.data(), 1, (size_t) n, f);
-	fclose(f);
+	std::vector<char> bytes((size_t) AAsset_getLength(asset));
+	size_t got = 0;
+	for (int n; got < bytes.size() && (n = AAsset_read(asset, bytes.data() + got, bytes.size() - got)) > 0; )
+		got += (size_t) n;
 	AAsset_close(asset);
-	LOG("object file extracted: %ld bytes", (long) size);
+	if (got != bytes.size())
+	{
+		LOG("cannot read %s from the package's assets", name);
+		return false;
+	}
+	if (FileHolds(to, bytes))
+		return true;
+	std::string part = to + ".part";
+	FILE* f = fopen(part.c_str(), "wb");
+	bool written = f != nullptr && fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+	if (f != nullptr && fclose(f) != 0)
+		written = false;
+	if (!written || rename(part.c_str(), to.c_str()) != 0)
+	{
+		LOG("cannot write %s", to.c_str());
+		unlink(part.c_str());
+		return false;
+	}
+	LOG("%s extracted: %ld bytes", name, (long) bytes.size());
 	return true;
 }
 
@@ -189,12 +214,15 @@ android_main(android_app* app)
 	// (the files a computer may copy over USB: the application's own directory
 	// on the shared storage, closed to other applications)
 	HostPenRecordDirectory(app->activity->externalDataPath);
-	std::string objects = dir + "/romsrc-objects.bin";
-	if (!ExtractObjects(app, objects))
+	std::string objects = dir + "/" + kObjectsAsset;
+	if (!ExtractAsset(app, kObjectsAsset, objects))
 	{
 		ANativeActivity_finish(app->activity);
 		return;
 	}
+	// (beside the object file, where HostWordsFile looks; without it newton
+	// runs, and "Choose words that fit" has nothing to choose by)
+	ExtractAsset(app, kWordsAsset, dir + "/" + kWordsAsset);
 	HostAndroidSetActive(true);
 
 	static MachineArgs machine;

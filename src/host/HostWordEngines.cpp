@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include "HostWordEngines.h"
 #include "WordEngines.h"
+#include "WordChooser.h"
 #include "WordReader.h"
 #include "RecogTrace.h"
 #include <stdlib.h>
@@ -82,10 +83,30 @@ FHostUseWordReader(RefArg /*rcvr*/, RefArg on)
 }
 
 
+// HostWordChooserTitle() ==> the checkbox's text, nil without the counts
+// (recognition/WordChooser.h); HostUseWordChooser(on)
+static Ref
+FHostWordChooserTitle(RefArg /*rcvr*/)
+{
+	return HaveWordChooser() ? MakeString("Choose words that fit") : NILREF;
+}
+
+static Ref
+FHostUseWordChooser(RefArg /*rcvr*/, RefArg on)
+{
+	UseWordChooser(NOTNIL(on));
+	return NILREF;
+}
+
+
 void
 HostInstallWordEngines(void)
 {
 	FindWordReader();
+	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostWordChooserTitle")),
+				 RefVar(MakeCFunction((void*) FHostWordChooserTitle, 0, nil)));
+	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostUseWordChooser")),
+				 RefVar(MakeCFunction((void*) FHostUseWordChooser, 1, nil)));
 	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostWordReaderTitle")),
 				 RefVar(MakeCFunction((void*) FHostWordReaderTitle, 0, nil)));
 	SetFrameSlot(RefVar(gFunctionFrame), RefVar(Intern((char*) "HostUseWordReader")),

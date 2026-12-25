@@ -52,6 +52,17 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-19: The Android application's files
+
+- An update of the application could go on booting from the old object
+  file: the copy in its private directory was replaced only when the size
+  differed, and the object file is padded, so that builds days apart are
+  all 5324800 bytes.  `AndroidMain.cpp` compares the bytes now, and writes
+  the new copy beside the old one and renames it.
+- The APK had no `english-words.bin`, so "Choose words that fit" had no
+  counts on Android.  `build_apk.py` packs it and the application copies
+  it out beside the object file, where `HostWordsFile` looks.
+
 ## 2026-12-19: Passwords kept out of every record of handwriting
 
 - "Log handwriting" gave a written password away in Rosetta's lines, and in
@@ -65,6 +76,19 @@ bugs and ROM bugs found on the way.
   password line, or while the form is open (`WritingPassword`,
   `recognition/RosRecognizer.cpp`; `IsPasswordView`, `recognition/Areas.cpp`);
   ctest `host.NewtonWordReader`.
+
+## 2026-12-17: choosing better among Rosetta's guesses
+
+- `recognition/WordChooser`: of the readings Rosetta gives for a word, and the
+  listed words a slip away from them, the one that fits best - by Rosetta's score, how common the word
+  is and how often it follows the word before - is written. A checkbox of the
+  Handwriting Recognition slip, off until set. On one writer's 475 words, 372
+  right became 412 (`docs/recognition/word-chooser.md`).
+- The counts of English (`src/recognition/data/english-words.bin`) are made by
+  `tools/recognition/wordcounts.py` from Tatoeba's sentences.
+- The slip's checkbox code serves two checkboxes now (`MakeReaderBox`).
+- Next: the word before taken from the text itself, so that a correction or
+  a moved caret counts; the Android and ESP32 builds.
 
 ## 2026-12-21: The window's look at a display being drawn in
 
