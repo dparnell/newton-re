@@ -39,7 +39,7 @@ call walkSetup with ([2, 0, 45, 34, 14, 37], func() begin		// (the Setup assista
 	call waitFor with ("monthoverview: Dates", func() GetRoot().calendar.viewCObject, func() begin
 		call tapAt with (153, 424);					// Show
 		AddDelayedCall(func() begin
-			call tapAt with (165, 346);				// Month
+			call tapAt with (205, 361);				// Month
 			call waitFor with ("monthoverview: the month", moGrid, func() AddDelayedCall(func() begin
 				ScreenSnapshot("build/monthoverview.pgm");
 				local grid := call moGrid with ();

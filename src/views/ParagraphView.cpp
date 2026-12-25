@@ -4573,8 +4573,23 @@ TParagraphView::HandleWord(const UniChar* text, ULong length, const Rect& box,
 						 RefVar(MAKEBOOLEAN(!IsMidWordLetterInsertion(this, unit))));
 			InsertItemsAtCaret(spec);
 			gAddWordInfo = false;
-			at = RINT(RefVar(GetFrameSlot(spec, RSSYMinsertoffset)));
-			finder.fLength = (ULong) RINT(RefVar(GetFrameSlot(spec, RSSYMreplacechars)));
+			// ROM BUG (fixed): where the word went and how long it was are
+			// taken from the spec as they are, Refs and all, so both are
+			// four times too large: the next word written beside this one
+			// is placed after the paragraph's last character instead of
+			// after this word.  The fix takes the numbers.
+			RefVar offset(GetFrameSlot(spec, RSSYMinsertoffset));
+			RefVar count(GetFrameSlot(spec, RSSYMreplacechars));
+			if (RomBugFixed())
+			{
+				at = RINT(offset);
+				finder.fLength = (ULong) RINT(count);
+			}
+			else
+			{
+				at = (long) (Ref) offset;
+				finder.fLength = (ULong) (Ref) count;
+			}
 		}
 	}
 	if (outOffset != nil)
@@ -6170,13 +6185,10 @@ TParagraphView::HandleReplaceText(RefArg cmd)
 		OffsetCorrectionInfo(correctInfo, nil, 0, 0, offset);
 		InsertRange(RefVar(CorrectInfo()), correctInfo, this);
 	}
-	if (!removedHasTab)
-	{
-		if (inserted != 0 && NOTNIL(tabs) && ISNIL(myTabs))
-			SetFrameSlot(data, RSSYMtabs, tabs);
-	}
-	else if (Ustrchr((const UniChar*) BinaryData(newText), 9) == nil)
+	if (removedHasTab && Ustrchr((const UniChar*) BinaryData(newText), 9) == nil)
 		RemoveSlot(data, RSSYMtabs);
+	else if (inserted != 0 && NOTNIL(tabs) && ISNIL(myTabs))
+		SetFrameSlot(data, RSSYMtabs, tabs);
 	if (!caretAfter)
 	{
 		if (gRootView->fCaretView == this && gRootView->fCaretLength == 0)

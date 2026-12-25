@@ -82,7 +82,8 @@ AdjustPopupInRect(Rect& bounds, long width, long height, const Rect& within, sho
 			long room = (within.bottom - within.top) - (bounds.bottom - bounds.top);
 			if (room < height)
 				height = room;
-			if (bounds.bottom + height > within.bottom)
+			Boolean over = bounds.bottom + height > within.bottom;
+			if (over)
 			{
 				bounds.bottom = bounds.top;
 				bounds.top = (short) (bounds.top - height);
@@ -94,7 +95,7 @@ AdjustPopupInRect(Rect& bounds, long width, long height, const Rect& within, sho
 			}
 			bounds.left = (short) (bounds.left + frame);
 			bounds.right = (short) (bounds.left + width);
-			return false;
+			return over;
 		}
 		bounds.right = bounds.left;
 		bounds.left = (short) (bounds.left - width);
@@ -357,7 +358,7 @@ TPickView::GetDisplayItem(long index, Boolean* pickable, UniChar* mark)
 		if (NOTNIL(command))
 			display = GetFrameSlotRef(command, RSSYMname);
 		if (ISNIL(display))
-			display = MakeString((char*) "");
+			display = Remptystring;
 	}
 	if (mark != nil)
 	{
@@ -436,10 +437,11 @@ TPickView::SetItemLength(PickStuff* item, long length)
 // what follows.  The bottoms accumulate; the widest item, the margins
 // (the marks' column when any item has a mark) and the right margin make
 // the width.  The view is then placed from the template's bounds - by
-// AdjustPopupInRect within the view named in the bounds' info, or below
-// (above when it would run off the bottom from the lower half) and to
-// the right of the bounds within the application area, its frame kept
-// clear - shifted into the area, cut to it (a list taller than the area
+// AdjustPopupInRect within the view named in the bounds' info, or over
+// the bounds - down from their top and right from their left, up from
+// their bottom when it would run off the bottom from the lower half, left
+// from their right when it would run off the right - within the
+// application area, its frame kept clear - shifted into the area, cut to it (a list taller than the area
 // gets its scrollers shown and the right margin widened), and its
 // viewBounds written, relative to the application area's origin; a
 // picker opening upward gets the viewEffect for it.
@@ -652,21 +654,15 @@ TPickView::SetupForm(void)
 	Boolean above = false;
 	if (ISNIL(info))
 	{
-		above = inner.bottom < bounds.top + height && bounds.top - within.top > (inner.bottom - inner.top) / 2;
+		above = inner.bottom < bounds.top + height && bounds.top > (inner.bottom - inner.top) / 2;
 		if (inner.right < bounds.left + width)
 			bounds.left = (short) (bounds.right - width);
 		else
 			bounds.right = (short) (bounds.left + width);
 		if (above)
-		{
-			bounds.bottom = bounds.top;
-			bounds.top = (short) (bounds.top - height);
-		}
+			bounds.top = (short) (bounds.bottom - height);
 		else
-		{
-			bounds.top = bounds.bottom;
-			bounds.bottom = (short) (bounds.bottom + height);
-		}
+			bounds.bottom = (short) (bounds.top + height);
 	}
 	else
 	{

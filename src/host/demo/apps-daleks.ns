@@ -43,7 +43,10 @@ dlkNote := func(done) begin
 end;
 
 wtSteps := [
-	func(done) call openFromExtras with ("Daleks", dlkSym, done),
+	func(done) begin
+		SetRandomSeed(1);		// (the board the Daleks start on; here, as a new store's calibration seeds it too)
+		call openFromExtras with ("Daleks", dlkSym, done);
+	end,
 	call waitStep with ("the board set up", func() call dlkBoard with ()),
 	dlkNote,
 	func(done) begin
@@ -110,6 +113,5 @@ wtSteps := [
 		HostQuit();
 	end];
 
-SetRandomSeed(7);			// (the board the Daleks start on)
 call walkSetup with ([2, 0, 45, 34, 14, 37], func()			// "Daniel"
 	call waitFor with ("daleks: installed", func() GetRoot().(dlkSym), wtNext, 60));

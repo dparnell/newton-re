@@ -163,6 +163,22 @@ Nothing at present.
 ## Open
 
 
+### The ROM's calls against ours: the flags to review (2026-12-16)
+
+`analysis/callcheck.py build/MP2x00US` compares 13844 reconstructed
+functions' calls with the ROM's, callee by callee, and reports 2013 whose
+call lists agree at least 60% but differ somewhere, 965 of them with a
+difference not marked as harmless (2026-12-17).  It finds the Newton Press
+bug (`CorrectAnyBadStyleRuns`: Throw 1/2) when run on the code before its
+fix.  The throw and error flags, nearly everything at 0.86 and above, and
+the likeliest below it have been read (the work log says what was wrong).
+Below 0.80, and under 60% (`--near 0`), the functions that lack a call of
+the ROM's about an error, a lock, a disposal or a message have been read;
+the rest there have not (about 1,450, most in recognition, stores, comms
+and views).  Each harmless kind found is worth teaching the tool; the
+commonest left is one call of ours that the ROM writes out in each branch
+(`TRootView::RealDoCommand`).
+
 ### The reMarkable's pen and scroll arrows (2026-11-29, branch hwr_changes)
 
 Found in a user's logs and pen recordings from a Paper Pro Move

@@ -734,9 +734,11 @@ FillPreconditions(RefArg /*rcvr*/, RefArg templ)
 	RefVar signature(GetFrameSlotRef(templ, RSSYMsignature));
 	long signatureCount = Length(signature);
 	RefVar preconditions(GetFrameSlotRef(templ, RSSYMpreconditions));
+	Length(preconditions);					// (not used: it throws when there are none)
 	RefVar input(GetFrameSlotRef(templ, RSSYMinput));
 	long inputCount = Length(input);
 	RefVar raw(GetFrameSlotRef(templ, RSSYMraw));
+	Length(raw);							// (likewise)
 	long chunk = inputCount > 15 ? 16 : inputCount;
 	long remaining = inputCount;
 	RefVar filled;

@@ -85,14 +85,15 @@ wtSteps := [
 			if steps >= 3 then begin
 				local now := call nhWhere with ();
 				call wtCheck with ("taps on the map walk the character (" & call nhList with (nhPos) & " -> " & call nhList with (now) & ")",
-					now[0] = nhPos[0] and now[1] < nhPos[1], "");
+					now[1] < nhPos[1], "");
 				nhPos := now;
 				call done with ();
 				return;
 			end;
 			steps := steps + 1;
 			// (the map keeps the character in view: above it is above the
-			// middle of where it is drawn - the whole map's height up)
+			// middle of where it is drawn - the whole map's height up; where
+			// across it is drawn is the dungeon's, so the steps may slant)
 			call tapAt with (70, 90);
 			AddDelayedCall(stepUp, nil, 1500);
 		end;

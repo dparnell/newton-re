@@ -155,7 +155,7 @@ public:
 	NewtonErr	LockStore(void);
 	NewtonErr	UnlockStore(void);
 	NewtonErr	Abort(void);
-	void		GetStoreSizes(long* totalSize, long* usedSize);
+	NewtonErr	GetStoreSizes(long* totalSize, long* usedSize);
 
 	// maps and symbols
 	long		AddMap(SortedMapTag* tags, Boolean skipHiddenSlots, long* count, long* indexes);
@@ -190,7 +190,7 @@ public:
 void	AskForFlush(Boolean ask);
 void	ThrowOSErr(NewtonErr err);				// the ROM's _OSErr: exStoreError with the error
 inline void	OSErrIf(NewtonErr err)				{ if (err != noErr) ThrowOSErr(err); }
-void	ReadStoreRootData(TStore* store, PSSId rootId, StoreRootData* data, long* size);
+NewtonErr	ReadStoreRootData(TStore* store, PSSId rootId, StoreRootData* data, long* size);
 void	WriteStoreRootData(TStore* store, PSSId rootId, const StoreRootData* data);
 
 #endif	/* __STOREWRAPPER_H */

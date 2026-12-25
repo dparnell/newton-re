@@ -428,8 +428,7 @@ StrokeReInit(void)
 	TabInit();
 	if (useStylus >> 16)
 		TabOn();
-	gTabScale.x = 0x80000;
-	gTabScale.y = 0x80000;
+	GetTabScale(&gTabScale);
 }
 
 

@@ -90,6 +90,31 @@ pcSteps := [
 		call waitFor with ("phonecall: the far end hung up", func() (call pcStatus with ()) = 'Listening
 			and (call cellCallState with ()) = 'idle, next, 30);
 	end,
+	// dialled, hung up and dialled again in the same breath, the first one's
+	// end told but not heard yet: the second call goes on (HostCell.ns,
+	// WatchOnHook)
+	func(next) begin
+		call pcCall with ("5551111");
+		call waitFor with ("phonecall: a call to hang up", func() (call cellCallState with ()) = 'active, next, 30);
+	end,
+	func(next) begin
+		pcTransport:CancelRequest('completed);
+		local tries := 0;
+		while tries < 50 and not ((call cellCallState with ()) = 'idle and (call pcStatus with ()) = 'Listening) do begin
+			Sleep(6);
+			tries := tries + 1;
+		end;
+		Sleep(15);
+		call pcCall with ("5552222");
+		call waitFor with ("phonecall: the call made at once", func() (call cellCallState with ()) = 'active, next, 30);
+	end,
+	func(next) begin
+		call pcCheck with ("a redial goes on", (call pcStatus with ()) = 'DialingDoneTo and StrEqual(HostCellStatus().number, "5552222"),
+			"it is " & (call pcStatus with ()) & " with " & HostCellStatus().number);
+		HostCellCommand("AT+FAKEHANGUP");
+		call waitFor with ("phonecall: the redial hung up", func() (call pcStatus with ()) = 'Listening
+			and (call cellCallState with ()) = 'idle, next, 30);
+	end,
 	func(next) begin
 		call pcCall with ("5550000");
 		call waitFor with ("phonecall: busy", func() (call pcStatus with ()) = 'Listening

@@ -2611,6 +2611,26 @@ TestTyping()
 	EXPECT(p->fCaretOffset == 1);
 	TypeKey(0x7b);	// left arrow (0x1c)
 	EXPECT(p->fCaretOffset == 0);
+	// a tab taken out and others left: the tab stops that come with the new
+	// text are still taken, the paragraph having none
+	Eval("ctxT.text := \"a\\u0009\\ub\\u0009\\uc\"; ctxT.styles := nil; RemoveSlot(ctxT, 'tabs); ctxT:SyncView()");
+	EXPECT(RINT(Eval("StrLen(ctxT.text)")) == 5 && ISNIL(Eval("ctxT.tabs")));
+	{
+		RefVar cmd(MakeCommand(aeReplaceText, p, kNoParameter));
+		CommandSetIndexParameter(cmd, 0, 1);
+		CommandSetIndexParameter(cmd, 1, 1);
+		CommandSetIndexParameter(cmd, 2, 1);
+		CommandSetIndexParameter(cmd, 3, 0);
+		CommandSetIndexParameter(cmd, 4, 1);
+		CommandSetIndexParameter(cmd, 5, 1);
+		CommandSetIndexParameter(cmd, 6, 0);
+		CommandSetText(cmd, RefVar(MakeString("x")));
+		CommandSetFrameParameter(cmd, RefVar(Eval("{styles: [1, espy12], tabs: [50]}")));
+		gApplication->DispatchCommand(cmd);
+	}
+	EXPECT(RINT(Eval("StrLen(ctxT.text)")) == 5 && NOTNIL(Eval("ctxT.text[1] = $x and ctxT.text[3] = $\\u0009")));
+	EXPECT(NOTNIL(Eval("IsArray(ctxT.tabs) and ctxT.tabs[0] = 50")));
+	Eval("RemoveSlot(ctxT, 'tabs); ctxT.text := \"azb\"; ctxT.styles := nil; ctxT:SyncView(); SetKeyView(ctxT, 0)");
 	// a read-only paragraph takes no keys
 	p->fFlags |= vReadOnly;
 	TypeKey(7);
@@ -4060,16 +4080,16 @@ TestFrontKeyViews()
 static void
 TestPickView()
 {
-	// a picker from the ROM's protoPicker: three text items and a separator, popped below a button's bounds
+	// a picker from the ROM's protoPicker: three text items and a separator, popped over a button's bounds
 	SetFrameSlot(RefVar(gVarFrame), RefVar(Intern((char*) "protoPicker")), RefVar(Rprotopicker));
 	Eval("picked := nil");
-	TPickView* p = (TPickView*) ViewOf("ctxK := AddView(GetRoot(), {_proto: protoPicker, pickItems: [\"Alpha\", \"Beta\", 'pickSeparator, \"Gamma\"], bounds: {left: 30, top: 20, right: 80, bottom: 35}, pickActionScript: func(index) picked := index})");
+	TPickView* p = (TPickView*) ViewOf("ctxK := AddView(GetRoot(), {_proto: protoPicker, pickItems: [\"Alpha\", \"Beta\", 'pickSeparator, \"Gamma\"], bounds: {left: 30, top: 35, right: 80, bottom: 50}, pickActionScript: func(index) picked := index})");
 	EXPECT(p != nil && p->ClassID() == clPickView && p->DerivedFrom(clView));
 	EXPECT(p->fItemCount == 4 && p->fTextItemHeight == 13 && p->fAutoClose && !p->fHasMarks);
 	EXPECT(p->ItemTop(0) == 0 && p->ItemBottom(0) == 13 && p->ItemBottom(1) == 26 && p->ItemBottom(2) == 32 && p->ItemBottom(3) == 45);
 	EXPECT(p->IsItemNoPickable(0) && !p->IsItemNoPickable(2) && p->GetItemLength(0) == 5 && p->GetItemLength(3) == 5);	// (the ROM's IsItemNoPickable answers the pickable bit)
 	EXPECT(p->fTextLeft == 4 && p->fMarkLeft == 4 && p->fRightMargin == 5);
-	// placed below the bounds, at its left; the height the items', the width the widest plus the margins
+	// placed over the bounds, down from its top and at its left; the height the items', the width the widest plus the margins
 	EXPECT(p->viewBounds.top == 35 && p->viewBounds.left == 30 && p->viewBounds.bottom == 80);
 	long widest = 0;
 	for (long i = 0; i < 4; i++)
@@ -4167,7 +4187,7 @@ TestPickView()
 	p = (TPickView*) ViewOf("ctxK := AddView(GetRoot(), {_proto: protoPicker, pickItems: [{item: \"One\", mark: $x}, {item: \"Two\", icon: pict}, \"A very long item that must be cut down to the maximum width of the picker\"], pickMaxWidth: 60, bounds: {left: 30, top: 85, right: 80, bottom: 95}, pickActionScript: func(index) picked := index})");
 	EXPECT(p->fHasMarks && p->fTextLeft == 14 && p->fMarkLeft == 4);
 	EXPECT(p->GetItemLength(2) < 0 && -p->GetItemLength(2) < 70);
-	EXPECT(p->viewBounds.right == 30 + 14 + 60 + 5 && p->viewBounds.bottom == 85 && p->viewBounds.top == 85 - 39);
+	EXPECT(p->viewBounds.right == 30 + 14 + 60 + 5 && p->viewBounds.bottom == 95 && p->viewBounds.top == 95 - 39);	// up from the bounds' bottom
 	EXPECT(RINT(Eval("ctxK.viewEffect")) == 0x182000);
 	Eval("ctxK:Open()");
 	Refresh();
@@ -4280,6 +4300,35 @@ TestPickView()
 	EXPECT(RINT(Eval("popped")) == 1 && gRootView->fChildren->Count() == 0);		// the callback ran, the autoclose popup gone
 	Refresh();
 	EXPECT(MapIs(ExpWhite, "popup closed"));
+
+	// with no items (or popups inhibited) nothing opens, and the callback
+	// hears that the pick was cancelled
+	Eval("cancelled := nil; cb.pickCancelledScript := func() cancelled := true");
+	EXPECT(ISNIL(Eval("GetRoot():DoPopup([], 0, 0, cb)")) && Eval("cancelled") == TRUEREF);
+	Eval("cancelled := nil");
+	gInhibitPopup = true;
+	EXPECT(ISNIL(Eval("GetRoot():DoPopup([\"Cut\"], 0, 0, cb)")) && Eval("cancelled") == TRUEREF);
+	gInhibitPopup = false;
+	EXPECT(ISNIL(Eval("GetRoot():DoPopup([], 0, 0, {})")));			// (a callback without the script)
+	// true for the callback: the popup's template, not opened
+	EXPECT(IsFrame(RefVar(Eval("GetRoot():DoPopup([\"Cut\"], 0, 0, true)"))) && gRootView->fChildren->Count() == 0);
+	// an offset is from the view's top left, the menu going down from
+	// there; with y nil the menu goes beside the view's box instead
+	{
+		TView* button = ViewOf("ctxPB := AddView(GetRoot(), {viewClass: 74, viewFlags: 1, viewBounds: {left: 40, top: 20, right: 70, bottom: 34}})");
+		RefVar over(Eval("overCtx := ctxPB:DoPopup([\"Cut\", \"Copy\"], 3, 2, cb)"));
+		TView* menu = GetView(over);
+		EXPECT(menu != nil && menu->viewBounds.left == button->viewBounds.left + 3 && menu->viewBounds.top == button->viewBounds.top + 2);
+		EXPECT(ISNIL(Eval("overCtx.bounds.info")));
+		Eval("DismissPopup()");
+		RefVar by(Eval("byCtx := ctxPB:DoPopup([\"Cut\", \"Copy\"], nil, nil, cb)"));
+		menu = GetView(by);
+		EXPECT(menu != nil && menu->viewBounds.left >= button->viewBounds.right && menu->viewBounds.top >= button->viewBounds.top);
+		EXPECT(NOTNIL(Eval("byCtx.bounds.info")));
+		Eval("DismissPopup()");
+		Eval("RemoveView(GetRoot(), ctxPB)");
+		EXPECT(gRootView->fChildren->Count() == 0);
+	}
 
 	// the three a script uses to find the popup that is up and take it
 	// down (views/PickView.cpp)
@@ -6171,6 +6220,37 @@ TestWordIntoParagraph()
 		into = editor->HandleWord(text, 3, far, room, &pub, info, &offset);
 		EXPECT(para->TextLength() > before);
 		EXPECT(into == (fixed ? (TView*) para : (TView*) text));
+	}
+	// and with the caret in the paragraph itself, at its end, a word the
+	// paragraph takes goes in at the caret.  The ROM remembers where it
+	// went as a Ref, four times too far (the ROM bug in
+	// TParagraphView::HandleWord); fixed, just after the word
+	TWordList* list = new TWordList;		// (the unit here was read by no engine)
+	Handle listWord = NewHandle(sizeof(reading));
+	memcpy(*listWord, reading, sizeof(reading));
+	list->InsertLast((UniChar**) listWord, 0, 0);
+	DisposHandle(listWord);
+	if (pub.fWordList != nil)
+		delete pub.fWordList;
+	pub.fWordList = list;
+	for (int fixed = 0; fixed < 2; fixed++)
+	{
+		SetRomBugFixed(fixed != 0);
+		long before = para->TextLength();
+		gRootView->SetKeyView(para, before, 0, false);
+		EXPECT(gRootView->fCaretView == (TView*) para);
+		Rect last;
+		para->OffsetToBounds(before - 1, &last);
+		Rect beside;
+		SetRect(&beside, last.right + 6, last.top, last.right + 30, last.bottom);
+		Point besidePt;
+		besidePt.h = (short) (last.right + 18);
+		besidePt.v = last.bottom;
+		offset = -1;
+		EXPECT(para->HandleWord(text, 3, beside, besidePt, 0, 0, info, true, &offset, &pub) > 0);
+		long after = para->TextLength();
+		EXPECT(after > before);
+		EXPECT(gLastAddedWordEndOffset == (fixed ? after : (long) MAKEINT(after)));
 	}
 	SetRomBugFixed(true);
 	Eval("userConfiguration.remoteWriting := nil");

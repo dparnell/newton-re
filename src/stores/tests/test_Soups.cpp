@@ -30,6 +30,7 @@
 #include "OSErrors.h"
 #include "Unicode.h"
 #include "SortTables.h"
+#include "Random.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -119,6 +120,26 @@ CountEntries(RefArg soup, long* firstUID = nil)
 		result = GetSoupIndexObject(soup, 0)->Next(&key, &data, kIndexNextKey, &key, &data);
 	}
 	return count;
+}
+
+
+// The signatures are drawn from a random state of their own, which starts as
+// the machine's when the first store object is made (so this runs first):
+// one seed's numbers, cut to an integer's 30 bits, and a script that seeds
+// the machine's generator again does not bring one back.
+static void
+TestSignatures()
+{
+	NewtonSrand(1);
+	TStore* store = NewStore();
+	RefVar storeObject(RegisterTStore(store));
+	RefVar persistent(GetFrameSlotRef(storeObject, RSSYM_proto));
+	EXPECT(RINT(GetFrameSlotRef(persistent, RSSYMsignature)) == 16807);
+	NewtonSrand(1);
+	EXPECT(GetRandomSignature() == 282475249);
+	EXPECT(GetRandomSignature() == 1622650073 - 0x40000000 - 0x40000000);
+	EXPECT(NewtonRand() == 16807);			// the machine's own undisturbed
+	RemoveTStore(store);
 }
 
 
@@ -251,6 +272,11 @@ TestStoreFrame()
 	StoreWriteObject(storeObject, id, two, RefVar(MAKEINT(2)), RefVar(MAKEINT(1)));
 	back = StoreReadObject(storeObject, id, RefVar(MAKEINT(6)), RefVar(MAKEINT(0)));
 	EXPECT(memcmp(BinaryData(back), "aXYdef", 6) == 0);
+	// WriteWholeObject writes over it and leaves its size as it was
+	StoreWriteWholeObject(storeObject, id, two, RefVar(NILREF), RefVar(NILREF));
+	EXPECT(RINT(StoreGetObjectSize(storeObject, id)) == 6);
+	back = StoreReadObject(storeObject, id, RefVar(MAKEINT(6)), RefVar(MAKEINT(0)));
+	EXPECT(memcmp(BinaryData(back), "XYYdef", 6) == 0);
 	StoreDeleteObject(storeObject, id);
 
 	// killed and gone
@@ -873,6 +899,13 @@ TestUnionSoups()
 	SoupAdd(soup2, RefVar(Person("Dee", 50)));
 	SoupAdd(soup2, RefVar(Person("Fay", 70)));
 	TCursor* c = CursorObj(cursor);
+	// the cursor is registered in the soup that joined, so it hears of an
+	// entry of it going
+	SoupAdd(soup2, RefVar(Person("Tmp", 31)));
+	RefVar going(c->GotoKey(RefVar(MAKEINT(31))));
+	EXPECT(RINT(GetFrameSlotRef(going, SYMBOL("age"))) == 31);
+	EntryRemoveFromSoup(going);
+	EXPECT(EQRef(c->Entry(), RSSYMdeleted));
 	c->Reset();
 	EXPECT(WalkCursor(cursor, &first, &last) == 6 && first == 20 && last == 70);	// merged in key order
 	EXPECT(c->CountEntries() == 6);
@@ -1345,6 +1378,7 @@ main()
 	SetFrameSlot(RefVar(gVarFrame), RSSYMfunctions, RefVar(gFunctionFrame));
 	newton_try
 	{
+		TestSignatures();
 		TestSortTablesOnStore();
 		TestStoreFrame();
 		TestSoups();

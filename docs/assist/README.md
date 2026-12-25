@@ -271,5 +271,4 @@ generator and the string helpers.
 
 ## Not yet reconstructed
 
-`DoPopup`'s scrolling `canonicalPopup` (the Assist slip's pickers use a
-plain one); the Airus dictionary cursor's `NextSet9`.
+The Airus dictionary cursor's `NextSet9`.
