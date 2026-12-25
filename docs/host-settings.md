@@ -224,21 +224,73 @@ which the host had nothing behind, is gone from the list
 
 **Passwords.**  While a form with a password line is open, and for two
 seconds after, nothing that is written is recorded: not the traces, whoever
-turned them on, not the pen - Android's `pen-*.log` or
+turned them on, not the ink reader's words, not the pen - Android's `pen-*.log` or
 the reMarkable's (`NEWTON_RM_PENLOG`) - whose strokes are the password as
-much as the words are, taps on the on-screen keyboard too.  Nor is a word written
-in a password line shown to the machine's own reader
-(`recognition/WordReader.h`).  The form says so:
+much as the words are, taps on the on-screen keyboard too.  The form says so:
 `HostPasswordForm(true)` as it opens, `(nil)` when it has closed
 (`host/HostPasswordForm.h`); the mail account's does (`comms/host/HostMail.ns`),
 and its password lines are `_noAutoAdd`, so what is read there is not added
 to the writer's own words.  A new form with a password must do the same.  NOT
 YET: the ROM's own PIN pad (`protoPin`), whose taps the pen's files still hold.
 
-Nothing on the page is kept: each tool starts off at every boot.  A new
+**Handwriting settings** follow these on a host with more than one way to read words,
+or, where the page would then be taller than the screen, either way up, are on a page
+of their own in Prefs, **Handwriting Readers** ("The handwriting settings", below).
+
+Nothing of these is kept: each tool starts off at every boot (the handwriting
+settings are kept, but for "Compare the readers").  A new
 developer tool goes here (a control in `HostDeveloper.ns`'s panel, a
 native in `HostDeveloper.cpp` if it needs the host), not on the Host
 page, which is the machine's settings.  ctest `host.NewtonDeveloperPanel`
 (`src/host/demo/developer.ns`) opens Prefs, checks Developer is there and
 AppleTalk is not, starts the profiler from the checkbox, writes the
 profile and stops it.
+
+## The handwriting settings
+
+What each does for the writer.  All are off, or as Apple had them, until
+changed, and are kept when newton is started again, but for "Compare the
+readers".  They go with printed writing ("Printing"); with Cursive or Unistroke
+chosen they do nothing.
+
+In Prefs, **Handwriting Recognition**:
+
+- **Choose words that fit**: Rosetta, the Newton's own reader, gives several
+  guesses for a word.  This writes the one that fits best after the word before
+  it, where the Newton writes the first.  The other guesses are still there
+  with a double tap on the word.
+
+In Prefs, **Developer**, or where that page would be taller than the screen, either
+way up, a page of their own, **Handwriting Readers**; each only where newton has what it needs:
+
+- **Words read by**: who reads what is written.  *Rosetta* is the Newton as
+  Apple made it.  *Rosetta + Ink* has the ink reader, a newer reader still
+  being worked on, read each word too, and writes the likelier answer; of the
+  ones here it is the one to try first.  *Ink Reader* writes the ink reader's
+  word, with Rosetta's as the other guesses.  *MyScript* is the Boox tablet's
+  own reader.
+- **Suggest for the word before** (experimental): when the next word makes the
+  one before it doubtful, that word gets a dotted underline.  Nothing is
+  changed: a double tap shows the suggestion first.
+- **Read words left as ink** (experimental): a word Rosetta gives up on stays
+  as ink.  This lets the ink reader try it, and write it when it is sure
+  enough.  Drawings are nearly always left alone.
+- **Learn my handwriting** (experimental): the ink reader learns from the words
+  written, and from those put right.  It takes some hundred words to show.
+  What it learns is kept on this machine only: numbers, neither the ink nor the
+  words.  **Forget my handwriting** removes it.
+- **Compare the readers**: for testing.  Every reader reads each word, and
+  their answers are logged, so what is written is in the log.  Writing is
+  slower, and it is off again when newton is next started.
+
+What to expect: the ink reader and all that goes with it are experimental, and
+wrong words still happen.  It reads English only.  It is good at joined
+writing, where Rosetta is weak.  Passwords are shown to neither the ink reader
+nor MyScript, and are never learnt ("Passwords", above).
+
+The ink reader is there only when newton was built with it, which is not the
+default, so most copies of newton do not offer it.  Such a build puts its two
+files, a network and a word list, in place itself
+(`docs/recognition/ink-reader.md`); how to use it, with pictures, is in
+`docs/recognition/ink-reader-user-guide.md`.  How the words are chosen is in
+`docs/recognition/word-chooser.md`.

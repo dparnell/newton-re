@@ -277,12 +277,44 @@ add_custom_command(
             -P ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/HostCardItems.ns ${CMAKE_SOURCE_DIR}/cmake/EmbedText.cmake
     VERBATIM)
+# (the ink reader's connection, where it is built: cmake/InkReader.cmake - a
+# library of its own, without the Newton include paths: its <thread> reaches
+# <locale.h>, for which src/intl/Locale.h would be found on Windows)
+set(ink_reader_library "")
+if(NEWTON_INKREADER)
+    add_library(host_ink_reader STATIC HostInkReader.cpp)
+    target_include_directories(host_ink_reader PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/recognition)
+    target_link_libraries(host_ink_reader PUBLIC inkreader_full)
+    set(ink_reader_library host_ink_reader)
+    # the words it may read, made from the Newton's own word lists into
+    # inkreader/ beside newton, where newton looks for them and for the
+    # network, model.bin: the reader's general one, unless one is there
+    # already (docs/recognition/ink-reader.md)
+    if(EXISTS ${INKREADER_ROOT}/network/model.bin AND NOT EXISTS ${CMAKE_CURRENT_BINARY_DIR}/inkreader/model.bin)
+        file(COPY ${INKREADER_ROOT}/network/model.bin ${INKREADER_ROOT}/network/CREDITS.txt
+             DESTINATION ${CMAKE_CURRENT_BINARY_DIR}/inkreader)
+    endif()
+    if(Python3_FOUND)
+        file(GLOB lexicons CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/../romsrc/lexicons/*.words)
+        set(ink_reader_words ${CMAKE_CURRENT_BINARY_DIR}/inkreader/words.tsv)
+        add_custom_command(OUTPUT ${ink_reader_words}
+                 COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/inkreader
+                 COMMAND ${Python3_EXECUTABLE} ${INKREADER_ROOT}/tools/full_words.py
+                         --lexicons ${CMAKE_SOURCE_DIR}/../romsrc/lexicons -o ${ink_reader_words}
+                 DEPENDS ${lexicons} ${INKREADER_ROOT}/tools/full_words.py
+                 COMMENT "Building the ink reader's words.tsv from romsrc/lexicons"
+                 VERBATIM)
+        add_custom_target(inkreader_words ALL DEPENDS ${ink_reader_words})
+    else()
+        message(WARNING "no Python 3: the ink reader's word list, words.tsv, is not made")
+    endif()
+endif()
 add_executable(newton newton.cpp HostRestart.cpp HostKeyboard.cpp HostPackages.cpp HostBreakLoop.cpp HostDebugger.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostDebuggerSource.cpp HostOrientation.cpp HostSettings.cpp HostFontProvider.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostSettingsSource.cpp HostDeveloper.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostDeveloperSource.cpp HostWordEngines.cpp
                ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
                HostQuickSheet.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostQuickSheetSource.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostCardItemsSource.cpp HostAppDefaults.cpp)
-target_link_libraries(newton PRIVATE newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
+target_link_libraries(newton PRIVATE ${ink_reader_library} newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
 if(NEWTON_HOST_WINDOW STREQUAL "remarkable")
     target_sources(newton PRIVATE remarkable/Slumber.cpp)      # the tablet's sleep (it has the Newton's headers, the window library none)
 endif()
@@ -307,7 +339,7 @@ if(ANDROID)
                 ${CMAKE_CURRENT_BINARY_DIR}/HostWordEnginesSource.cpp HostHeapCheck.cpp
                 HostQuickSheet.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostQuickSheetSource.cpp ${CMAKE_CURRENT_BINARY_DIR}/HostCardItemsSource.cpp HostAppDefaults.cpp)
     set_target_properties(newton_android PROPERTIES OUTPUT_NAME newton)
-    target_link_libraries(newton_android PRIVATE newton_android_main newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
+    target_link_libraries(newton_android PRIVATE newton_android_main ${ink_reader_library} newt host_debug_web host_views host_window hal_host_sound hal_timers hal_host_serial)
     target_link_options(newton_android PRIVATE -u ANativeActivity_onCreate)
     target_compile_definitions(newton_android PRIVATE "NEWTON_DEFAULT_OBJECTS=\"${NEWTON_OBJECTS_FILE}\"")
 endif()
@@ -391,6 +423,8 @@ if(NOT NEWTON_NS64)
         -DNEWTON_NS64=ON
         -DNEWTON_ROM_BUILD=${NEWTON_ROM_BUILD}
         -DNEWTON_OBJECTS_FILE=${NEWTON_OBJECTS_FILE}
+        -DNEWTON_INKREADER=${NEWTON_INKREADER}
+        -DNEWTON_INKREADER_SOURCE=${INKREADER_ROOT}
         -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
         -DCMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS})
     if(CMAKE_TOOLCHAIN_FILE)
@@ -1763,6 +1797,48 @@ set_tests_properties(host.NewtonWordChooser PROPERTIES TIMEOUT 300
                      ENVIRONMENT "NEWTON_TRACE_ROSETTA=1"
                      PASS_REGULAR_EXPRESSION "(chooser: [0-9]+ ms: \"to\" kept \"to\" after \"<s>\".*)(chooser: [0-9]+ ms: \"to\" kept \"to\" after \"<s>\".*)wordchooser: done, 0 failed"
                      FAIL_REGULAR_EXPRESSION "chooser: [0-9]+ ms: [^\n]*after \"(to|not)\"|chooser: [0-9]+ ms: \"not|FAILED|waited in vain|!!! Exception")
+
+# "Suggest for the word before": the word before doubted (dotted underline, suggestion first) as the next one is written
+# (about 10 s: a step that throws ends it at 60 s, not 200)
+add_test(NAME host.NewtonSecondThought COMMAND newton --display 320x480 --headless 60
+         --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/secondthought.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonSecondThought PROPERTIES TIMEOUT 90
+                     PASS_REGULAR_EXPRESSION "secondthought: done, 0 failed"
+                     FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|!!! Exception")
+
+# "Words read by" and "Compare the readers" in the Developer panel, for
+# experiments (recognition/WordReader.h, docs/recognition/ink-reader.md): the
+# word chosen among both readers' readings, all of them logged, and a
+# password's "not" shown to none.  With a tiny network recognition.InkReader
+# leaves, that reads every stroke as an "o", and with the real one beside
+# newton, or in the folder NEWTON_INKREADER_FILES names.
+set(NEWTON_INKREADER_FILES "" CACHE PATH "a folder with our handwriting reader's model.bin and words.tsv (host.NewtonWordsBy.real); empty: the build's own")
+function(newton_wordsby_test name files reading)
+    add_test(NAME ${name} COMMAND newton --display 320x480 --headless 200
+             --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/wordsby.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 300
+                         ENVIRONMENT "NEWTON_INKREADER=${files};NEWTON_TEST_WORDREADER=boox;NEWTON_TRACE_ROSETTA=1;NEWTON_TRACE_ARBITER=1"
+                         PASS_REGULAR_EXPRESSION "Test read [0-9]+ strokes as \"boox\". Rosetta \"to\": compared.*Ours read [0-9]+ strokes as \"${reading}\".*Rosetta \"to\": chosen among.*chooser: [0-9]+ ms: \"to\" kept \"to\".*Rosetta \"to\": Test's taken.*Rosetta \"to\": Ours's taken.*wordsby: done, 0 failed"
+                         FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|!!! Exception|Rosetta \"[^t]|chooser: [0-9]+ ms: \"[^t]|after \"not|strokes as \"n|kinds: \"n")
+endfunction()
+if(NEWTON_INKREADER)
+    newton_wordsby_test(host.NewtonWordsBy ${CMAKE_BINARY_DIR}/recognition/tests/inkreader "ooo")
+    set_tests_properties(host.NewtonWordsBy PROPERTIES FIXTURES_REQUIRED inkreader_files)
+    if(NEWTON_INKREADER_FILES AND EXISTS "${NEWTON_INKREADER_FILES}/model.bin" AND EXISTS "${NEWTON_INKREADER_FILES}/words.tsv")
+        newton_wordsby_test(host.NewtonWordsBy.real "${NEWTON_INKREADER_FILES}" "to")
+    elseif(ink_reader_words AND EXISTS ${CMAKE_CURRENT_BINARY_DIR}/inkreader/model.bin)
+        newton_wordsby_test(host.NewtonWordsBy.real ${CMAKE_CURRENT_BINARY_DIR}/inkreader "to")
+    endif()
+
+    # "Learn my handwriting": the ink reader learns from a word once ten more are written - as it was left, or put
+    # right - not from one edited or taken out, and forgets it all when told (demo/learnink.ns, HostInkReader.h)
+    add_test(NAME host.NewtonLearnInk COMMAND newton --display 320x480 --headless 90
+             --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/learnink.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(host.NewtonLearnInk PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED inkreader_files
+                         ENVIRONMENT "NEWTON_INKREADER=${CMAKE_BINARY_DIR}/recognition/tests/inkreader;NEWTON_TRACE_ROSETTA=1"
+                         PASS_REGULAR_EXPRESSION "Ours learns \"ooo\".*Ours learns \"ooo\".*Ours learns \"to\".*learnink: done, 0 failed"
+                         FAIL_REGULAR_EXPRESSION "FAILED|waited in vain|!!! Exception")
+endif()
 
 # "ton" and "to" written with the pen and read by Rosetta, the second at the first's caret (demo/write.ns)
 # the host's handwriting engines chosen in the Handwriting Recognition slip
@@ -3355,6 +3431,15 @@ if(Python3_FOUND)
     add_test(NAME tools.IncludeCase
              COMMAND ${Python3_EXECUTABLE} tools/host/includecase.py src
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    # our handwriting reader's word list made from the Newton's own word lists
+    # as the one in use (the reader's tools/full_words.py --lexicons), the
+    # build's own the same, and that one put in a tablet's package
+    if(NEWTON_INKREADER)
+        add_test(NAME tools.InkReaderWords
+                 COMMAND ${Python3_EXECUTABLE} tools/recognition/test_inkreader_words.py ${INKREADER_ROOT}/tools/full_words.py ${ink_reader_words}
+                 WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+        set_tests_properties(tools.InkReaderWords PROPERTIES TIMEOUT 60)
+    endif()
     # every file that marks a ROM bug fixed asks the switch for it
     # (tools/newton-rom/analysis/rombugs.py, docs/rom-bugs.md)
     add_test(NAME tools.RomBugs

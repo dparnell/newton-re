@@ -15,6 +15,9 @@
 #include "Words.h"			// IsPunctSymbol
 #include "WordInfo.h"		// kWordInfoIsInk
 #include "CorrectInfo.h"
+#include "WordChooser.h"
+#include "WordReader.h"
+#include "RecogTrace.h"
 #include "WordList.h"
 #include "Learning.h"		// AddAutoAdd		// TWordList, the try string
 #include "Controller.h"		// AreStrokesAfterUnit
@@ -139,6 +142,29 @@ TParagraphView::Constructor(RefArg context, TView* parent)
 }
 
 
+// HOST ONLY: the words the chooser doubts (SuggestWordBefore, MarkDoubtfulWord),
+// each underlined with a dotted line until it is dealt with: its view (never a
+// view that is gone: the destructor forgets its marks), where it is and what it
+// is.  The oldest goes when there is no room for another.
+const long		kMostDoubtfulLength = 72;	// characters of a word, at most
+struct DoubtfulWord
+{
+	const TParagraphView*	fView;
+	long					fStart, fLength;
+	UniChar					fText[kMostDoubtfulLength + 1];
+};
+const long		kMostDoubtful = 16;
+static DoubtfulWord	gDoubtful[kMostDoubtful];
+static long		gDoubtfulCount = 0;
+
+static void
+ForgetDoubtful(long i)
+{
+	gDoubtfulCount--;
+	memmove(&gDoubtful[i], &gDoubtful[i + 1], (size_t) (gDoubtfulCount - i) * sizeof(DoubtfulWord));
+}
+
+
 // ROM 0x001805f4 __dt__14TParagraphViewFv
 // The insert areas go, then the caches (the hilites, style records,
 // text objects and lines), the correction info kept for the view, and
@@ -161,6 +187,9 @@ TParagraphView::~TParagraphView()
 	DestroyTextObjectCache(&fTextObjects, &fTextOptions);
 	DestroyLineInfoCache(&fLineCache);
 	RemoveCorrectionInfo(this);
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)		// HOST ONLY
+		if (gDoubtful[i].fView == this)
+			ForgetDoubtful(i);
 	RefVar last(GetFrameSlot(RefVar(gVarFrame), RSSYMlasttextchanged));
 	if (EQRef(last, fContext))
 		SetFrameSlot(RefVar(gVarFrame), RSSYMlasttextchanged, RefVar(NILREF));
@@ -1541,6 +1570,7 @@ void
 TParagraphView::PostDraw(Rect& drawBounds)
 {
 	TView::PostDraw(drawBounds);
+	DrawDoubtfulWords();				// HOST ONLY
 	Boolean pageDraws = false;
 	TView* hiliter = gRootView->fHiliter;
 	if (hiliter != nil)
@@ -6176,6 +6206,7 @@ TParagraphView::HandleReplaceText(RefArg cmd)
 		gApplication->PostUndoCommand(undo);
 	AdjustStyles(offset, removed, inserted, styles, styleOffset);
 	AdjustHilites(offset, inserted - removed);
+	AdjustDoubtfulWords(offset, removed, inserted);		// HOST ONLY
 	// the machine's own list brought up to date with the change, and
 	// then whatever the command brought with it - an undo's saved
 	// words - moved to where they are going and put back on
@@ -6543,6 +6574,10 @@ TParagraphView::WordCommand(RefArg cmd)
 			SetFrameSlot(spec, RSSYMinsertitems, RefVar(unit->WordInfo()));
 			if (InsertItemsAtCaret(spec))
 			{
+				TView* caret = gRootView->fCaretView;
+				if (UsingSecondThoughts() && caret != nil && caret->DerivedFrom(clParagraphView))
+					((TParagraphView*) caret)->SuggestWordBefore(RINT(RefVar(GetFrameSlot(spec, RSSYMinsertoffset))), text);
+				HostLearnSettledWords();
 				CommandSetResult(cmd, 1);
 				RestoreRemoteForCorrector(remote);
 				// ROM BUG (fixed): the word's handle is kept here too.  The
@@ -6563,6 +6598,9 @@ TParagraphView::WordCommand(RefArg cmd)
 		{
 			if (gAddWordInfo)
 				AddWordInfo(this, offset, offset + length, unit);
+			if (UsingSecondThoughts())
+				SuggestWordBefore(offset, text);
+			HostLearnSettledWords();
 			CommandSetResult(cmd, 1);
 			handled = true;
 		}
@@ -6573,6 +6611,298 @@ TParagraphView::WordCommand(RefArg cmd)
 	if (!handled)
 		return TView::RealDoCommand(cmd);
 	return true;
+}
+
+
+// HOST ONLY: the view with the id, among `view` and all that are in it
+static TView*
+ViewWithID(TView* view, long id)
+{
+	if (view->fId == id)
+		return view;
+	TViewLoop loop(view->fChildren);
+	for (TView* child = loop.Next(); child != nil; child = loop.Next())
+	{
+		TView* found = ViewWithID(child, id);
+		if (found != nil)
+			return found;
+	}
+	return nil;
+}
+
+
+// HOST ONLY: whether the characters from `start` to `stop` of the view are
+// `word`, and a word of their own: no letter or figure has been put against it
+static Boolean
+WordStillThere(TView* view, long start, long stop, const UniChar* word)
+{
+	if (view == nil || !view->DerivedFrom(clParagraphView))
+		return false;
+	RefVar text(((TParagraphView*) view)->Text());
+	const UniChar* chars = GetCString(text);
+	const long length = Ustrlen(chars);
+	return start >= 0 && start < stop && stop <= length && stop - start == (long) Ustrlen(word)
+		&& memcmp(chars + start, word, (size_t) (stop - start) * sizeof(UniChar)) == 0
+		&& (start == 0 || !IsAlphaNumeric(chars[start - 1])) && (stop == length || !IsAlphaNumeric(chars[stop]));
+}
+
+
+// HOST ONLY (WordReader.h): a word has been written.  Those written
+// kWordsBeforeLearning words ago or more, whose ink our own reader kept, are
+// given to it to learn from as they now stand: left alone, or put right.
+// One edited since is not on the list (OffsetCorrectionInfo), or is passed over.
+void
+HostLearnSettledWords(void)
+{
+	const SWordReader* reader = InkWordReader();
+	if (reader == nil || reader->fLearn == nil)
+		return;
+	RefVar list(CorrectInfo());
+	RefVar infos(GetFrameSlotRef(list, RSSYMinfo));
+	RefVar slot(Intern((char*) "hostInkWord"));
+	const long ripe = Length(infos) - kWordsBeforeLearning;
+	for (long i = 0; i < ripe; i++)
+	{
+		RefVar info(GetArraySlotRef(infos, i));
+		RefVar key(GetFrameSlotRef(info, slot));
+		if (!ISINT(key))
+			continue;
+		SetFrameSlot(info, slot, RefVar(NILREF));		// (once)
+		if (reader->fKept == nil || !reader->fKept((unsigned long) RINT(key)))
+			continue;									// (learning turned off, or all forgotten, since)
+		RefVar words(GetFrameSlotRef(info, RSSYMwords));
+		if (ISNIL(words) || Length(words) == 0 || TestWordInfoFlags(info, kWordInfoIsInk))
+			continue;
+		RefVar word(GetNthWord(info, 0));
+		if (!IsString(word))
+			continue;
+		const long length = Ustrlen(GetCString(word));
+		char text[kWordReaderMaxLength];
+		if (length == 0 || length >= kWordReaderMaxLength
+		 || !WordStillThere(ViewWithID(gRootView, RINT(RefVar(GetFrameSlotRef(info, RSSYMid)))),
+							RINT(RefVar(GetFrameSlotRef(info, RSSYMstart))), RINT(RefVar(GetFrameSlotRef(info, RSSYMstop))), GetCString(word)))
+			continue;
+		ConvertFromUnicode(GetCString(word), text, kMacRomanEncoding, length);
+		text[length] = 0;
+		if (RecogTracing(kTraceRosetta))
+			fprintf(stderr, "reader: %.0f ms: %s learns \"%s\"\n", RecogTraceMs(), reader->fName, text);
+		reader->fLearn((unsigned long) RINT(key), text);
+	}
+}
+
+
+// HOST ONLY (WordChooser.h): `word` has been written at `offset`.  When the
+// chooser has thought again about the word before it, and that is still there
+// as it was written, the word stays as it is - a word that changes after it
+// is shown goes unnoticed - but is marked as doubtful, and what the chooser
+// now thinks it is put first among its other readings, so that a double tap
+// offers it first (FAddCapitalizedEntry keeps it there).  Only a word whose
+// readings are still kept: the suggestion is shown nowhere else.
+void
+TParagraphView::SuggestWordBefore(long offset, const UniChar* word)
+{
+	RefVar text(Text());
+	const UniChar* chars = GetCString(text);
+	const long length = Ustrlen(chars);
+	if (offset < 0 || offset > length)
+		return;
+	while (offset < length && chars[offset] == ' ')		// (at the caret: the space put in with it)
+		offset++;
+	long stop = offset;
+	while (stop > 0 && chars[stop - 1] == ' ')
+		stop--;
+	long start = stop;
+	while (start > 0 && !IsWhiteSpace(chars[start - 1]) && chars[start - 1] != 0xF701)
+		start--;
+	const long kMost = kMostDoubtfulLength;
+	if (stop == offset || start == stop || stop - start >= kMost || Ustrlen(word) >= (ULong) kMost)
+		return;
+	UniChar there[kMost];
+	BlockMove(chars + start, there, (stop - start) * (long) sizeof(UniChar));
+	there[stop - start] = 0;
+	char before[kMost], after[kMost], now[kMost + 2];
+	ConvertFromUnicode(there, before, kMacRomanEncoding, kMost - 1);
+	ConvertFromUnicode(word, after, kMacRomanEncoding, kMost - 1);
+	before[kMost - 1] = after[kMost - 1] = 0;
+	if (!TakeSecondThought(before, after, now, sizeof(now)))
+		return;
+	RefVar info(FindWordInfo(this, start));
+	RefVar words;
+	if (NOTNIL(info))
+		words = GetFrameSlotRef(info, RSSYMwords);
+	if (ISNIL(words) || Length(words) == 0)
+		return;
+	RefVar item(MakeString(now));
+	long at = FindMatchingWord(info, item);
+	if (at == 0)
+		return;
+	if (at > 1)
+		MoveArrayElement(words, at, 1);
+	else if (at < 0)
+		InsertWordInterp(info, RefVar(MakeWordInterp(item)), 1);
+	RefVar suggestion(MakeArray(2));
+	SetArraySlot(suggestion, 0, RefVar(MakeString(there)));
+	SetArraySlot(suggestion, 1, item);
+	SetFrameSlot(info, RefVar(Intern((char*) "hostSuggestion")), suggestion);
+	MarkDoubtfulWord(start, stop - start);
+	if (RecogTracing(kTraceRosetta))
+		fprintf(stderr, "chooser: %.0f ms: \"%s\" doubted on the page: \"%s\" suggested, underlined\n", RecogTraceMs(), before, now);
+}
+
+
+// HOST ONLY: the word at `start` marked as doubtful (drawn by PostDraw on the
+// screen only: not in the text, never printed).  The mark stays until the word
+// is edited or replaced (AdjustDoubtfulWords), its other readings are no longer
+// kept (HostForgetDoubtsWithoutReadings), or the view goes.  Only a word whose
+// readings are kept: a double tap must have something to offer.
+void
+TParagraphView::MarkDoubtfulWord(long start, long length)
+{
+	RefVar text(Text());
+	const UniChar* chars = GetCString(text);
+	if (start < 0 || length <= 0 || length > kMostDoubtfulLength || start + length > (long) Ustrlen(chars)
+	 || ISNIL(RefVar(FindWordInfo(this, start))))
+		return;
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)
+		if (gDoubtful[i].fView == this && gDoubtful[i].fStart == start)
+			ForgetDoubtful(i);
+	if (gDoubtfulCount == kMostDoubtful)
+		ForgetDoubtful(0);
+	DoubtfulWord* mark = &gDoubtful[gDoubtfulCount++];
+	mark->fView = this;
+	mark->fStart = start;
+	mark->fLength = length;
+	BlockMove(chars + start, mark->fText, length * (long) sizeof(UniChar));
+	mark->fText[length] = 0;
+	Rect area;
+	if (DoubtfulWordArea(gDoubtfulCount - 1, &area))
+		Dirty(&area);
+}
+
+
+// HOST ONLY: the text changed at `offset` (HandleReplaceText): the marks after
+// it move with it; one the change reaches into - an edit, a word picked from
+// its alternatives (even itself), an undo - is dealt with and goes.
+void
+TParagraphView::AdjustDoubtfulWords(long offset, long removed, long inserted)
+{
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)
+	{
+		DoubtfulWord* mark = &gDoubtful[i];
+		if (mark->fView != this)
+			continue;
+		if (offset + removed <= mark->fStart)
+			mark->fStart += inserted - removed;
+		else if (offset < mark->fStart + mark->fLength)
+			ForgetDoubtful(i);
+	}
+}
+
+
+// HOST ONLY: where the underline of the characters from `start` to `stop`
+// goes - their boxes' bottom rows but one.  ==> whether it shows.
+Boolean
+TParagraphView::UnderlineArea(long start, long stop, Rect* area)
+{
+	SetRect(area, 0, 0, 0, 0);
+	for (long k = start; k < stop; k++)
+	{
+		Rect box;
+		OffsetToBounds(k, &box);
+		if (box.bottom - box.top < 4)
+			continue;
+		Rect line;
+		SetRect(&line, box.left, box.bottom - 3, box.right, box.bottom - 1);
+		if (EmptyRect(area))
+			*area = line;
+		else
+			UnionRect(area, &line, area);
+	}
+	return !EmptyRect(area);
+}
+
+
+// HOST ONLY: the area of mark `i`'s underline while the word is still there as
+// it was, a word of its own (no letter or digit joined to it: punctuation
+// beside it is fine) whose readings are still kept; otherwise (changed in a
+// way AdjustDoubtfulWords does not see) the mark is forgotten.
+// ==> whether there is one to draw.
+Boolean
+TParagraphView::DoubtfulWordArea(long i, Rect* area)
+{
+	DoubtfulWord* mark = &gDoubtful[i];
+	if (mark->fView != this)
+		return false;
+	RefVar text(Text());
+	const UniChar* chars = GetCString(text);
+	const long start = mark->fStart, stop = start + mark->fLength;
+	if (stop > (long) Ustrlen(chars)
+	 || memcmp(chars + start, mark->fText, (size_t) mark->fLength * sizeof(UniChar)) != 0
+	 || (start > 0 && IsAlphaNumeric(chars[start - 1]))
+	 || IsAlphaNumeric(chars[stop])
+	 || ISNIL(RefVar(FindWordInfo(this, start))))
+	{
+		ForgetDoubtful(i);
+		return false;
+	}
+	return UnderlineArea(start, stop, area);
+}
+
+
+// HOST ONLY (DoOverflowLearning): the readings of the oldest words have gone;
+// a doubtful word among them is no longer marked - a double tap would no
+// longer offer the suggestion - and its underline is taken off the screen.
+void
+HostForgetDoubtsWithoutReadings(void)
+{
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)
+	{
+		TParagraphView* view = (TParagraphView*) gDoubtful[i].fView;
+		const long start = gDoubtful[i].fStart;
+		if (NOTNIL(RefVar(FindWordInfo(view, start))))
+			continue;
+		Rect area;
+		if (view->UnderlineArea(start, start + gDoubtful[i].fLength, &area))
+			view->Dirty(&area);
+		ForgetDoubtful(i);
+	}
+}
+
+
+Boolean
+HostDoubtfulWordArea(Rect* area)
+{
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)
+	{
+		TParagraphView* view = (TParagraphView*) gDoubtful[i].fView;
+		if (view->DoubtfulWordArea(i, area))
+			return true;
+	}
+	return false;
+}
+
+
+// HOST ONLY: the underlines themselves - dots of two by two pixels, four
+// apart, along the word's characters, in their bottom rows but one.  Not
+// when printing.
+void
+TParagraphView::DrawDoubtfulWords(void)
+{
+	if (Printing())
+		return;
+	PenNormal();
+	for (long i = gDoubtfulCount - 1; i >= 0; i--)
+	{
+		Rect area;
+		if (!DoubtfulWordArea(i, &area))
+			continue;
+		for (long x = area.left; x + 2 <= area.right; x += 4)
+		{
+			Rect dot;
+			SetRect(&dot, x, area.top, x + 2, area.bottom);
+			PaintRect(&dot);
+		}
+	}
 }
 
 

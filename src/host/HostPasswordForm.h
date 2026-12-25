@@ -4,7 +4,8 @@
 	Contains:	HOST ONLY: whether a form with a password line is open.  While
 				one is, nothing that is written, or tapped on a keyboard, is
 				recorded: not the recognisers' traces (recognition/
-				RecogTrace.h) nor the pen (host/HostPenRecord.h, the reMarkable window's
+				RecogTrace.h), our own reader's words (host/HostInkReader.h)
+				nor the pen (host/HostPenRecord.h, the reMarkable window's
 				NEWTON_RM_PENLOG).  The form says so itself, with
 				HostPasswordForm(true) when it opens and (nil) when it has
 				closed (host/HostDeveloper.cpp; comms/host/HostMail.ns).

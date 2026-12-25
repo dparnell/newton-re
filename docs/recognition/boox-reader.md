@@ -14,7 +14,8 @@ Unistroke chosen Rosetta reads nothing, and so neither does the reader: the
 checkbox is then grey and does not answer a tap, and keeps its check for when
 Printing is chosen again.
 
-Rosetta's reading stands when the reader has no answer within 0.7 s or is not
+What is written as a password is not shown to it (2026-12-20): Rosetta reads it
+alone.  Rosetta's reading stands when the reader has no answer within 0.7 s or is not
 there; in a field for numbers only, for some characters only, or a letter at a
 time; when Rosetta leaves the strokes as ink (a score of 900 or worse) and the reader
 finds no word of two letters or more in them (an engine made to read answers

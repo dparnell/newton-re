@@ -3702,6 +3702,8 @@ pen over to get the same reading on the desktop.
 
 With the machine's own word reader on (`docs/recognition/boox-reader.md`) there is
 a `reader:` line for each word as well, with its readings and Rosetta's.
+So there is for the ink reader, which reads beside Rosetta or before it
+(`docs/recognition/ink-reader.md`).
 
 On Android there is no `run.sh`: "Log handwriting" itself records the pen and
 the traces, in `pen-*.log` and `words-*.log` (`host/HostPenRecord.h`,
