@@ -945,7 +945,8 @@ rectangles instead:
 
 - the display is looked at in bands of 16 rows; a row the same as before
   costs one `memcmp`, a changed one is compared in blocks of 64 pixels and
-  each changed block's changed pixels bounded exactly;
+  each changed block's changed pixels bounded exactly (the Newton may be
+  drawing there meanwhile: a block back as it was is passed over);
 - a band's runs of changed blocks are its rectangles; rectangles that
   overlap, or whose union wastes fewer than 2048 display pixels (an
   update has a cost of its own), are merged, then the pairs wasting least

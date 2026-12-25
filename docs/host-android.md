@@ -44,7 +44,8 @@ code), the Android SDK's build-tools and a JDK:
 - `host/android/HostWindow.cpp`: the host window (`host/HostWindow.h`) on the
   activity's `ANativeWindow`.  A render thread looks thirty times a second and
   draws only when the display changed (an e-ink panel should not be redrawn
-  for nothing); each display pixel is a whole number of screen pixels,
+  for nothing), comparing a copy of each row, as the Newton may be drawing in
+  it meanwhile; each display pixel is a whole number of screen pixels,
   centred, the rest white (the 320x480 display is shown 4x on 1440x1920).  The
   stylus, a finger or a mouse is the pen, in eighths of a display pixel, with
   the stroke's history between events; the eraser end is ignored.

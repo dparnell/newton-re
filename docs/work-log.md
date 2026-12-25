@@ -52,6 +52,20 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-21: The window's look at a display being drawn in
+
+Newton fell over on the Boox (a signal 0xb in `RenderThread`) as an
+application's page opened, once, and not again.  The window looks for what changed
+while the Newton's task may be drawing: a row that differed at the `memcmp`
+could be as it was a moment later, and the search for its first differing pixel
+then had nothing to stop at and ran off the end of the memory.  There since the
+first Android window.  Android's (`src/host/android/HostWindow.cpp`) now looks at
+a copy of the row, which is also what it remembers as shown, so a change it did
+not draw is no longer taken for drawn; the reMarkable's
+(`src/host/remarkable/ChangedRects.h`) stops at the block's end.  ctest
+`host.ChangedRects` has a pixel changed on another thread meanwhile: the old code
+crashes in it.  Android's own loop has no test on another host.
+
 ## 2026-12-21: A tap on the button bar's arrow scrolls once
 
 On the reMarkable Move a tap on the button bar's down arrow sometimes sent
