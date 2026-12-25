@@ -103,10 +103,7 @@ TFrameSoundCallback::Complete(SoundBlock* block, int state, long error)
 	{
 		RefVar callback(GetProtoVariable(frame, RSSYMcallback, nil));
 		if (NOTNIL(callback))
-			// (the ROM's NSSendProto, which the reconstruction has with one
-			// argument only; a sound frame has no _parent, so NSSend finds
-			// the same method through its _proto)
-			NSSend(frame, RSSYMcallback, RefVar(MAKEINT(state)), RefVar(MAKEINT(error)));
+			NSSendProto(frame, RSSYMcallback, RefVar(MAKEINT(state)), RefVar(MAKEINT(error)));
 	}
 	newton_catch_all
 	{ }

@@ -14,6 +14,7 @@
 #include "UserTasks.h"
 #include "NewtonTime.h"
 #include "hal/Timer.h"
+#include "hal/System.h"
 #include "objects.h"
 #include "Frames.h"
 #include "ROMConstants.h"
@@ -28,6 +29,7 @@
 #include "Unicode.h"
 #include "OSErrors.h"
 #include "UserPersistent.h"
+#include "Random.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -89,11 +91,12 @@ TInkerEventHandler::AEHandlerProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEven
 	case kInkerCalibrate:
 		event->fArg = (ULong) inker->Calibrate(event->fArg);
 		// (rand seeded from the free-running timer, ROM 0x0f181800;
-		// host: the system clock)
+		// host: the system clock, through GetMachineRandomSeed as at UserBoot,
+		// so that NEWTON_RANDOM_SEED holds: a boot on a new store calibrates)
 		{
 			Int64 now;
 			GetClock(&now);
-			srand((unsigned) now.lo);
+			NewtonSrand(GetMachineRandomSeed((ULong) now.lo));
 		}
 		SetReply(kInkerReplySize, event);
 		return;

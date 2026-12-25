@@ -63,7 +63,7 @@ TAlertEventHandler::AEHandlerProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEven
 	if (front != nil)
 		front->RemoveAlert();
 	copy->DisplayAlert();
-	StartIdle();
+	ResetIdle();
 }
 
 
@@ -101,7 +101,7 @@ TAlertEventHandler::IdleProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEvent* /*
 		}
 		if (!done)
 		{
-			StartIdle();
+			ResetIdle();
 			return;
 		}
 		if (shown)

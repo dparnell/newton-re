@@ -34,7 +34,8 @@ NewtonErr	GetSystemSerialNumber(ULong serialNumber[2]);	// the machine's own num
 // 0x6385a2 (99.5) for a slower one; 20 for an ARM610, 24.9 for a 710.
 ULong		LowLevelGetCPUType(void);
 Fixed		GetCPUClockSpeed(void);
-// The seed the random number generator starts from (UserBoot), given the
+// The seed the random number generator starts from (UserBoot, and the
+// tablet's calibration with the timer's count), given the
 // real-time clock's seconds.  No ROM counterpart: a MessagePad's seed is
 // its clock's seconds and nothing more, and two machines' differ - not so
 // two host newtons started together, which would then draw the same

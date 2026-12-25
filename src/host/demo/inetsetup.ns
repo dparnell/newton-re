@@ -47,7 +47,7 @@ steps := [
 	end,
 	func() begin
 		ScreenSnapshot("inetsetup-3.pgm");
-		call tapAt with (70, 369);				// Generic Setup
+		call tapAt with (104, 384);				// Generic Setup
 	end,
 	func() begin
 		ScreenSnapshot("inetsetup-4.pgm");

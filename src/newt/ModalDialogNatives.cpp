@@ -158,6 +158,7 @@ FYieldToFork(RefArg /*rcvr*/)
 void
 RegisterModalDialogNatives(void)
 {
+	gFilterDialogProc = FFilterDialog;
 	RegisterNativeFunction("FModalDialog", (void*) FModalDialog, 0);
 	RegisterNativeFunction("FFilterDialog", (void*) FFilterDialog, 0);
 	RegisterNativeFunction("FExitModalDialog", (void*) FExitModalDialog, 0);

@@ -178,7 +178,7 @@ foreach a in [
 	noteKids,
 	call tapStep with ("Style", 145, 396, moreKids),
 	noteKids,
-	call tapStep with ("Bold", 158, 343, fewerKids),
+	call tapStep with ("Bold", 197, 358, fewerKids),
 	call tapStep with ("close the palette", 260, 396, call isClosed with ('stylePalette)),
 	call keysStep with (kTon),
 	call waitStep with ("ton typed", func() call viewWithText with ("ton")),
@@ -234,7 +234,7 @@ foreach a in [
 	call tapStep with ("Time Zones", 32, 350, call isOpen with ('worldClock)),
 	noteKids,
 	call tapStep with ("the home city", 140, 117, moreKids),
-	call tapStep with ("Other City", 84, 181, func() Length(call rootKids with ()) > kidCount),
+	call tapStep with ("Other City", 84, 179, func() Length(call rootKids with ()) > kidCount),
 	settleStep,
 	call tapStep with ("Seattle", 215, 195, func() true),
 	settleStep,
@@ -267,7 +267,7 @@ foreach a in [
 	call tapStep with ("Clock", 96, 350, call isOpen with ('alarm)),
 	noteKids,
 	call tapStep with ("Set", 125, 272, moreKids),
-	call tapStep with ("Minute Timer", 150, 286, func() true),
+	call tapStep with ("Minute Timer", 180, 281, func() true),
 	settleStep,
 	call tapStep with ("the minutes' last digit", 198, 272, func() true),
 	settleStep,
@@ -302,7 +302,7 @@ foreach a in [
 	// 9 the Help book
 	noteKids,
 	call tapStep with ("the i button", 12, 424, moreKids),
-	call tapStep with ("Help", 25, 397, func() call viewWithText with ("How do I")),
+	call tapStep with ("Help", 40, 412, func() call viewWithText with ("How do I")),
 	func(done) begin
 		call wtCheck with ("help", call viewWithText with ("How do I"), "the help book's list is not there");
 		call done with ();
