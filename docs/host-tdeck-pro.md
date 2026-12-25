@@ -970,6 +970,22 @@ sentence was lost to the wake-ups: across 4,539 light sleeps the
 receiver's 1,715 sentences all came whole (`!pm` counts bursts and whole
 and broken sentences).
 
+### The T-Deck Pro V1.1's touch chip (2026-12-20)
+
+A T-Deck Pro V1.1 has a CST3530 where the V1.0 has a CST328, which is no longer
+made. It answers at the same address (0x1A) with the T-Deck Max's protocol, so the
+keyboard worked and the touch panel did nothing. `TouchStart` now asks the chip
+its kind the Max's way (register `0xD0030000`: `0xCACAxxxx`) and takes it for a
+CST328 when there is no such answer. On a V1.1 board: "touch chip CACA220E,
+firmware 01010001, 240 x 320, 0 keys", and taps work. The change is not
+tried on a V1.0 board.
+
+On a board whose flash was wiped, `pio run -t nobuild -t upload` leaves out the boot loader and
+the partition table: write `bootloader.bin` at 0x0 and `partitions.bin` at 0x8000 with esptool.
+
+The board starts with about 32 KB of internal memory and has 6 KB left once
+up: 4 KB more of static data and it restarts for ever ("a task's thread could not be made").
+
 ### The touch panel and keyboard by interrupt
 
 The input task polled both over I2C every 10 ms. Now

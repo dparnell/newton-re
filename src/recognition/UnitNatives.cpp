@@ -247,18 +247,26 @@ FInkOffUnHobbled(RefArg /*rcvr*/, RefArg unit)
 // The pen the ink is drawn with: the size is remembered in gLastPenTip,
 // which every new stroke is flagged with, and the inker is told (a
 // 'newt/'inkr message carrying the size plus 12, the pen width the inker
-// draws at).  ==> nil, or the error as an integer when the message could
-// not be sent.
-//
-// DEVIATION: TInker is NOT YET RECONSTRUCTED and the host's stand-in
-// (hal/host/HostTablet.h) draws no ink, so there is nobody to tell; the
-// size is remembered and nil answered, as a message that got through
-// would.
+// draws at, SetNextPenMode: the next stroke's).  ==> nil, or the error as
+// an integer when the message could not be sent.  (Host: the inker told
+// only while it runs, as HobbleTablet - a program with no OS has none.
+// Until 2026-12-20 it was never told, so the ink was drawn at the inker's
+// first size, 2, whatever the user chose.)
 Ref
 FSetInkerPenSize(RefArg /*rcvr*/, RefArg size)
 {
 	gLastPenTip = (ULong) RINT(size);
-	return NILREF;
+	if (gInker == nil)
+		return NILREF;
+	TInkerEvent event;
+	memset(&event, 0, sizeof(event));
+	event.fAEventClass = kNewtEventClass;
+	event.fAEventID = kInkerID;
+	event.fCommand = RINT(size) + 12;
+	TInkerEvent reply;
+	ULong got = 0;
+	NewtonErr err = InkerPort()->SendRPC(&got, &event, kInkerReplySize, &reply, sizeof(reply));
+	return err != noErr ? MAKEINT(err) : NILREF;
 }
 
 
