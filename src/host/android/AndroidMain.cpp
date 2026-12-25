@@ -223,6 +223,18 @@ android_main(android_app* app)
 	// (beside the object file, where HostWordsFile looks; without it newton
 	// runs, and "Choose words that fit" has nothing to choose by)
 	ExtractAsset(app, kWordsAsset, dir + "/" + kWordsAsset);
+	// (our own handwriting reader's, in a package made with them for experiments:
+	// host/HostInkReader.h; an update without them takes the old ones away)
+	std::string reader = dir + "/inkreader";
+	mkdir(reader.c_str(), 0700);
+	if (ExtractAsset(app, "inkreader-model.bin", reader + "/model.bin")
+	 && ExtractAsset(app, "inkreader-words.tsv", reader + "/words.tsv"))
+		setenv("NEWTON_INKREADER", reader.c_str(), 1);
+	else
+	{
+		unlink((reader + "/model.bin").c_str());
+		unlink((reader + "/words.tsv").c_str());
+	}
 	HostAndroidSetActive(true);
 
 	static MachineArgs machine;

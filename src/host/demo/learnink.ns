@@ -1,0 +1,135 @@
+// The ink reader learning the writer's hand (host/HostInkReader.h, "Learn my
+// handwriting" in the Developer panel): ctest host.NewtonLearnInk.
+//
+//   NEWTON_INKREADER=<folder> NEWTON_TRACE_ROSETTA=1 \
+//       build/host/host/newton --display 320x480 --headless 120 --script src/host/demo/learnink.ns
+//
+// The line is ticked in the panel, and words are written: nothing is learnt
+// until ten more have been.  The first is left alone, and learnt as it was read;
+// the second is put right as the corrector does it ("to"), and learnt so; the third
+// has a letter typed against it and the fourth is taken out, and neither is learnt; the
+// fifth is learnt.  Then the button, and all is forgotten; and off, nothing more is kept.
+// Needs the ink reader's files: recognition.InkReader makes small ones, whose
+// reader has every stroke as an "o" ("to" is "ooo").
+//
+// Prints "learnink: <step>: ok" or "FAILED", and "learnink: done, N failed".
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// tapCentre, tapPrefsItem
+HostInclude("penhelpers.ns");		// penWriteWord
+
+liFailures := 0;
+
+liCheck := func(what, ok)
+  begin
+    if not ok then liFailures := liFailures + 1;
+    Print("learnink: " & what & (if ok then ": ok" else ": FAILED"));
+  end;
+
+liPrefsIcon := func() if GetRoot().extrasDrawer.viewCObject then
+  call findView with (GetRoot().extrasDrawer, func(v) v.target and v.target.fentry
+    and v.target.fentry.app = 'preferenceRoll);
+
+liPanel := func(done) begin
+  call tapAt with (20, 460);				// Extras
+  call waitFor with ("learnink: the Prefs icon", func() call liPrefsIcon with (), func() begin
+    call tapCentre with (call liPrefsIcon with ());
+    call waitFor with ("learnink: Prefs", func() GetRoot().preferenceRoll.viewCObject, func() begin
+      call tapPrefsItem with (GetGlobalVar('|HostDeveloper:host|).readersPanel.overview);
+      call waitFor with ("learnink: the panel", func() call findView with (GetRoot(), func(v) v.learnSwitch and v.viewCObject), done, 30);
+    end, 30);
+  end, 30);
+end;
+
+// the words written so far, as the list of them has it
+liCount := func() Length(correctInfo.info);
+
+// so many words written, each when the one before is on the page
+liWritten := 0;
+liWrite := func(n, done)
+  if n = 0 then call done with ()
+  else begin
+    local was := call liCount with ();
+    local at := liWritten;
+    liWritten := liWritten + 1;
+    call penWriteWord with ("to", 20 + (at mod 4) * 75, 100 + (at div 4) * 60);
+    IdleStrokes();
+    call waitFor with ("learnink: word " & NumberStr(at + 1), func() call liCount with () > was, func() call liWrite with (n - 1, done), 30);
+  end;
+
+// the paragraph a word of the list is in
+liPara := func(info) call findView with (GetRoot(), func(v)
+  v.viewCObject and BAnd(v.viewClass, 0xFFFF) = 81 and IsString(v.text) and correctInfo:Find(v, info.start) = info);
+
+// the text of the word replaced by `items`, as an edit or the corrector does it
+liReplace := func(info, items) begin
+  local view := call liPara with (info);
+  view:HandleInsertItems({insertItems: items, insertOffset: info.start, replaceChars: info.stop - info.start, addSpace: nil});
+end;
+
+liEdits := func() begin
+  local infos := Clone(correctInfo.info);
+  local kept := true;
+  foreach info in infos do if not info.hostInkWord or not StrEqual(info.words[0].word, "ooo") then kept := nil;
+  call liCheck with ("their ink kept", kept and Length(infos) = 5);
+  // the second put right, as the corrector does it (protoCorrector.ReplaceWord)
+  local right := DeepClone(infos[1]);
+  local at := nil;
+  foreach i, word in right.words do if StrEqual(word.word, "to") then at := i;
+  call liCheck with ("Rosetta's reading among the others", at);
+  local first := right.words[at];
+  ArrayRemoveCount(right.words, at, 1);
+  ArrayInsert(right.words, first, 0);
+  call liReplace with (infos[1], right);
+  // a letter typed against the third; the fourth taken out
+  (call liPara with (infos[2])):HandleInsertItems({insertItems: "x", insertOffset: infos[2].stop, replaceChars: 0, addSpace: nil});
+  call liReplace with (infos[3], "");
+  call liCheck with ("four left", call liCount with () = 4 and StrEqual(correctInfo.info[3].words[0].word, "to") and correctInfo.info[3].hostInkWord);
+end;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], func()		// "Daniel" in ADB key codes
+  call liPanel with (func() begin
+    local box := call findView with (GetRoot(), func(v) v.learnSwitch and v.viewCObject);
+    local button := call findView with (GetRoot(), func(v) v.forgetButton and v.viewCObject);
+    local edges := box:Parent():GlobalBox();
+    call liCheck with ("off at first", not box.viewValue and not HostInkLearnt());
+    call liCheck with ("the lines in the panel", box:GlobalBox().bottom <= button:GlobalBox().top and button:GlobalBox().bottom <= edges.bottom);
+    HostUseWordsBy(2);
+    box:ToggleCheck();
+    call liCheck with ("switched on", userConfiguration.hostLearnInk and HostInkLearnt() = 0);
+    ScreenSnapshot("build/learnink-panel.pgm");
+    // the button asks first
+    button:buttonClickScript();
+    local yes := func() call findView with (GetRoot(), func(v) v.viewCObject and IsString(v.text) and StrEqual(v.text, "OK"));
+    call waitFor with ("learnink: the question", yes, func() begin
+      ScreenSnapshot("build/learnink-forget.pgm");
+      call tapCentre with (call yes with ());
+      call waitFor with ("learnink: the question answered", func() not call yes with (), func() begin
+        GetRoot().preferenceRoll:Close();
+        call waitFor with ("learnink: Prefs closed", func() not GetRoot().preferenceRoll.viewCObject, func()
+          call liWrite with (5, func() begin
+            call liEdits with ();
+            call liWrite with (6, func() begin
+              call liCheck with ("nothing learnt too soon", HostInkLearnt() = 0);
+              call liWrite with (4, func()
+                // the first and the fifth; the second is given to it too, but the
+                // small network has no "t"
+                call waitFor with ("learnink: learnt", func() HostInkLearnt() = 2, func() begin
+                  call liCheck with ("learnt from two", HostInkLearnt() = 2);
+                  HostForgetInk();
+                  call waitFor with ("learnink: forgotten", func() HostInkLearnt() = 0, func() begin
+                    call liCheck with ("forgotten", HostInkLearnt() = 0);
+                    HostLearnInk(nil);
+                    call liWrite with (1, func() begin
+                      call liCheck with ("off, no ink is kept", not HostInkLearnt() and not correctInfo.info[call liCount with () - 1].hostInkWord);
+                      Print("learnink: done, " & NumberStr(liFailures) & " failed");
+                      HostQuit();
+                    end);
+                  end, 10);
+                end, 10));
+            end);
+          end), 30);
+      end, 10);
+    end, 10);
+  end));

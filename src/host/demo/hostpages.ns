@@ -44,6 +44,11 @@ hpRun := func() begin
 			call hpOpens with (page.panel), "it did not");
 	local dev := (GetGlobalVar('|HostDeveloper:host|)).panel;
 	call hpCheck with ("the Developer page (" & NumberStr(dev.height) & " high) opens", call hpOpens with (dev), "it did not");
+	// (where the ink reader has its files: its lines, which the Developer page has no room for here)
+	local readers := (GetGlobalVar('|HostDeveloper:host|)).readersPanel;
+	if readers then
+		call hpCheck with ("the " & readers.overview & " page (" & NumberStr(readers.height) & " high) opens",
+			readers <> dev and call hpOpens with (readers), "it did not");
 	// more rows than fit: split, every part opening
 	local items := [];
 	for i := 1 to 20 do

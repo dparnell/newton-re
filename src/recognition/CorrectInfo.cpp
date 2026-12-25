@@ -455,6 +455,8 @@ MergeWordInfo(RefArg list, long first, long second)
 		SetWordInfoFlags(one, kWordInfoKnown);
 		SetFrameSlot(one, RSSYMwords, RefVar(MergeWords(one, two)));
 		MergeStrokes(strokes, more);
+		// HOST ONLY (HostLearnSettledWords): neither word's ink says the two
+		SetFrameSlot(one, RefVar(Intern((char*) "hostInkWord")), RefVar(NILREF));
 	}
 	ArrayRemoveCount(info, second, 1);
 }
@@ -908,6 +910,7 @@ DoOverflowLearning(RefArg list)
 		RefVar oldest(GetArraySlotRef(info, 0));
 		DoEntryLearning(oldest, 0);
 		ArrayRemoveCount(info, 0, 1);
+		HostForgetDoubtsWithoutReadings();		// HOST ONLY (TParagraphView::MarkDoubtfulWord)
 	}
 }
 
@@ -1237,6 +1240,20 @@ Ref
 FAddCapitalizedEntry(RefArg rcvr)
 {
 	AddCapitalizedEntry(rcvr);
+	// HOST ONLY (TParagraphView::SuggestWordBefore): the word chooser's
+	// suggestion for a doubtful word stays first after the word itself,
+	// ahead of its other capitalisation - while the word is still the one
+	// it was made for
+	RefVar suggestion(GetFrameSlotRef(rcvr, RefVar(Intern((char*) "hostSuggestion"))));
+	RefVar words(GetFrameSlotRef(rcvr, RSSYMwords));
+	if (IsArray(suggestion) && Length(suggestion) == 2 && NOTNIL(words) && Length(words) > 1
+	 && Ustrcmp(GetCString(RefVar(GetFrameSlotRef(RefVar(GetArraySlotRef(words, 0)), RSSYMword))),
+				GetCString(RefVar(GetArraySlotRef(suggestion, 0)))) == 0)
+	{
+		long at = FindMatchingWord(rcvr, RefVar(GetArraySlotRef(suggestion, 1)));
+		if (at > 1)
+			MoveArrayElement(words, at, 1);
+	}
 	return NILREF;
 }
 

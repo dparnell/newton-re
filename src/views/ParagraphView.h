@@ -409,6 +409,12 @@ public:
 	// a dropped clipping, an ink word split off another - which the
 	// view is sent as command 0x4d.
 	Boolean		InkWordCommand(RefArg cmd);				// ROM 0x0016c658 RealDoCommand__14TParagraphViewFRC6RefVar +0x134c (aeInkWord)
+	void		SuggestWordBefore(long offset, const UniChar* word);	// HOST ONLY (recognition/WordChooser.h)
+	void		MarkDoubtfulWord(long start, long length);			// HOST ONLY: underlined (dotted) until dealt with
+	void		AdjustDoubtfulWords(long offset, long removed, long inserted);	// HOST ONLY
+	Boolean		DoubtfulWordArea(long i, Rect* area);				// HOST ONLY
+	Boolean		UnderlineArea(long start, long stop, Rect* area);	// HOST ONLY
+	void		DrawDoubtfulWords(void);							// HOST ONLY
 	virtual long	HandleInkWord(RefArg cmd, Boolean reallyDoIt);	// ROM 0x001722a4 HandleInkWord__14TParagraphViewFRC6RefVarUc
 	Boolean		WordCommand(RefArg cmd);				// ROM 0x0016c658 RealDoCommand__14TParagraphViewFRC6RefVar +0xbc (aeWord)
 	// Deferred recognition (Rerecognize.h): the ink word at the command's
@@ -577,5 +583,14 @@ void	GetAppendDelimiter(UniChar* out, const UniChar* left, const UniChar* right,
 Boolean	EqualStyles(RefArg a, RefArg b);			// ROM 0x0016fa08 EqualStyles__FRC6RefVarT1
 // The frame the corrector keeps its alternatives in.
 Ref		NewCorrectInfo(void);						// ROM 0x0007623c NewCorrectInfo__Fv
+
+// HOST ONLY: where the underline of the newest doubtful word is drawn
+// (global coordinates).  ==> whether there is one
+Boolean	HostDoubtfulWordArea(Rect* area);
+// HOST ONLY: the doubtful words whose readings are no longer kept unmarked
+void	HostForgetDoubtsWithoutReadings(void);
+// HOST ONLY: a word has been written: our own reader learns from those written a
+// while ago, as they now stand (WordReader.h)
+void	HostLearnSettledWords(void);
 
 #endif	/* __PARAGRAPHVIEW_H */

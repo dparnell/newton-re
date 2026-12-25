@@ -119,7 +119,7 @@ AreaTakesWords(void)
 }
 
 
-// Whether what is written may be a password: not for the host's reader or the chooser
+// Whether what is written may be a password: not for the readers or the chooser
 static Boolean
 WritingPassword(void)
 {
@@ -127,16 +127,62 @@ WritingPassword(void)
 }
 
 
-// The host's reader asked about the unit's strokes; the trace of both
-// readings is written here.  ==> whether its answer is to be used.
-static Boolean
-AskWordReader(TRosRecognizer* self, TWRecUnit* unit, char** words, UniChar* scores, ULong count,
-			  WordReaderAnswer* answer)
+// What one reader answered, and when
+struct AskedReader
 {
-	if (!UsingHostWordReader() || !AreaTakesWords() || WritingPassword())
+	const SWordReader*	fReader;
+	int					fState;
+	double				fMs;
+	WordReaderAnswer	fAnswer;
+};
+
+
+// A reader's readings on the standard error, beside Rosetta's
+static void
+TraceReader(const AskedReader* asked, unsigned long strokes, const char* rosetta, const char* what)
+{
+	const WordReaderAnswer* answer = &asked->fAnswer;
+	const char* name = asked->fReader->fName;
+	fprintf(stderr, "reader: %.0f ms: %s read %lu strokes as", RecogTraceMs(), name, strokes);
+	if (answer->fCount == 0)
+		fprintf(stderr, asked->fState == kWordReaderWaiting ? " nothing in time" : " nothing");
+	for (long i = 0; i < answer->fCount; i++)
+	{
+		fprintf(stderr, " \"%s\"", answer->fWords[i]);
+		if (asked->fReader->fChances)
+			fprintf(stderr, "/%.2f", answer->fChances[i]);
+	}
+	fprintf(stderr, "; Rosetta \"%s\": %s%s, %.0f ms\n", rosetta, what[0] == '\'' ? name : "", what, asked->fMs);
+}
+
+
+// The readers in use (`by`), or all there are when they are compared, asked
+// about the unit's strokes at once; what they read is traced here.  ==>
+// whether `answer`, that of the one in use, is to be used: put first, or with
+// kWordsByBoth chosen among.
+static Boolean
+AskWordReaders(TRosRecognizer* self, TWRecUnit* unit, char** words, UniChar* scores, ULong count,
+			   long by, WordReaderAnswer* answer)
+{
+	Boolean compare = ComparingWordReaders();
+	// (a password is for no reader: the machine's is another program)
+	if ((by == kWordsByRosetta && !compare) || !AreaTakesWords() || WritingPassword())
 		return false;
-	// what Rosetta leaves as ink stays ink unless the reader finds a word there
+	// what Rosetta leaves as ink stays ink unless the reader in use finds a word
+	// there (and with kWordsByBoth, unless that is wanted)
 	Boolean ink = count == 0 || scores[0] >= kWordReaderInkScore;
+	const SWordReader* used = by == kWordsByHost ? HostWordReader() : by == kWordsByRosetta ? nil : InkWordReader();
+	if (ink && (used == nil || (by == kWordsByBoth && !(RescuingInk() && used->fChances))))
+		return false;
+	AskedReader asked[2];
+	long readers = 0;
+	if (HostWordReader() != nil && (compare || used == HostWordReader()))
+		asked[readers++].fReader = HostWordReader();
+	if (InkWordReader() != nil && (compare || used == InkWordReader()))
+		asked[readers++].fReader = InkWordReader();
+	if (readers == 0)
+		return false;
+
 	ULong strokes = self->SubCount(unit);
 	ULong total = 0;
 	for (ULong i = 0; i < strokes; i++)
@@ -172,36 +218,59 @@ AskWordReader(TRosRecognizer* self, TWRecUnit* unit, char** words, UniChar* scor
 	}
 
 	double start = RecogTraceMs();
-	answer->fCount = 0;
-	const SWordReader* reader = HostWordReader();
-	int state = reader->fAsk(points, counts, (long) strokes) ? kWordReaderWaiting : kWordReaderNothing;
+	long waiting = 0;
+	for (long i = 0; i < readers; i++)
+	{
+		asked[i].fAnswer.fCount = 0;
+		asked[i].fAnswer.fCut[0] = 0;
+		asked[i].fMs = 0;
+		asked[i].fState = asked[i].fReader->fAsk(points, counts, (long) strokes) ? kWordReaderWaiting : kWordReaderNothing;
+		waiting += asked[i].fState == kWordReaderWaiting;
+		if (asked[i].fState == kWordReaderWaiting && asked[i].fReader->fKeep != nil)
+			asked[i].fReader->fKeep(self->GetStartTime(unit));
+	}
 	free(points);
 	free(counts);
-	// This task sleeps while the answer comes, so that the others run: the
+	// This task sleeps while the answers come, so that the others run: the
 	// next word is being written meanwhile, and the inker has to draw it.
 	// (On the MessagePad the time slice did that while Rosetta read.)
-	while (state == kWordReaderWaiting && (state = reader->fAnswer(answer)) == kWordReaderWaiting)
+	while (waiting > 0)
 	{
-		if (RecogTraceMs() - start >= kWordReaderTimeout)
-		{
-			if (reader->fGiveUp != nil)
-				reader->fGiveUp();
+		for (long i = 0; i < readers; i++)
+			if (asked[i].fState == kWordReaderWaiting
+			 && (asked[i].fState = asked[i].fReader->fAnswer(&asked[i].fAnswer)) != kWordReaderWaiting)
+			{
+				asked[i].fMs = RecogTraceMs() - start;
+				waiting--;
+			}
+		if (waiting > 0 && RecogTraceMs() - start >= kWordReaderTimeout)
 			break;
-		}
-		Sleep(4 * kMilliseconds);
+		if (waiting > 0)
+			Sleep(4 * kMilliseconds);
 	}
-	Boolean read = state == kWordReaderAnswered && answer->fCount > 0;
-	Boolean taken = read && (!ink || ReaderWordRescues(answer));
-	if (RosTracing())
+
+	Boolean taken = false;
+	for (long i = 0; i < readers; i++)
 	{
-		const char* name = reader->fName;
-		fprintf(stderr, "reader: %.0f ms: %s read %lu strokes as", RecogTraceMs(), name, (unsigned long) strokes);
-		if (!read)
-			fprintf(stderr, " nothing");
-		for (long i = 0; read && i < answer->fCount; i++)
-			fprintf(stderr, " \"%s\"", answer->fWords[i]);
-		fprintf(stderr, "; Rosetta \"%s\": %s's taken, %.0f ms\n", count > 0 ? words[0] : "",
-				taken ? name : "Rosetta", RecogTraceMs() - start);
+		AskedReader* a = &asked[i];
+		if (a->fState == kWordReaderWaiting)
+		{
+			a->fMs = RecogTraceMs() - start;
+			if (a->fReader->fGiveUp != nil)
+				a->fReader->fGiveUp();
+		}
+		if (a->fState != kWordReaderAnswered)
+			a->fAnswer.fCount = 0;
+		Boolean use = a->fReader == used && a->fAnswer.fCount > 0
+				   && (!ink || (by == kWordsByBoth ? ReaderWordRescuesSurely(&a->fAnswer) : ReaderWordRescues(&a->fAnswer)));
+		if (use)
+		{
+			taken = true;
+			*answer = a->fAnswer;
+		}
+		if (compare || RosTracing())
+			TraceReader(a, (unsigned long) strokes, count > 0 ? words[0] : "",
+						a->fReader != used ? "compared" : by == kWordsByBoth && !ink ? "chosen among" : use ? "'s taken" : "Rosetta's taken");
 	}
 	return taken;
 }
@@ -576,32 +645,61 @@ RosRecCheckWords(char** words, UniChar* scores, ULong strokes, ULong count)
 	// DEVIATION: the host's own reader, when the writer has it on, is shown
 	// the word too and its readings come first (WordReader.h)
 	WordReaderAnswer answer;
+	long by = WordsBy();						// (once: it may be changed during the wait)
+	Boolean both = by == kWordsByBoth;
 	Boolean password = WritingPassword();
+	Boolean answered = AskWordReaders(self, target, words, scores, count, by, &answer);
 	if (password)
 		ForgetWordBefore();
-	if (AskWordReader(self, target, words, scores, count, &answer))
+	// Rosetta's "????" for strokes it could not read is no alternative
+	Boolean rescued = answered && (count == 0 || scores[0] >= kWordReaderInkScore);
+	if (answered && (!both || rescued))
 	{
 		const char* merged[kWordReaderMaxWords + 10];
 		UniChar mergedScores[kWordReaderMaxWords + 10];
-		// Rosetta's "????" for strokes it could not read is no alternative
-		Boolean rescued = count == 0 || scores[0] >= kWordReaderInkScore;
 		long n = MergeReaderWords(&answer, words, scores, rescued ? 0 : (long) count, merged, mergedScores, kWordReaderMaxWords + 10);
 		for (long i = 0; rescued && i < n; i++)
 			mergedScores[i] = kWordReaderRescueScore;
 		self->AddRosettaWordsToInterpretation(target, (ULong) n, (char**) merged, mergedScores);
 	}
-	else if (UsingWordChooser() && !password && AreaTakesWords() && count > 0)
+	else if ((UsingWordChooser() || both) && !password && AreaTakesWords() && count > 0)
 	{
 		// DEVIATION: or the one of Rosetta's that fits the words around it
-		// best, when the writer has that on (WordChooser.h)
+		// best, when the writer has that on (WordChooser.h) - or of
+		// Rosetta's and our own reader's
 		double start = RecogTraceMs();
 		char before[kWordReaderMaxLength];
 		snprintf(before, sizeof(before), "%s", WordBefore());
-		Boolean other = ChooseWord(words, scores, (long) count, answer.fWords[0], kWordReaderMaxLength);
+		const char* ours[kWordReaderMaxWords];
+		for (long i = 0; answered && i < answer.fCount; i++)
+			ours[i] = answer.fWords[i];
+		char chosen[kWordReaderMaxLength];
+		Boolean other = ChooseWord(words, scores, (long) count, chosen, sizeof(chosen),
+								   answered ? ours : nil, answer.fChances, answered ? answer.fCount : 0,
+								   answered ? answer.fCut : nil);
 		if (RosTracing())
 			fprintf(stderr, "chooser: %.0f ms: \"%s\" %s \"%s\" after \"%s\", %.0f ms\n", RecogTraceMs(), words[0],
-					other ? "->" : "kept", answer.fWords[0], before, RecogTraceMs() - start);
-		answer.fCount = other ? 1 : 0;
+					other ? "->" : "kept", chosen, before, RecogTraceMs() - start);
+		const char* was;
+		const char* now;
+		if (SecondThought(&was, &now))
+		{
+			RememberSecondThought(was, now, chosen);
+			if (RosTracing())
+				fprintf(stderr, "chooser: %.0f ms: \"%s\" before \"%s\" is \"%s\" after all\n", RecogTraceMs(), was, chosen, now);
+		}
+		// the chosen one first; then our reader's best, for the corrector; then Rosetta's
+		if (answered && strcmp(answer.fWords[0], chosen) != 0)
+		{
+			strcpy(answer.fWords[1], answer.fWords[0]);
+			strcpy(answer.fWords[0], chosen);
+			answer.fCount = 2;
+		}
+		else
+		{
+			strcpy(answer.fWords[0], chosen);
+			answer.fCount = other || answered ? 1 : 0;
+		}
 		const char* merged[kWordReaderMaxWords + 10];
 		UniChar mergedScores[kWordReaderMaxWords + 10];
 		long n = MergeReaderWords(&answer, words, scores, (long) count, merged, mergedScores, kWordReaderMaxWords + 10);
@@ -730,6 +828,7 @@ TRosRecognizer::AreaInfoFillDefaults(Handle info)
 	for (long i = 0; i < 8; i++)
 		area->fSymbolSet[i] = 0xffffffff;		// every character
 	area->fLetterSpace = 5;
+	area->fPassword = false;					// HOST ONLY
 	for (long i = 0; i < 5; i++)
 		area->fMap[i][0] = -1;					// nothing read as anything else
 }
@@ -751,6 +850,7 @@ TRosRecognizer::AreaInfoConfigure(Handle info, RefArg config)
 {
 	ULong mask = (ULong) RINT(RefVar(GetVariable(config, RSSYMinputmask, nil, false)));
 	long customs = CountCustomDictionaries(config);
+
 	Boolean password = NOTNIL(GetFrameSlot(config, RefVar(Intern((char*) "passwordLine"))));	// HOST ONLY (MakeArea)
 
 	HLock(info);
