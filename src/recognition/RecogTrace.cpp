@@ -6,6 +6,7 @@
 */
 
 #include "RecogTrace.h"
+#include "host/HostPasswordForm.h"
 #include "Recognizer.h"		// gLetterSetSelection
 #include "hal/host/Host.h"	// HostMonotonicNanoseconds: the steady clock without <chrono>,
 							// whose <locale.h> is intl's Locale.h on a case-insensitive file system
@@ -32,7 +33,7 @@ FromEnvironment(void)
 Boolean
 RecogTracing(int which)
 {
-	return gSwitched != 0 || (FromEnvironment() & which) != 0;
+	return (gSwitched != 0 || (FromEnvironment() & which) != 0) && !HostPasswordFormOpen();
 }
 
 

@@ -252,17 +252,44 @@ static std::vector<long>		gFingerHeld;			// its points meanwhile, x8 y8 pairs, t
 // the pen given to the Newton, and to the recording when one is being made
 // (HostPenRecord.h: the Developer panel's "Log handwriting")
 static void
-PenGivenDown(long x8, long y8)
+PenGivenDown(long x8, long y8, const HostPenSample* sample = nullptr)
 {
-	HostPenRecordDown(x8, y8, gWidth.load(), gHeight.load());
+	HostPenRecordDown(x8, y8, gWidth.load(), gHeight.load(), sample);
 	HostWindowPenDownFine(x8, y8);
 }
 
 static void
-PenGivenMove(long x8, long y8)
+PenGivenMove(long x8, long y8, const HostPenSample* sample = nullptr)
 {
-	HostPenRecordMove(x8, y8);
+	HostPenRecordMove(x8, y8, sample);
 	HostWindowPenMoveFine(x8, y8);
+}
+
+// what the recording keeps of an event's pointer 0 besides where it is: its
+// time (the event clock is CLOCK_MONOTONIC, the steady clock's, so it
+// matches the traces' stamps), its pressure, tilt and orientation; history
+// -1 for the event's own, else one of the points batched before it
+// (nothing is read unless "Log handwriting" is on)
+static const HostPenSample*
+PenSampleOf(const AInputEvent* event, long history, HostPenSample* sample)
+{
+	if (!HostPenRecording())
+		return nullptr;
+	if (history < 0)
+	{
+		sample->ms = AMotionEvent_getEventTime(event) / 1e6;
+		sample->pressure = AMotionEvent_getPressure(event, 0);
+		sample->tilt = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_TILT, 0);
+		sample->orientation = AMotionEvent_getOrientation(event, 0);
+	}
+	else
+	{
+		sample->ms = AMotionEvent_getHistoricalEventTime(event, history) / 1e6;
+		sample->pressure = AMotionEvent_getHistoricalPressure(event, 0, history);
+		sample->tilt = AMotionEvent_getHistoricalAxisValue(event, AMOTION_EVENT_AXIS_TILT, 0, history);
+		sample->orientation = AMotionEvent_getHistoricalOrientation(event, 0, history);
+	}
+	return sample;
 }
 
 static void
@@ -401,6 +428,7 @@ HostAndroidInput(AInputEvent* event)
 		}
 	}
 	long x8, y8;
+	HostPenSample sample;
 	switch (action)
 	{
 	case AMOTION_EVENT_ACTION_DOWN:
@@ -408,7 +436,7 @@ HostAndroidInput(AInputEvent* event)
 		gPenTool = stylus ? 1 : 2;
 		gPenDown.store(true);
 		WakeRender();
-		PenGivenDown(x8, y8);
+		PenGivenDown(x8, y8, PenSampleOf(event, -1, &sample));
 		return 1;
 	case AMOTION_EVENT_ACTION_MOVE:
 		if (!gPenDown.load())
@@ -417,14 +445,29 @@ HostAndroidInput(AInputEvent* event)
 		for (size_t i = 0, n = AMotionEvent_getHistorySize(event); i < n; i++)
 		{
 			PenAt(AMotionEvent_getHistoricalX(event, 0, i), AMotionEvent_getHistoricalY(event, 0, i), &x8, &y8);
-			PenGivenMove(x8, y8);
+			PenGivenMove(x8, y8, PenSampleOf(event, (long) i, &sample));
 		}
 		PenAt(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0), &x8, &y8);
-		PenGivenMove(x8, y8);
+		PenGivenMove(x8, y8, PenSampleOf(event, -1, &sample));
 		return 1;
 	case AMOTION_EVENT_ACTION_UP:
 	case AMOTION_EVENT_ACTION_CANCEL:
 		PenLift();
+		return 1;
+	case AMOTION_EVENT_ACTION_HOVER_ENTER:
+	case AMOTION_EVENT_ACTION_HOVER_MOVE:
+		// the stylus near the glass: only recorded ("Log handwriting"),
+		// the Newton is given nothing (its tablet knew no such thing)
+		if (stylus && HostPenRecording())
+		{
+			for (size_t i = 0, n = AMotionEvent_getHistorySize(event); i < n; i++)
+			{
+				PenAt(AMotionEvent_getHistoricalX(event, 0, i), AMotionEvent_getHistoricalY(event, 0, i), &x8, &y8);
+				HostPenRecordHover(x8, y8, gWidth.load(), gHeight.load(), PenSampleOf(event, (long) i, &sample));
+			}
+			PenAt(AMotionEvent_getX(event, 0), AMotionEvent_getY(event, 0), &x8, &y8);
+			HostPenRecordHover(x8, y8, gWidth.load(), gHeight.load(), PenSampleOf(event, -1, &sample));
+		}
 		return 1;
 	}
 	return 1;					// (a hover: the stylus is near, noted above)

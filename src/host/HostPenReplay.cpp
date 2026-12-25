@@ -35,8 +35,12 @@ HostPenReplayStart(const char* path)
 		return -1;
 	std::vector<PenEvent>* events = new std::vector<PenEvent>;
 	PenEvent e;
-	while (fscanf(f, "%ld %d %lf %lf", &e.ms, &e.what, &e.x, &e.y) == 4)
-		events->push_back(e);
+	// a line each; what follows the fourth number (a pressure, a tilt) is
+	// not played, nor is a hover (what 3: the pen near the glass)
+	char line[256];
+	while (fgets(line, sizeof(line), f) != nullptr)
+		if (sscanf(line, "%ld %d %lf %lf", &e.ms, &e.what, &e.x, &e.y) == 4 && e.what != 3)
+			events->push_back(e);
 	fclose(f);
 	return PlayEvents(events);
 }

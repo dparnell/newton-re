@@ -310,6 +310,9 @@ mlSteps := [
 		ScreenSnapshot("mail-prefs.pgm");
 		// Settings: the account slip, over the whole screen
 		mlSlip := mlPanel:OpenSettings(nil);
+		call mlCheck with ("nothing written there is recorded", HostPasswordFormOpen(), "it is");
+		call mlCheck with ("nor a password learnt", mlSlip:Child('inPasswordLine).entryLine._noAutoAdd
+			and mlSlip:Child('outPasswordLine).entryLine._noAutoAdd and not mlSlip:Child('nameLine).entryLine._noAutoAdd, "it may be");
 		local box := mlSlip:GlobalBox();
 		local app := GetAppParams();
 		call mlCheck with ("the account slip fills the screen", box.bottom - box.top = app.appAreaHeight
@@ -506,6 +509,7 @@ mlSteps := [
 			"it says " & test:Child('outResult).text);
 		test:Close();
 		mlSlip:Close();
+		call waitFor with ("mail: recorded again after the slip", func() not HostPasswordFormOpen(), func() Print("mail: recorded again"), 20);
 		mlPrefs:Close();
 		call next with ();
 	end,

@@ -744,6 +744,9 @@ through the same pen path over a copy of the tablet's store, and
 `NEWTON_PENREPLAY_WHOLE=1` cuts the points to whole pixels as the window did
 before it passed eighths on.
 
+(From 2026-12-19 strokes made while the mail account's form is open are left
+out: `docs/host-settings.md`, "Passwords".)
+
 **Deployed 2026-10-06**: `main` with the handwriting engines (unistroke in the
 Handwriting Recognition slip, Setup and Help), cross-built afresh in
 `tmp/build-rmpp-main` from this checkout (`tmp/build-rmpp` is configured against

@@ -41,6 +41,7 @@
 #include "Folio.h"
 #include "GhostCleaner.h"
 #include "Slumber.h"
+#include "HostPasswordForm.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -628,6 +629,7 @@ WindowThread(void)
 	// "milliseconds what x y" in display pixels (what 0 down, 1 move, 2 up),
 	// for host/HostPenReplay.h to play back on another host
 	FILE* penLog = getenv("NEWTON_RM_PENLOG") != nil ? fopen(getenv("NEWTON_RM_PENLOG"), "w") : nil;
+	bool penLogging = false;		// the stroke is in it: not one made while a password's form is open (HostPasswordForm.h)
 	const bool wholePixels = EnvLong("NEWTON_RM_PEN_WHOLE", 0) != 0;
 	const long overlayHoldMs = EnvLong("NEWTON_RM_OVERLAY_HOLD", 400);
 	// touch (NEWTON_RM_TOUCH: on by default, =off to ignore it): one finger
@@ -1262,7 +1264,8 @@ WindowThread(void)
 					cleaner.Pen(nowMs());
 					trace.PenEvent(true);
 					HostWindowPenDownFine(x8, y8);
-					if (penLog != nil)
+					penLogging = penLog != nil && !HostPasswordFormOpen();
+					if (penLogging)
 						fprintf(penLog, "%.0f 0 %.3f %.3f\n", Ms(std::chrono::steady_clock::now() - started), x8 / 8.0, y8 / 8.0);
 					OverlayPoint(x8, y8, &penX, &penY);
 					penDownX = penX;
@@ -1278,7 +1281,7 @@ WindowThread(void)
 				{
 					trace.PenEvent(false);
 					HostWindowPenMoveFine(x8, y8);
-					if (penLog != nil)
+					if (penLogging)
 						fprintf(penLog, "%.0f 1 %.3f %.3f\n", Ms(std::chrono::steady_clock::now() - started), x8 / 8.0, y8 / 8.0);
 					if (overlay)
 					{
@@ -1320,7 +1323,7 @@ WindowThread(void)
 				if (gPenDown.load())
 				{
 					HostWindowPenUp();
-					if (penLog != nil)
+					if (penLogging)
 					{
 						fprintf(penLog, "%.0f 2 %.3f %.3f\n", Ms(std::chrono::steady_clock::now() - started), x8 / 8.0, y8 / 8.0);
 						fflush(penLog);

@@ -81,7 +81,8 @@ struct RosettaAreaInfo
 	UByte			fXSpace;			// +0x63
 	UByte			fYSpace;			// +0x64
 	UByte			fLetterSpace;		// +0x65  how far apart the letters are written
-	UByte			fPad66[2];
+	UByte			fPassword;			// +0x66  HOST ONLY (a pad in the ROM): a password is written here (Areas.h, IsPasswordView)
+	UByte			fPad67;
 };
 
 // What `fFlags` says the field expects.  The low bits are the kinds of

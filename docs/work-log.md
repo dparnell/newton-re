@@ -52,6 +52,20 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-19: Passwords kept out of every record of handwriting
+
+- "Log handwriting" gave a written password away in Rosetta's lines, and in
+  the pen's strokes: the Boox's `pen-*.log`, and the reMarkable's, which is
+  kept in every session.  While the mail account's form is open none of them
+  records anything (`host/HostPasswordForm.h`, `docs/host-settings.md`
+  "Passwords").
+- A word read in a password line was also added to the writer's own words
+  (`AutoAdd`), as any unknown word is: the lines are `_noAutoAdd` now.
+- The machine's own reader (the Boox's) is not shown what is written in a
+  password line, or while the form is open (`WritingPassword`,
+  `recognition/RosRecognizer.cpp`; `IsPasswordView`, `recognition/Areas.cpp`);
+  ctest `host.NewtonWordReader`.
+
 ## 2026-12-21: The window's look at a display being drawn in
 
 Newton fell over on the Boox (a signal 0xb in `RenderThread`) as an
@@ -211,6 +225,31 @@ against the pretend module only, not yet on a telephone.
   gray once the pen has rested.  AppLoad sleeps a second after a refresh
   mode, holding up the updates behind it on that connection: the modes go
   over connections of their own (`QTFBPanel::SendSlow`).
+
+## 2026-12-16: The pen log keeps pressure, tilt, hovers and each point's own time
+
+For training handwriting recognisers on the owner's writing,
+the Boox's "Log handwriting" pen file now keeps what the pen reports
+beyond its position, before the owner's handwriting passage is written
+(what is not recorded then cannot be measured later):
+
+- `host/HostPenRecord`: `HostPenSample` (time, pressure, tilt,
+  orientation) on a down or a move, and `HostPenRecordHover`; lines
+  `ms what x y pressure tilt orientation`, what 3 a hover.
+- `host/android/HostWindow.cpp`: each point's time from the motion event
+  (and from its history for batched points - before, a batch's points all
+  had the time it was handled at, a dozen to a millisecond in the Boox logs
+  of 2026-12-12), its pressure, tilt and orientation; the stylus's hovers
+  recorded (not given to the Newton).
+- `host/HostPenReplay.cpp` reads a line at a time, its first four numbers,
+  hovers passed over: a Boox log of 2026-12-12 and a copy with the new
+  fields and 22 hovers added both play as the same 3001 events.
+- `host.PenRecord` tests the new lines.
+
+Found on the way: a MessagePad's tablet gives a 3-bit pressure with every
+sample, which the ROM stores in the stroke and its recognisers drop
+(`recognition/Stroke.cpp`); our hosts give a fixed 3.  NOT YET: the
+reMarkable's `NEWTON_RM_PENLOG` has no pressure (QTFB reports 0 to 100).
 
 ## 2026-12-16: the ROM's calls against ours, function by function
 
