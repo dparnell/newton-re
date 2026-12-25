@@ -197,7 +197,7 @@ TCardEventHandler::IdleProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEvent* /*e
 	Boolean internalVpp = InternalVppIdleOff(false);
 	if (!internalVpp && !vcc && !vpp)
 		return;
-	StartIdle();
+	ResetIdle();
 }
 
 

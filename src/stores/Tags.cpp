@@ -104,7 +104,7 @@ TagsBits::ValidTest(const TagsBits& query, long mode) const
 }
 
 
-// ROM 0x002ac044 (unnamed)
+// ROM 0x002d0dd0 (unnamed)
 // The bits as a binary object of class 'tags (the header and the bitmap).
 static Ref
 MakeTagsBinary(const TagsBits& bits)
@@ -157,7 +157,7 @@ EncodeTags(RefArg tags, RefArg tagOrTags, TagsBits* outBits)
 }
 
 
-// ROM 0x002ac24c (unnamed)
+// ROM 0x002d0fd8 (unnamed)
 // One mode of the tagSpec encoded: the mode's tags (when the spec has
 // the slot) as [mode, bits] appended to the result.  ==> false when a
 // tag of an equal/all mode is not in the soup's tags at all (no entry

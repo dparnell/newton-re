@@ -12,8 +12,11 @@
 
 				On the T-Deck Max the touch panel is another chip with
 				another protocol and three touch keys below the screen
-				(TouchReadMax; docs/host-tdeck-max.md); everything after the
-				report is read is the same.
+				(TouchReadMax; docs/host-tdeck-max.md), and the T-Deck Pro
+				V1.1 has that chip too, without the keys (a CST3530: the
+				CST328 is no longer made).  Both answer at the same
+				address, so a Pro's is asked what it is.  Everything after
+				the report is read is the same.
 
 				Touch: the CST328 (as the device spike read it,
 				docs/host-tdeck-pro.md) reports in the panel's own pixels,
@@ -95,7 +98,8 @@ const int64_t	kPullHoldMs = 300;		// ... held this long without coming down: the
 static std::atomic<unsigned>	gPulls(0);			// the sheet pulled down, not yet asked for
 static std::atomic<bool>		gLocked(false);		// the lock screen up
 static std::atomic<bool>		gKeyLight(true);	// the keyboard's light allowed (HostDeviceSetKeyLight)
-static bool						gTouchTrace = false;	// the Max's reports on the console (HostDeviceTouchTrace)
+static bool						gTouchNew = false;		// the newer touch chip (the Max's, and the Pro V1.1's)
+static bool						gTouchTrace = false;	// its reports on the console (HostDeviceTouchTrace)
 
 // Windows virtual key codes (host/HostKeyboard.cpp maps them to the Newton's)
 enum
@@ -149,15 +153,22 @@ TouchMaxCommand(uint32_t command)
 }
 
 
-static void
+static bool
 TouchMaxStart(void)
 {
 	// (twice: the first wakes the chip's I2C from low power)
 	TouchMaxCommand(0xD0000400);
 	vTaskDelay(pdMS_TO_TICKS(1));
 	TouchMaxCommand(0xD0000400);
-	uint8_t reg[4] = { 0xD0, 0x03, 0x00, 0x00 }, info[50];
-	if (ReadRegister(ADDR_TOUCH, reg, 4, info, sizeof(info)) == ESP_OK)
+	uint8_t reg[4] = { 0xD0, 0x03, 0x00, 0x00 }, info[50] = {};
+	bool answers = ReadRegister(ADDR_TOUCH, reg, 4, info, sizeof(info)) == ESP_OK;
+	// (its kind is 0xCACAxxxx; a Pro's CST328 has no such register)
+	if (!gBoardMax && (!answers || info[3] != 0xCA || info[2] != 0xCA))
+	{
+		printf("newton: no CST3530 (%s %02X%02X%02X%02X)\n", answers ? "answers" : "silent", info[3], info[2], info[1], info[0]);
+		return false;
+	}
+	if (answers)
 		printf("newton: touch chip %02X%02X%02X%02X, firmware %02X%02X%02X%02X, %d x %d, %d keys\n",
 			   info[3], info[2], info[1], info[0], info[35], info[34], info[33], info[32],
 			   info[28] | (info[29] << 8), info[30] | (info[31] << 8), info[27]);
@@ -166,6 +177,17 @@ TouchMaxStart(void)
 	TouchMaxCommand(0xD0000000);		// (LilyGO's normal mode: the three of them)
 	TouchMaxCommand(0xD0000C00);
 	TouchMaxCommand(0xD0000100);
+	return true;
+}
+
+
+static void
+TouchReset(void)
+{
+	HostDeviceBoardSet(kLineTouchReset, false);
+	vTaskDelay(pdMS_TO_TICKS(10));
+	HostDeviceBoardSet(kLineTouchReset, true);
+	vTaskDelay(pdMS_TO_TICKS(100));
 }
 
 
@@ -173,17 +195,14 @@ static void
 TouchStart(void)
 {
 	HostDeviceBoardLineStart(kLineTouchReset);
-	HostDeviceBoardSet(kLineTouchReset, false);
-	vTaskDelay(pdMS_TO_TICKS(10));
-	HostDeviceBoardSet(kLineTouchReset, true);
-	vTaskDelay(pdMS_TO_TICKS(100));
+	TouchReset();
 	gpio_set_direction((gpio_num_t) PIN_TOUCH_INT, GPIO_MODE_INPUT);
 	gpio_set_pull_mode((gpio_num_t) PIN_TOUCH_INT, GPIO_PULLUP_ONLY);
-	if (gBoardMax)
-	{
-		TouchMaxStart();
+	gTouchNew = TouchMaxStart();
+	if (gTouchNew)
 		return;
-	}
+	TouchReset();						// (what was asked of it is no command of a CST328's)
+	printf("newton: the touch chip is taken for a CST328\n");
 	static const uint8_t normal[2] = { 0xD1, 0x09 };		// normal mode
 	Write(ADDR_TOUCH, normal, 2);
 }
@@ -302,7 +321,7 @@ TouchPoll(void)
 	int64_t now = esp_timer_get_time();
 	bool fingerDown = false;
 	long x = 0, y = 0;
-	bool valid = gBoardMax ? TouchReadMax(&fingerDown, &x, &y) : TouchReadPro(&fingerDown, &x, &y);
+	bool valid = gTouchNew ? TouchReadMax(&fingerDown, &x, &y) : TouchReadPro(&fingerDown, &x, &y);
 	if (valid && fingerDown)
 	{
 		if (x >= kPanelWidth) x = kPanelWidth - 1;

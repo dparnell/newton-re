@@ -606,11 +606,6 @@ TStoreObjectWriter::TStoreObjectWriter(RefArg obj, TStoreWrapper* wrapper, PSSId
 		fPrecedents = gPrecedentsForWriting;
 		gPrecedentsForWritingUsed = true;
 	}
-	// DEVIATION: the handlers are made by the ROM's InitExternal before any
-	// store is registered; a host program may write a store object without
-	// InitQueries, so they are made here if need be, as the precedents are
-	if (gHintsHandlers[gDefaultHintsHandlerId] == nil)
-		InitHintsHandlers();
 	else
 	{
 		fPrecedents = new TPrecedentsForWriting;
@@ -621,6 +616,11 @@ TStoreObjectWriter::TStoreObjectWriter(RefArg obj, TStoreWrapper* wrapper, PSSId
 	fDuplicatedLargeBinary = false;
 	fHasLargeBinaries = false;
 	fLargeBinaryIsString = false;
+	// DEVIATION: the handlers are made by the ROM's InitExternal before any
+	// store is registered; a host program may write a store object without
+	// InitQueries, so they are made here if need be, as the precedents are
+	if (gHintsHandlers[gDefaultHintsHandlerId] == nil)
+		InitHintsHandlers();
 }
 
 
@@ -658,9 +658,10 @@ TStoreObjectWriter::Prescan(void)
 	Ref ref = fObject;
 	if (!ISPTR(ref))
 	{
+		// (nil, too, is counted twice over: its byte, and a long's)
 		if (ref == NILREF)
 			fStreamSize += 1;
-		else if (ISCHAR(ref))
+		if (ISCHAR(ref))
 			fStreamSize += 1 + (RCHAR(ref) < 0x100 ? 1 : 2);
 		else
 			fStreamSize += 1 + LongSize((long) NarrowRef(ref, "store object"));	// NEWTON_NS64: the device's word (NarrowRef.h)
@@ -683,7 +684,7 @@ TStoreObjectWriter::Prescan(void)
 		}
 		if (IsSymbol(ref))
 		{
-			fStreamSize += 4;
+			fStreamSize += 5;				// (a tag and three bytes are written: one over)
 			return;
 		}
 		long length = Length(ref);

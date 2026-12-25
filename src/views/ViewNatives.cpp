@@ -380,60 +380,92 @@ FSetPopupX(RefArg rcvr)
 
 
 
+// FilterDialog, for a popup opened over a modal dialog (it is the newt
+// world's: newt/ModalDialogNatives.cpp sets this)
+Ref		(*gFilterDialogProc)(RefArg context) = nil;
+
+
 // ROM 0x001f0624 FDoPopup__FRC6RefVarN41
-// :DoPopup(pickItems, x, y, callbackContext): a popup menu (the ROM's
-// canonicalPopup, a picker) opened over the items at (x, y).  When x is a
-// bounds frame it is used as the popup's box (relative to the receiver
-// view), else x and y are an offset from the view's top-left (the whole
-// screen when there is no view); the picker sizes and places itself.  The
-// receiver view is remembered in the popup's `info` (so its items can
-// reach it), and the callbackContext gets the pick.  Nothing when there
-// are no items or popups are inhibited.  ==> the popup's context.  NOT
-// YET RECONSTRUCTED: the modal case (FFilterDialog).
+// :DoPopup(pickItems, x, y, callbackContext): a popup menu (canonicalPopup,
+// a picker) opened over the items.  Its box, which the picker places
+// itself against (TPickView::SetupForm), is
+//	- x, when it is a bounds frame, relative to the receiver's view;
+//	- the view's own box with its top and left moved by y and x, when y is
+//	  an integer;
+//	- else the view's outer bounds, x when it is an integer giving the
+//	  right edge from the left;
+//	- the point (x, y) of the screen when there is no view.
+// In the first and third the view is remembered in the box's `info`, and
+// the picker goes beside the box, inside the view's window, rather than
+// over it.  The callbackContext gets the pick; true for it makes the popup
+// but does not open it (==> its template).  With no items, or popups
+// inhibited, nothing is opened and the callbackContext is sent its
+// pickCancelledScript.  Over a modal dialog the popup is modal itself.
+// ==> the popup's context.
 Ref
 DoPopupMenu(RefArg rcvr, RefArg pickItems, RefArg x, RefArg y, RefArg callbackContext)
 {
-	if (ISNIL(pickItems) || Length(pickItems) == 0 || gInhibitPopup)
+	if (Length(pickItems) == 0 || gInhibitPopup)
+	{
+		if (!EQRef(callbackContext, TRUEREF))
+		{
+			long defined;
+			GetVariable(callbackContext, RSSYMpickcancelledscript, &defined, 0);
+			if (defined)
+				DoMessage(callbackContext, RSSYMpickcancelledscript, RefVar(NILREF));
+		}
 		return NILREF;
+	}
 	TView* view = GetView(rcvr);
 	Rect box;
-	Boolean haveView = view != nil;
+	Boolean beside = true;				// the view goes into the box's info
 	if (IsFrame(x) && FromObject(x, box))
 	{
-		// a bounds frame, local to the view
-		if (haveView)
+		if (view != nil)
 			OffsetRect(&box, view->viewBounds.left, view->viewBounds.top);
 	}
 	else
 	{
-		long ox = ISINT(x) ? RINT(x) : 0;
-		long oy = ISINT(y) ? RINT(y) : 0;
-		long baseLeft = 0, baseTop = 0;
-		if (haveView)
+		long dh = ISINT(x) ? RVALUE(x) : 0;
+		long dv = 0;
+		if (ISINT(y))
 		{
-			baseLeft = view->viewBounds.left;
-			baseTop = view->viewBounds.top;
+			beside = false;
+			dv = RVALUE(y);
 		}
-		SetRect(&box, baseLeft + ox, baseTop + oy, baseLeft + ox, baseTop + oy);
+		if (view == nil)
+		{
+			beside = false;
+			SetRect(&box, dh, dv, dh, dv);
+		}
+		else
+		{
+			if (beside)
+				view->OuterBounds(&box);
+			else
+				box = view->viewBounds;
+			box.top = (short) (box.top + dv);
+			if (beside && ISINT(x))
+				box.right = (short) (box.left + dh);
+			else
+				box.left = (short) (box.left + dh);
+		}
 	}
-	RefVar templ(Clone(RefVar(Rprotopicker)));		// DEVIATION: the ROM uses canonicalPopup (a scrolling popup wrapper); a plain picker suffices
+	RefVar templ(Clone(RefVar(Rcanonicalpopup)));
 	RefVar boundsFrame(ToObject(box));
-	if (haveView)
+	if (beside)
 		SetFrameSlot(boundsFrame, RSSYMinfo, RefVar(AddressToRef(view)));
 	SetFrameSlot(templ, RSSYMbounds, boundsFrame);
 	SetFrameSlot(templ, RSSYMpickitems, pickItems);
-	// the popup is a top-level view: parented to the receiver's window (the
-	// root view here), so RealOpenX adds it there
-	SetFrameSlot(templ, RSSYM_parent, RefVar(gRootView->fContext));
 	RefVar context;
-	if (NOTNIL(callbackContext))
+	if (!EQRef(callbackContext, TRUEREF))
 	{
 		SetFrameSlot(templ, RSSYMcallbackcontext, callbackContext);
 		context = TView::BuildContext(templ, true);
-		// build the popup under the root (like AddView), then show it -
-		// FOpenX finds the now-built, hidden view and dispatches aeShow
-		BuildView(gRootView, context);
-		FOpenX(context);
+		if (gModalCount == 0 || gFilterDialogProc == nil)
+			FOpenX(context);
+		else
+			gFilterDialogProc(context);
 	}
 	gRecognition.IgnoreClicks(0);
 	return NOTNIL(context) ? (Ref) context : (Ref) templ;

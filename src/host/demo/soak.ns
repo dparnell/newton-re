@@ -254,8 +254,8 @@ soakPrint := func(andThen) begin
 	if not soakPrinter then return call andThen with ();
 	local before := HostIPPJobs();
 	local printNow := func()
-		call soakTapUntil with ("soak: Now or Later", 226, 284, func() call soakShows with (207, 250), func()	// Print
-			call soakTapUntil with ("soak: the job sent", 221, 256, func() not call soakShows with (207, 250), func()	// Now
+		call soakTapUntil with ("soak: Now or Later", 226, 284, func() call soakShows with (246, 275), func()	// Print
+			call soakTapUntil with ("soak: the job sent", 260, 281, func() not call soakShows with (246, 275), func()	// Now
 				call soakWait with ("soak: the job answered", func() HostIPPJobs() > before, andThen, 120)));
 	call soakTapUntil with ("soak: the Action menu", 310, 28, func() call soakShows with (183, 23), func()	// the note's Action button
 		call soakTapUntil with ("soak: the Print slip", 260, 33, func() call soakShows with (45, 134), func()	// Print Note

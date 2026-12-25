@@ -14,6 +14,7 @@
 #include "UserTasks.h"
 #include "NewtonTime.h"
 #include "hal/Timer.h"
+#include "hal/System.h"
 #include "objects.h"
 #include "Frames.h"
 #include "ROMConstants.h"
@@ -28,6 +29,7 @@
 #include "Unicode.h"
 #include "OSErrors.h"
 #include "UserPersistent.h"
+#include "Random.h"
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -35,6 +37,7 @@
 Boolean		gWireRecog = true;						// ROM 0x0c104d2c gWireRecog (1 in the ROM's initialised data)
 InkerCalibrateFlags	gCalibrate;						// ROM 0x0c104d20 gCalibrate
 TInker*		gInker = nil;
+std::atomic<int>	gHostLiveInkPen(0);
 void		(*gInkerCalibrationTargetHook)(short h, short v) = nil;
 Boolean		(*gInkerHostIdleHook)(void) = nil;
 
@@ -89,11 +92,12 @@ TInkerEventHandler::AEHandlerProc(TUMsgToken* /*token*/, ULong* /*size*/, TAEven
 	case kInkerCalibrate:
 		event->fArg = (ULong) inker->Calibrate(event->fArg);
 		// (rand seeded from the free-running timer, ROM 0x0f181800;
-		// host: the system clock)
+		// host: the system clock, through GetMachineRandomSeed as at UserBoot,
+		// so that NEWTON_RANDOM_SEED holds: a boot on a new store calibrates)
 		{
 			Int64 now;
 			GetClock(&now);
-			srand((unsigned) now.lo);
+			NewtonSrand(GetMachineRandomSeed((ULong) now.lo));
 		}
 		SetReply(kInkerReplySize, event);
 		return;
@@ -368,6 +372,7 @@ TInker::IInker(void)
 	TabInitialize(screen.bounds, GetMyPort());
 	fNextPenMode = 2;
 	fCurrentPenMode = 2;
+	gHostLiveInkPen.store(fCurrentPenMode);	// (host)
 	fNewtEvent.fAEventClass = kNewtEventClass;
 	fNewtEvent.fAEventID = 'idle';
 	fNewtEventType = kInkerID;
@@ -413,6 +418,7 @@ void
 TInker::SetCurrentPenMode(UChar mode)
 {
 	fCurrentPenMode = mode;
+	gHostLiveInkPen.store(mode);			// (host)
 }
 
 
@@ -443,6 +449,7 @@ TInker::Convert(void)
 	{
 		fInkMode = 0;
 		fCurrentPenMode = fNextPenMode;
+		gHostLiveInkPen.store(fCurrentPenMode);	// (host)
 		IncInkerIndex(1);
 	}
 	else if (type == kTabletPenUp)

@@ -149,9 +149,14 @@ FindChangedRects(const unsigned char* pixels, unsigned char* shown, long width, 
 				if (memcmp(row + x0, was + x0, (size_t) (x1 - x0)) == 0)
 					continue;
 				long first = x0, last = x1 - 1;
-				while (row[first] == was[first])
+				// (the Newton may be drawing here meanwhile: a pixel changed
+				// back since the memcmp must not leave the loops nothing to
+				// stop at, as it did on the Boox, 2026-12-21)
+				while (first <= last && row[first] == was[first])
 					first++;
-				while (row[last] == was[last])
+				if (first > last)
+					continue;
+				while (last > first && row[last] == was[last])
 					last--;
 				ChangedRect r = { first, y, last + 1, y + 1 };
 				all = ChangedUnion(all, r);

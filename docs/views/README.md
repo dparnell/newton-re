@@ -1405,15 +1405,26 @@ the range through `MakeHilite`.  NOT YET: `AdjustHilites` (moving a
 selection past an edit), `ActivateSelection`'s soft-keyboard shift, the
 container and edit views' hilites.
 
-`DoPopup(pickItems, x, y, callbackContext)` (`FDoPopup` 0x001f2a3c) opens
-a popup menu over the items at a point (or a bounds frame local to the
-receiver view): a picker is built from the template, parented to the root,
-placed and shown; picking an item runs the `callbackContext`'s
-`pickActionScript` and closes the autoclose popup.  DEVIATION: the ROM
-clones `canonicalPopup` (a scrolling-popup wrapper); the reconstruction
-uses a plain `protoPicker` (the scrolling popup, which the ROM opens
-with `FilterDialog`, is NOT YET).  (Tested by `test_Views`: `DoPopup`
-opens a three-item menu and a pick runs the callback.)
+`DoPopup(pickItems, x, y, callbackContext)` (`FDoPopup` 0x001f0624) opens
+`canonicalPopup`, a picker, over the items; picking one runs the
+`callbackContext`'s `pickActionScript` and closes the autoclose popup.
+Where it goes:
+
+- y not an integer (most buttons' `DoPopup(items, nil, nil, self)`), or x a
+  bounds frame: *beside* the view's outer box (the frame's), level with it
+  - to the right, else to the left, inside the view's window when that has
+  a frame and the menu fits there, else on the screen (`AdjustPopupInRect`;
+  the box's `info` names the view).  A Print button wearing the
+  default-button outline is three pixels bigger each way, which is enough
+  to send Now/Later to the right of it instead of the left;
+- x and y integers: from the view's top left moved by them, downwards, or
+  up from the view's bottom when it would run off the screen.
+
+With no items, or popups inhibited, nothing opens and the callback context
+is sent `pickCancelledScript`; with true for the callback context the
+popup's template is answered, not opened; over a modal dialog it opens by
+`FilterDialog`.  The places were checked against the original ROM in
+Einstein (docs/work-log.md 2026-12-17).  Tested by `test_Views`.
 
 
 ### Restyling a range (`ChangeStylesOfRange` 0x00179464)

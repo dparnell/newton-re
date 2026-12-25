@@ -53,3 +53,10 @@ if(Python3_FOUND)
     set_tests_properties(hal.MeshPeers PROPERTIES TIMEOUT 90
                          PASS_REGULAR_EXPRESSION "sent delivered.*from Echo: echo: hello|from Echo: echo: hello.*sent delivered")
 endif()
+
+# the tablet samples' points kept for a host window drawing the pen's line
+# (host/PenSamples.h)
+add_executable(test_PenSamples test_PenSamples.cpp)
+target_include_directories(test_PenSamples PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../host)
+add_test(NAME hal.PenSamples COMMAND test_PenSamples)
+set_tests_properties(hal.PenSamples PROPERTIES TIMEOUT 60 PASS_REGULAR_EXPRESSION "all passed")

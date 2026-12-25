@@ -58,7 +58,7 @@ call walkSetup with ([2, 0, 45, 34, 14, 37], func() begin		// "Daniel"
 	recordNoteBefore := call recordNoteKids with ();
 	call tapAt with (97, 424);										// New
 	call waitFor with ("recordnote: the New menu", func() call recordNoteKids with () > recordNoteBefore, func() begin
-		call tapAt with (130, 407);									// Recording
+		call tapAt with (164, 422);									// Recording
 		call waitFor with ("recordnote: the recorded note", func() call recordNoteSays with ("Ready to record"), func() begin
 			Print("recordnote: a recorded note is on the page");
 			recordNoteRecorder := call recordNoteView with ("soundRecorder");

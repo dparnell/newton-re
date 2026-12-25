@@ -53,7 +53,11 @@ functions each piece cites.
 buffer a record at a time with `Convert` (0x00217a64):
 
 * a pen-down: the stroke takes the next pen size (`SetInkerPenSize` sets
-  it: the "pen modes" are the pen's size, 0 for no ink) and the last point
+  it, an RPC of command 12 + the size, as the ROM sends it - until
+  2026-12-20 the host's never reached the inker, and every stroke's live
+  ink was drawn at the first size, 2, whatever the user chose; ctest
+  `host.NewtonLiveInk` draws at 4 and at 1: the "pen modes" are the pen's
+  size, 0 for no ink) and the last point
   is forgotten - and so are the left and right, but only those, of the
   stroke's inked bounds (a ROM quirk kept);
 * a sample: it becomes the current point, and `DrawInk` (0x0021765c) joins

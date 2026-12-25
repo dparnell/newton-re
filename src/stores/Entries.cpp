@@ -598,8 +598,7 @@ EntryUndoChanges(RefArg entry)
 	if (IsProxyEntry(entry))
 		return ForwardEntryMessage(entry, RSSYMentryundochanges);
 	AbortLargeBinaries(entry);
-	if (IsFaultBlock(entry))
-		FaultBlockSlots(entry)[kFaultBlockObjectSlot] = NILREF;
+	UncacheIfFaultBlock(entry);
 	return NILREF;
 }
 

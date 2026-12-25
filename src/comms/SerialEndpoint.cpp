@@ -546,8 +546,7 @@ TSerialEndpoint::Rcv(CBufferSegment* buf, Size thresh, ULong* flags, TTimeout ti
 
 
 // ROM 0x001da418 WaitForEvent__15TSerialEndpointFUl
-// (HandleEventReply unblocks it.  The ROM goes on to Init a TPseudoSyncState
-// it could not make.)
+// (HandleEventReply unblocks it.)
 NewtonErr
 TSerialEndpoint::WaitForEvent(TTimeout timeOut)
 {
@@ -555,6 +554,8 @@ TSerialEndpoint::WaitForEvent(TTimeout timeOut)
 	if (fEventSync == nil)
 	{
 		fEventSync = new TPseudoSyncState;
+		if (fEventSync == nil)
+			return MemError();
 		NewtonErr err = fEventSync->Init();
 		if (err != noErr)
 			return err;

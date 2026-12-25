@@ -569,6 +569,50 @@ TestInker()
 	InkerLine(Pt(-20, -20), Pt(60, 60), &damaged, pen, &narrow);
 	EXPECT(damaged.left >= 0 && damaged.top >= 0 && damaged.right <= 16 && damaged.bottom <= 16);
 	EXPECT(InkedPixels(&narrow, &inked) > 0);
+
+	// InkerLineSpans hands over exactly the pixels InkerLine inks, with its
+	// damage - in every direction, every pen size, and cut at each edge
+	static const short kEdges[][4] =
+	{
+		{ -20, -20, 60, 60 }, { 60, -5, -9, 50 }, { 30, 70, 31, -3 },
+		{ -4, 10, 70, 12 }, { 62, 62, 63, 63 }, { 0, 0, 0, 0 }, { 100, 100, 120, 90 },
+	};
+	struct Spans { unsigned char* bits; long rows, ordered, lastY; };
+	for (long size = 1; size <= 4; size++)
+		for (long round = 0; round < 2; round++)
+			for (long i = 0; i < (long) (sizeof(kLines) / sizeof(kLines[0]) + sizeof(kEdges) / sizeof(kEdges[0])); i++)
+			{
+				long n = (long) (sizeof(kLines) / sizeof(kLines[0]));
+				const short* line = i < n ? kLines[i] : kEdges[i - n];
+				Point from = Pt(line[0], line[1]), to = Pt(line[2], line[3]);
+				if (round == 1) { Point t = from; from = to; to = t; }
+				Point nib = Pt(size, size);
+				memset(bits, 0, sizeof(bits));
+				Rect fromInker, fromSpans;
+				SetRect(&fromInker, 1, 2, 3, 4);
+				InkerLine(from, to, &fromInker, nib, &pm);
+				Spans spans = { other, 0, 1, -1 };
+				memset(other, 0, sizeof(other));
+				Boolean any = InkerLineSpans(from, to, nib, &pm.bounds, &fromSpans,
+											 [](long y, long a, long b, void* context)
+											 {
+												 Spans* s = (Spans*) context;
+												 s->ordered = s->ordered && y > s->lastY && a < b;
+												 s->lastY = y;
+												 s->rows++;
+												 for (long x = a; x < b; x++)
+													 s->bits[y * kSize + x] = 1;
+											 }, &spans);
+				long same = 1;
+				for (long y = 0; y < kSize; y++)
+					for (long x = 0; x < kSize; x++)
+						same = same && (GetPixel(&pm, x, y) != 0) == (other[y * kSize + x] != 0);
+				EXPECT(same && spans.ordered);
+				if (any)
+					EXPECT(EqualRect(&fromInker, &fromSpans));
+				else
+					EXPECT(spans.rows == 0 && InkedPixels(&pm, &inked) == 0);
+			}
 }
 
 

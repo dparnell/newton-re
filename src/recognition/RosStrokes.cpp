@@ -660,7 +660,8 @@ RosStrokeList*
 StrokePreprocess(RosStroke* stroke, Fixed smoothWeight,
 				Fixed deQuantWeight, Fixed deQuantTolerance, short passes)
 {
-	RosStroke* current = stroke;
+	RosStroke* volatile current = stroke;
+	RosStrokeList* volatile list = nil;
 	newton_try
 	{
 		if (deQuantWeight != 0)
@@ -679,16 +680,19 @@ StrokePreprocess(RosStroke* stroke, Fixed smoothWeight,
 		}
 		if (current == stroke)
 			current = StrokeDuplicate(stroke);
+		RosStroke* one[1];
+		one[0] = current;
+		list = SLCreate(1, one);
 	}
 	newton_catch_all
 	{
+		// what had been made so far goes
+		if (current != stroke)
+			StrokeDestroy(current);
 		rethrow;
 	}
 	end_try;
-
-	RosStroke* one[1];
-	one[0] = current;
-	return SLCreate(1, one);
+	return list;
 }
 
 

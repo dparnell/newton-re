@@ -1311,6 +1311,7 @@ RenderThread(void)
 {
 	pthread_setname_np(pthread_self(), "nt-render");		// (top -H tells it from the tasks)
 	std::vector<unsigned char> shadow((size_t) (gWidth * gHeight), 0);
+	std::vector<unsigned char> rowNow((size_t) (gWidth > gHeight ? gWidth : gHeight));	// (a row, however the display is turned)
 	bool haveShadow = false;
 	int windowVersion = -1, paletteVersion = -1;
 	bool direct = false;
@@ -1374,8 +1375,12 @@ RenderThread(void)
 		bool drawn = gScreenDirty.exchange(false) || full || !haveShadow;
 		for (long y = 0; drawn && y < gHeight; y++)
 		{
-			const unsigned char* now = gPixels + y * gWidth;
+			// (the Newton may be drawing in the row meanwhile: a copy is
+			// looked at, or a pixel changed back after the memcmp left the
+			// two loops nothing to stop at - a crash on the Boox, 2026-12-21)
+			const unsigned char* now = rowNow.data();
 			unsigned char* was = shadow.data() + y * gWidth;
+			memcpy(rowNow.data(), gPixels + y * gWidth, (size_t) gWidth);
 			if (memcmp(was, now, (size_t) gWidth) == 0)
 				continue;
 			long first = 0, last = gWidth - 1;

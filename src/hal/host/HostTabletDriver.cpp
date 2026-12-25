@@ -49,6 +49,7 @@
 #include "OSErrors.h"
 #include "Screen.h"
 #include "Ports.h"
+#include "PenSamples.h"
 
 #include <atomic>
 #include <math.h>
@@ -119,6 +120,10 @@ static std::atomic<bool>	gTapDown(false);
 static std::atomic<ULong>	gTapReads(0);		// the pen-down samples the calibration screen must read before it lifts (0: none)
 static ULong				gTapReadsAtDown;
 static Int64				gTapGiveUpAt;
+
+// the samples' points kept for HostTabletNextSample (PenSamples.h)
+static THostPenSamples		gPenSamples;
+static std::atomic<bool>	gKeepSamples(false);
 
 // the calibration screen's targets (TInker::GetRawPoint tells them)
 static std::atomic<bool>	gAutoCalibrate(false);
@@ -412,6 +417,7 @@ TMainTabletDriver::Sample(void)
 	{
 		TBCInsertTabletSample(kTabletPenDown, Now());
 		fPenInBuffer = true;
+		gPenSamples.Break();
 		fState = kTabletStatePenDown;
 		TBCWakeUpInkerFromInterrupt(0);
 	}
@@ -419,7 +425,15 @@ TMainTabletDriver::Sample(void)
 	{
 		long rawX, rawY;
 		RawReading(gRawX.load(), gRawY.load(), &rawX, &rawY);
-		TBCInsertTabletSample(Convert(rawX, rawY), 0);
+		ULong word = Convert(rawX, rawY);
+		TBCInsertTabletSample(word, 0);
+		if (gKeepSamples.load(std::memory_order_relaxed))
+		{
+			if (fDoingCalibration)
+				gPenSamples.Break();			// (the word is the raw pair: no point)
+			else
+				gPenSamples.Put((ULong32) word);
+		}
 	}
 	if (!gRawDown.load() && fPenInBuffer)
 	{
@@ -485,6 +499,43 @@ HostTabletRawPenMoveFine(long x8, long y8)
 	HostNoteUserActivity();
 	gRawX.store(x8);
 	gRawY.store(y8);
+}
+
+
+void
+HostTabletCalibrated8(long x8, long y8, long* cx8, long* cy8)
+{
+	*cx8 = x8;
+	*cy8 = y8;
+	TMainTabletDriver* driver = gHostTabletDriver;
+	if (driver == nil || driver->fDoingCalibration)
+		return;
+	long rawX, rawY;
+	RawReading(x8, y8, &rawX, &rawY);
+	// (Convert's sums, in 16.16 pixels; read from another thread, the
+	// calibration at worst one Align Pen old)
+	double x = ((double) driver->fCalibration.fXScale * (double) rawX + (double) driver->fCalibration.fXOffset) / 65536.0;
+	double y = ((double) driver->fCalibration.fYScale * (double) rawY + (double) driver->fCalibration.fYOffset) / 65536.0;
+	*cx8 = lround(x * 8);
+	*cy8 = lround(y * 8);
+}
+
+
+void
+HostTabletKeepSamples(void)
+{
+	gKeepSamples.store(true);
+}
+
+
+Boolean
+HostTabletNextSample(long* x8, long* y8, Boolean* starts)
+{
+	bool s;
+	if (!gPenSamples.Get(x8, y8, &s))
+		return false;
+	*starts = s;
+	return true;
 }
 
 

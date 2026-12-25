@@ -62,6 +62,8 @@
 #endif
 #ifndef __LIVEINKER_H
 #include "LiveInker.h"
+
+#include <atomic>
 #endif
 
 #define kInkerID				'inkr'
@@ -193,6 +195,10 @@ struct InkerCalibrateFlags
 extern InkerCalibrateFlags	gCalibrate;		// ROM 0x0c104d20 gCalibrate
 
 extern TInker*		gInker;				// (host: the ROM finds it as the inker task's globals)
+// (host) fCurrentPenMode as the inker last set it, for a host thread that
+// draws the pen's line as the live ink is drawn (the reMarkable's pen
+// overlay): read safely while the inker task runs
+extern std::atomic<int>	gHostLiveInkPen;
 
 void	StartInker(TUPort* newtPort);								// ROM 0x00218ea0 StartInker__FP6TUPort - the 'inkr world started
 void	InsertArmisticeSamples(void);								// ROM 0x00217fb0 InsertArmisticeSamples__Fv

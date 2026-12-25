@@ -473,11 +473,11 @@ TStoreWrapper::Abort(void)
 
 // ROM 0x00354a9c GetStoreSizes__13TStoreWrapperFPlT1
 // (after a collection, so that unreferenced entries are gone)
-void
+NewtonErr
 TStoreWrapper::GetStoreSizes(long* totalSize, long* usedSize)
 {
 	GC();
-	fStore->GetStoreSizes(totalSize, usedSize);
+	return fStore->GetStoreSizes(totalSize, usedSize);
 }
 
 
@@ -767,26 +767,29 @@ TStoreWrapper::CopySymbol(long reference, TStoreWrapper* from)
 // ROM 0x00351f48 ReadStoreRootData__FP6TStoreUlP13StoreRootDataPl
 // The root object (rootId 0: the store's) read into data: *size becomes
 // its size (-1 when it cannot be read); an old 0x14-byte root has fExtra 0.
-void
+// ==> the store's error, or kNSErrUnknownStoreVersion when the object is
+// too short to be a root (an empty one's, too: *size says which).
+NewtonErr
 ReadStoreRootData(TStore* store, PSSId rootId, StoreRootData* data, long* size)
 {
 	long localSize;
 	if (size == nil)
 		size = &localSize;
 	*size = -1;
-	if (rootId == 0 && store->GetRootId(&rootId) != noErr)
-		return;
-	if (store->GetObjectSize(rootId, size) != noErr)
-		return;
-	if (*size < kStoreRootDataSize)
-		return;
+	NewtonErr err;
+	if (rootId == 0 && (err = store->GetRootId(&rootId)) != noErr)
+		return err;
+	if ((err = store->GetObjectSize(rootId, size)) != noErr)
+		return err;
+	if ((ULong) *size < (ULong) kStoreRootDataSize)
+		return kNSErrUnknownStoreVersion;
 	if (*size < (long) sizeof(StoreRootData))
 		data->fExtra = 0;
 	else
 		*size = sizeof(StoreRootData);
 	char bytes[sizeof(StoreRootData)];
-	if (store->Read(rootId, 0, bytes, *size) != noErr)
-		return;
+	if ((err = store->Read(rootId, 0, bytes, *size)) != noErr)
+		return err;
 	data->fSignature = GetBigEndianWord(bytes);
 	data->fVersion = (Long32) GetBigEndianWord(bytes + 4);
 	data->fMapTableId = GetBigEndianWord(bytes + 8);
@@ -794,6 +797,7 @@ ReadStoreRootData(TStore* store, PSSId rootId, StoreRootData* data, long* size)
 	data->fRootFrameId = GetBigEndianWord(bytes + 16);
 	if (*size >= (long) sizeof(StoreRootData))
 		data->fExtra = GetBigEndianWord(bytes + 20);
+	return noErr;
 }
 
 
