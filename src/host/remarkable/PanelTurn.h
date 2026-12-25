@@ -80,6 +80,20 @@ struct PanelTurn
 		}
 	}
 
+	// a display point in eighths of a pixel: the image's (Point8 undone)
+	void	ImagePoint8(long x8, long y8, long* X, long* Y) const
+	{
+		long w = width * scale, h = height * scale;
+		switch (quarters & 3)
+		{
+		default:
+		case 0:	*X = x8 * scale / 8;					*Y = y8 * scale / 8;					break;
+		case 1:	*Y = x8 * scale / 8;					*X = h - 1 - y8 * scale / 8;			break;
+		case 2:	*X = w - 1 - x8 * scale / 8;			*Y = h - 1 - y8 * scale / 8;			break;
+		case 3:	*Y = w - 1 - x8 * scale / 8;			*X = y8 * scale / 8;					break;
+		}
+	}
+
 	// an image point (X, Y): the display's, in eighths of a display pixel
 	void	Point8(long X, long Y, long* x8, long* y8) const
 	{

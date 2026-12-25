@@ -91,5 +91,12 @@ Boolean	QDSlowBlitter(void);
 void	InkerLine(const Point from, const Point to, Rect* damaged, const Point pen);	// ROM 0x002f7c3c InkerLine__FC5PointT1P4RectT1
 void	InkerLine(const Point from, const Point to, Rect* damaged, const Point pen,
 				  const PixelMap* map);		// ROM 0x002f7c64 InkerLine__FC5PointT1P4RectT1PC8PixelMap
+// The pixels InkerLine inks within bounds, row by row - each row's run
+// [a, b) handed to span - without a map; `damaged` as InkerLine's.  For a
+// host that draws the pen's line itself ahead of the Newton's ink (the
+// reMarkable's pen overlay): the same pixels, so the ink then adds nothing.
+// ==> false when the line is off bounds (nothing handed over).
+Boolean	InkerLineSpans(const Point from, const Point to, const Point pen, const Rect* bounds, Rect* damaged,
+					   void (*span)(long y, long a, long b, void* context), void* context);
 
 #endif	/* __DRAW_H */

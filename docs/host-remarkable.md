@@ -544,7 +544,38 @@ What changed (`src/host/remarkable/HostWindow.cpp`):
   rather than the inker's 50 ms; the Newton's ink lands on top of it.  A
   tap draws nothing (only after two display pixels of movement); whatever
   the Newton did not ink - a drag across a button - is put back from its
-  display `NEWTON_RM_OVERLAY_HOLD` ms (400) after the pen lifts.
+  display `NEWTON_RM_OVERLAY_HOLD` ms (400) after the pen lifts.  Its
+  points go through the store's pen calibration (Align Pen) as the tablet
+  driver's samples do (`HostTabletCalibrated8`, then
+  `PanelTurn::ImagePoint8` back to the image): drawn at the pen's raw
+  place, with the Move's store calibrated about 1% narrower than the
+  factory's, the overlay and the Newton's ink matched at the left edge and
+  lay ~10 of the Move's dots apart at the right, the overlay staying until
+  the writing was tidied - every stroke drawn twice there (found and fixed
+  2026-12-18; Newton's own picture, `kill -USR2`, was clean).
+  Since 2026-12-20 the line is drawn from the Newton's own samples
+  (`HostTabletNextSample`), not from each pen event: the Move's pen sends
+  four or five events to each of the Newton's 80 samples a second, and on a
+  quick, tight curve (the bottom of an e) the ink's straight pieces from
+  sample to sample cut across where the events' line went round - up to
+  2.25 display pixels apart, two lines with a gap until the writing was
+  tidied (seen on the glass with `kill -USR2`'s `panel-N-glass.pgm`).  The
+  line is now the ink's own, at most a sample's interval (12.5 ms) behind
+  the pen, and a lift too short for a sample to see (the Move's pen makes
+  some of 0-10 ms) is no break in it, as it is none in the ink.  A tap
+  still draws nothing: the pen's events decide whether the line is wanted.
+  And it is drawn as the ink is, pixel for pixel: the samples rounded as
+  the inker rounds them, joined by the inker's own line
+  (`InkerLineSpans`, which `InkerLine` uses) with the live ink's pen size
+  (nothing while it is 0: the stroke world has had the inker stop inking
+  the stroke, `InkerOff`), each pass of the window one update.  The Newton's ink then
+  finds every pixel already on the glass and is not sent (`PaintInk`
+  answers what went darker).  Sent anyway, a pixel or two wider than the
+  line, its update came over the line's while that was still under way on
+  the panel and left the dots at its edge paler: a line, a gap, a line
+  until the writing was tidied (2026-12-20: gone with
+  `NEWTON_RM_PEN_OVERLAY=0`; holding the ink 200 ms instead showed every
+  letter thicken after it was written).
 - **rmkit's pen** works: rmkit leaves `eraser` at -1 until a rubber or
   side-button event, so `eraser == 0` never held and no pen ever went
   down; and rmkit's reMarkable build turns the digitiser's axes for the
@@ -633,7 +664,11 @@ The window traces itself for this (`run.sh` turns both on):
   `NEWTON_RM_FRAME` (33).
 - `kill -USR2 <newton's pid>` writes the display as it is to
   `$NEWTON_RM_SNAPDIR/panel-N.pgm` (`/home/root/newton-data/`): what newton
-  handed the panel.
+  handed the panel; and, since 2026-12-20, `panel-N-glass.pgm`, the panel's
+  own image at its size (954 x 1692 on the Move at scale 3): what is on the
+  glass, the pen's line and the ink held while writing included - a
+  screenshot of the tablet, taken from the desk while someone writes
+  (`kill -USR2` in a loop over ssh).
 - A NewtonScript file at `/home/root/newton-data/script.ns` is run at boot
   (`--script`), for tests that need no hand.
 
@@ -1097,7 +1132,7 @@ strips had not: there the ink lay still for 1.5 s and went in one update.  The
 Newton draws its own ink over the window's line 50 ms behind, which took away
 the line's edges in the pen's waveform, and it takes recognised words away
 while the next is being written.  Now, from a stroke's beginning until the pen
-has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 1500 ms),
+has rested ("Writing tidied" on the Screen page, `NEWTON_RM_INK_REST`, 500 ms; 1500 until 2026-12-20),
 the glass is only added to (`PaintInk`); what the Newton takes away is held,
 and all of it goes out at the end in one update in the quality waveform.  A
 window opened over the writing, or something dragged by the pen, does not wait;
@@ -1131,6 +1166,13 @@ against the Newton's display at the end of its run.
   Newton's own is there, and the type folio).
 - `tools/remarkable/epaperstub.py` runs it on another host, with a stand-in
   for the library and the input devices: a tap, a stroke and the power button.
+  It passes when newton ends by itself, the glass is the Newton's display at
+  the end, and the pen's line put the Newton's ink there first (the ink not
+  sent again: "a line, a gap, a line", 2026-12-20).  ctest
+  `host.RemarkableEpaperStub` runs it in a build made with
+  `-DNEWTON_HOST_WINDOW=remarkable` for the computer itself (`build/rmhost`:
+  configured with the system's clang, `-DCMAKE_CXX_FLAGS="-isystem ..."` for
+  OpenSSL's headers where they are not installed).
 
 ## Battery life (2026-11-02)
 

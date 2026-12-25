@@ -52,6 +52,75 @@ bugs and ROM bugs found on the way.
 - The T-Deck's console still has the old behaviour: its lines are run by the
   newt task, which a break loop holds (`host/esp32/main/newtonmain.cpp`).
 
+## 2026-12-21: A tap on the button bar's arrow scrolls once
+
+On the reMarkable Move a tap on the button bar's down arrow sometimes sent
+Notes past two notes into the last one's paper.  The Move's pictures (the
+Newton's own and the glass's) agreed, and a trace of each tap and scroll
+showed one tap of a tenth of a second making 14 scrolls.  The arrows are protoExtrasControlButtons, whose
+viewClickScript sends buttonPressedScript (PostCommand aeScrollDown) again and
+again until the pen lifts, with no pause: the SA-110 took long enough over a
+turn that a tap scrolled once, the host does a turn in well under a
+millisecond.  Paced now as abstractArrow's repeat already was (DEVIATION):
+once at once, again after 20 ticks, then every 6 while held.  ctest
+`host.NewtonButtonBarArrow` (`demo/buttonbararrow.ns`) taps it through the
+window's pen for 150 ms and wants one note further; unpaced it went two.
+On the way: "the line across the page does not make a note" was lines drawn
+in an empty note, which make another empty note that looks the same (the
+notes' times showed every line had made one).
+
+## 2026-12-20: The Move's pen line drawn as the Newton's ink
+
+Writing on the reMarkable Move showed "a line, a gap, a line" until the
+writing was tidied, anywhere on the screen.  Found with a new snapshot of the
+glass itself (`kill -USR2` also writes `panel-N-glass.pgm`, the panel's
+image) taken twice a second while the owner wrote, and the pen log: the pen
+line the window draws ahead of the Newton's ink followed every pen event,
+four or five to each of the Newton's 80 samples a second, one pixel wide,
+where the ink cuts a quick curve with straight pieces from sample to sample
+and is wider; and the ink's update over the line's, still under way on the
+panel, left the dots at its edge paler.  With the line off
+(`NEWTON_RM_PEN_OVERLAY=0`) the gaps were gone; holding the ink back 200 ms
+showed every letter thicken after it was written (taken out again).  Now the
+line is the live ink itself: the tablet driver keeps its samples' points
+(`HostTabletKeepSamples`, `HostTabletNextSample`), the window rounds them as
+the inker does and joins them with the inker's own line (`InkerLineSpans`,
+which `InkerLine` now uses) at the live ink's pen size (none at 0: a button,
+a slider), and the Newton's ink then finds every pixel already on the glass
+and is not sent (`PaintInk` answers what went darker).  A lift too short for
+a sample to see is no break in the line, as in the ink.  `epaperstub.py`:
+all 26 ink updates already on the glass; on the Move 1,422 in a session, and
+the owner saw no gaps and no thickening.  Tests: `qd.Draw`, the pen and ink
+ctests.  Then, checked against the code rules: the samples' ring is
+`hal/host/PenSamples.h` with its own ctest (`hal.PenSamples`), the pen size
+is read through an atomic (`gHostLiveInkPen`) instead of the inker task's
+field from the window's thread, `InkerLine` cuts its box once, and a pass
+of the window sends its line as one update.
+
+## 2026-12-20: The Move's writing tidied after half a second
+
+"Writing tidied" (the reMarkable's pen rest before what was written goes out
+in the quality waveform, `NEWTON_RM_INK_REST`) is half a second by default,
+not 1.5 s: tried at 0.5 s on the Move, the ink cleared sooner after the pen
+stopped, and the owner preferred it.
+
+## 2026-12-18: The pen overlay follows the pen calibration
+
+- On the Move the live ink thickened towards the right of the screen
+  into two lines with a gap, in every application, until the writing was
+  tidied (recognised, turned to ink text, or a sketch's pause).  Newton's
+  own picture (`kill -USR2 <newton>`: panel-N.pgm, once a second while the
+  owner wrote) was clean, so the second line was the pen overlay's: drawn
+  from the pen's raw place, while the Newton's ink goes through the pen
+  calibration, which on the Move's store scales x about 1% below the
+  factory's (16197 against 16384).
+- `HostTabletCalibrated8` (hal/host/HostTablet.h) applies the driver's
+  calibration to a window point, the shim `HostWindowCalibrated8` gives it
+  to the window, and the overlay's points go through it and the new
+  `PanelTurn::ImagePoint8` (Point8 undone; host.PanelTurn checks the round
+  trip for every pixel and turn).  The owner: "single line now, no
+  doubling".
+
 ## 2026-12-20: The ink drawn at the size the user chose
 
 `SetInkerPenSize` (the pen size in Prefs, and at boot) only remembered the
