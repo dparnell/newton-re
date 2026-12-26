@@ -634,7 +634,7 @@ BooxGiveUp(void)
 	LOG("the handwriting service does not answer: not asked for 30 seconds");
 }
 
-static const SWordReader kBooxReader = { "Boox", "Use Boox handwriting engine", BooxUse, BooxAsk, BooxAnswer, BooxGiveUp };
+static const SWordReader kBooxReader = { "Boox", "Use Boox handwriting engine", BooxUse, BooxAsk, BooxAnswer, BooxGiveUp, false };
 
 const SWordReader*
 HostBooxReader(void)

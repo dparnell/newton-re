@@ -21,8 +21,10 @@ Read(const char* json)
 	return s;
 }
 
-static int		gUsed = -1;
+static int		gUsed = 0;
 static void		Use(bool on)	{ gUsed = on; }
+static int		gInkUsed = 0;
+static void		UseInk(bool on)	{ gInkUsed = on; }
 
 int
 main()
@@ -79,17 +81,46 @@ main()
 	}
 	answer.fCount = 0;
 	EXPECT(!ReaderWordRescues(&answer));
+	EXPECT(!ReaderWordRescuesSurely(&answer));
+	// ... with "Rosetta + Ink" a longer word, and one our reader is fairly sure of
+	static const struct { const char* word; float chance; bool rescues; } kSure[] = {
+		{ "evening", -2.4f, true }, { "well.", -4, true }, { "well.", -4.1f, false }, { "don't", 3, true },
+		{ "the", 3, false }, { "Newton", -6.4f, false }, { "1234", 3, false }, { "a(sort", 3, false } };
+	answer.fCount = 1;
+	for (const auto& r : kSure)
+	{
+		strcpy(answer.fWords[0], r.word);
+		answer.fChances[0] = r.chance;
+		EXPECT(ReaderWordRescuesSurely(&answer) == r.rescues);
+	}
+	EXPECT(!RescuingInk());					// off until turned on
+	RescueInk(true);
+	EXPECT(RescuingInk());
+	RescueInk(false);
 
-	// on and off
-	static const SWordReader reader = { "x", "X", Use, nullptr, nullptr, nullptr };
-	UseHostWordReader(true);
-	EXPECT(!UsingHostWordReader());			// there is none
-	UseHostWordReader(false);
-	SetHostWordReader(&reader);
-	UseHostWordReader(true);
-	EXPECT(UsingHostWordReader() && gUsed == 1);
-	UseHostWordReader(false);
-	EXPECT(!UsingHostWordReader() && gUsed == 0);
+	// each reader is on while it is used or compared, and turned once
+	static const SWordReader host = { "x", "X", Use, nullptr, nullptr, nullptr, false };
+	static const SWordReader ink = { "i", "I", UseInk, nullptr, nullptr, nullptr, true };
+	UseWordsBy(kWordsByHost);
+	EXPECT(WordsBy() == kWordsByRosetta);	// there is none
+	SetHostWordReader(&host);
+	SetInkWordReader(&ink);
+	UseWordsBy(kWordsByHost);
+	EXPECT(WordsBy() == kWordsByHost && gUsed == 1 && gInkUsed == 0);
+	CompareWordReaders(true);
+	EXPECT(ComparingWordReaders() && gUsed == 1 && gInkUsed == 1);
+	UseWordsBy(kWordsByInkReader);
+	EXPECT(WordsBy() == kWordsByInkReader && gUsed == 1 && gInkUsed == 1);
+	CompareWordReaders(false);
+	EXPECT(gUsed == 0 && gInkUsed == 1);
+	EXPECT(!CanReadWordsBy(kWordsByBoth));	// (no counts to choose by)
+	UseWordsBy(kWordsByBoth);
+	EXPECT(WordsBy() == kWordsByRosetta && gInkUsed == 0);
+	UseWordsBy(99);
+	EXPECT(WordsBy() == kWordsByRosetta);
+	UseWordsBy(kWordsByHost);
+	SetHostWordReader(nullptr);
+	EXPECT(WordsBy() == kWordsByRosetta && gUsed == 0);
 
 	printf(failures == 0 ? "test_WordReader: all passed\n" : "test_WordReader: FAILED\n");
 	return failures != 0;

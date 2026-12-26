@@ -26,6 +26,7 @@
 #include "Hilites.h"
 #include "DataView.h"
 #include "ParagraphView.h"
+#include "WordChooser.h"
 #include "RootView.h"
 #include "Application.h"
 #include "RichString.h"
@@ -2786,9 +2787,13 @@ TEditView::HandleWord(UniChar* text, ULong length, Rect& box, Rect& room,
 					Boolean addSpace = !IsMidWordLetterInsertion((TParagraphView*) key, unit);
 					SetFrameSlot(spec, RSSYMinsertitems, wordInfo);
 					SetFrameSlot(spec, RSSYMaddspace, RefVar(addSpace ? TRUEREF : NILREF));
-					InsertItemsAtCaret(spec);
+					Boolean taken = InsertItemsAtCaret(spec);
 					if (RomBugFixed())
+					{
 						best = key;
+						if (taken && outOffset != nil)		// (SuggestWordBefore's)
+							*outOffset = RINT(RefVar(GetFrameSlot(spec, RSSYMinsertoffset)));
+					}
 				}
 				else
 				{
@@ -2884,9 +2889,18 @@ TEditView::HandleWordUnit(TUnitPublic* unit)
 	HLock(word);
 	UniChar* text = (UniChar*) *word;
 	ULong length = Ustrlen(text);
-	long offset;
+	long offset = 0;
 	RefVar info;
 	TView* view = HandleWord(text, length, box, box, unit, info, &offset);
+	// HOST ONLY (WordChooser.h): the word before may be doubted now
+	if (view != nil && RomBugFixed() && UsingSecondThoughts())
+	{
+		TView* textView = ((TDataView*) view)->GetTextView();
+		if (textView != nil && textView->DerivedFrom(clParagraphView))
+			((TParagraphView*) textView)->SuggestWordBefore(offset, text);
+	}
+	if (view != nil)
+		HostLearnSettledWords();		// HOST ONLY (WordReader.h)
 	HUnlock(word);
 	DisposHandle(word);
 	return view != nil;

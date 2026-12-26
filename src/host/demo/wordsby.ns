@@ -1,0 +1,137 @@
+// Who reads the words, for experiments ("Words read by" and "Compare the
+// readers" in the Developer panel: recognition/WordReader.h,
+// host/HostWordEngines.ns): ctest host.NewtonWordsBy.
+//
+//   NEWTON_INKREADER=<folder> NEWTON_TEST_WORDREADER=boox NEWTON_TRACE_ROSETTA=1 \
+//       build/host/host/newton --display 320x480 --headless 200 --script src/host/demo/wordsby.ns
+//
+// The panel's choices, "Rosetta + Ink" chosen and the readers
+// compared: "to" is chosen among Rosetta's readings and ours, and the other
+// reader's "boox" is logged beside them ("reader: ..." on the standard
+// error).  "not" in a password's line is shown to no reader, and not named in
+// the next word's line.  Then the ink reader's own word is written.
+// Needs the ink reader's files: recognition.InkReader makes small ones.
+//
+// Prints "wordsby: <step>: ok" or "FAILED", and "wordsby: done, N failed".
+
+HostInclude("common.ns");			// tapAt, waitFor, walkSetup
+HostInclude("walkhelpers.ns");		// findView
+HostInclude("apphelpers.ns");		// tapCentre, tapPrefsItem
+HostInclude("penhelpers.ns");		// penWriteWord
+
+brFailures := 0;
+brSlip := nil;
+
+brCheck := func(what, ok)
+  begin
+    if not ok then brFailures := brFailures + 1;
+    Print("wordsby: " & what & (if ok then ": ok" else ": FAILED"));
+  end;
+
+brPrefsIcon := func() if GetRoot().extrasDrawer.viewCObject then
+  call findView with (GetRoot().extrasDrawer, func(v) v.target and v.target.fentry
+    and v.target.fentry.app = 'preferenceRoll);
+
+brPicker := func() call findView with (GetRoot(), func(v) v.wordsByPicker and v.viewCObject);
+
+brChoose := func(done) begin
+  call tapAt with (20, 460);				// Extras
+  call waitFor with ("wordsby: the Prefs icon", func() call brPrefsIcon with (), func() begin
+    call tapCentre with (call brPrefsIcon with ());
+    call waitFor with ("wordsby: Prefs", func() GetRoot().preferenceRoll.viewCObject, func() begin
+      call tapPrefsItem with (GetGlobalVar('|HostDeveloper:host|).readersPanel.overview);
+      call waitFor with ("wordsby: the panel", func() call brPicker with (), func() begin
+        local picker := call brPicker with ();
+        local names := "";
+        foreach c in picker.labelCommands do names := names & c.item & ";";
+        call brCheck with ("the choices", StrEqual(names, "Rosetta;Rosetta + Ink;Ink Reader;MyScript;"));
+        call brCheck with ("Rosetta at first", HostWordsBy() = 0 and StrEqual(picker.entryLine.text, "Rosetta"));
+        picker:pickActionScript(3);
+        call brCheck with ("the machine's is the slip's checkbox", HostWordsBy() = 3 and userConfiguration.hostWordReader);
+        picker:pickActionScript(1);
+        call brCheck with ("both", HostWordsBy() = 1 and userConfiguration.hostWordsBy = 1 and not userConfiguration.hostWordReader);
+        local box := call findView with (GetRoot(), func(v) v.compareSwitch and v.viewCObject);
+        local edges := box:Parent():GlobalBox();
+        local second := call findView with (GetRoot(), func(v) v.secondSwitch and v.viewCObject);
+        call brCheck with ("the word before's line", second and not second.viewValue
+          and second:GlobalBox().top >= box:GlobalBox().bottom and second:GlobalBox().bottom <= edges.bottom);
+        second:ToggleCheck();
+        call brCheck with ("the word before's switched on", userConfiguration.hostSecondThoughts);
+        second:ToggleCheck();
+        call brCheck with ("... and off", not userConfiguration.hostSecondThoughts);
+        local rescue := call findView with (GetRoot(), func(v) v.rescueSwitch and v.viewCObject);
+        call brCheck with ("the ink words' line", rescue and not rescue.viewValue
+          and rescue:GlobalBox().top >= second:GlobalBox().bottom and rescue:GlobalBox().bottom <= edges.bottom);
+        rescue:ToggleCheck();
+        call brCheck with ("the ink words' switched on", userConfiguration.hostRescueInk);
+        rescue:ToggleCheck();
+        call brCheck with ("... and off", not userConfiguration.hostRescueInk);
+        call brCheck with ("the lines in the panel", box:GlobalBox().bottom <= edges.bottom and picker:GlobalBox().bottom <= box:GlobalBox().top);
+        call tapCentre with (box);
+        call waitFor with ("wordsby: compared", func() HostComparingReaders(), func() begin
+          ScreenSnapshot("build/wordsby-panel.pgm");
+          GetRoot().preferenceRoll:Close();
+          call waitFor with ("wordsby: Prefs closed", func() not GetRoot().preferenceRoll.viewCObject, done, 30);
+        end, 30);
+      end, 30);
+    end, 30);
+  end, 30);
+end;
+
+// how many times the word is on the Notepad
+brCount := func(v, word) begin
+  local n := 0;
+  if BAnd(v.viewClass, 0xFFFF) = 81 and IsString(v.text) then begin
+    local at := StrPos(v.text, word, 0);
+    while at do begin
+      n := n + 1;
+      at := StrPos(v.text, word, at + StrLen(word));
+    end;
+  end;
+  foreach child in v:ChildViewFrames() do n := n + call brCount with (child, word);
+  n;
+end;
+
+brPassword := func(done) begin
+  brSlip := BuildContext({_proto: @179, viewBounds: {left: 20, top: 250, right: 300, bottom: 400}, viewJustify: 0,	// protoFloatNGo
+    stepChildren: [{_proto: @189, label: "Password", viewBounds: {left: 8, top: 20, right: 270, bottom: 60},	// protoLabelInputLine
+      viewJustify: 0, passwordLine: true, role: 'brLine}]});
+  HostPasswordForm(true);
+  brSlip:Open();
+  local line;
+  foreach child in brSlip:ChildViewFrames() do if child.role = 'brLine then line := child.entryLine;
+  local box := line:GlobalBox();
+  call penWriteWord with ("not", box.left + 10, box.bottom - 6);
+  IdleStrokes();
+  call waitFor with ("wordsby: the password read", func() StrFilled(line.text), done, 30);
+end;
+
+call walkSetup with ([2, 0, 45, 34, 14, 37], func()		// "Daniel" in ADB key codes
+  call brChoose with (func() begin
+    call penWriteWord with ("to", 60, 200);
+    IdleStrokes();
+    call waitFor with ("wordsby: the word", func() call brCount with (GetRoot(), "to") >= 1, func()
+      call brPassword with (func() begin
+        // the next word's line may not say what the password was
+        brSlip:Close();
+        HostPasswordForm(nil);
+        call penWriteWord with ("to", 60, 260);
+        IdleStrokes();
+        call waitFor with ("wordsby: a word after it", func() call brCount with (GetRoot(), "to") >= 2, func() begin
+          HostUseWordsBy(3);
+          call penWriteWord with ("to", 60, 320);
+          IdleStrokes();
+          call waitFor with ("wordsby: the machine's word", func() call brCount with (GetRoot(), "boox") = 1, func() begin
+            HostCompareReaders(nil);
+            HostUseWordsBy(2);
+            call penWriteWord with ("to", 60, 380);
+            IdleStrokes();
+            call waitFor with ("wordsby: the ink reader's word", func() call brCount with (GetRoot(), "ooo") = 1
+                or call brCount with (GetRoot(), "to") >= 3, func() begin
+              Print("wordsby: done, " & NumberStr(brFailures) & " failed");
+              HostQuit();
+            end, 30);
+          end, 30);
+        end, 30);
+      end), 30);
+  end));

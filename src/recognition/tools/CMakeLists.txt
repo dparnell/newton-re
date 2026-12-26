@@ -23,3 +23,10 @@ if(Python3_FOUND)
                      $<TARGET_FILE:test_Reading> $<TARGET_FILE:rosettacalls> ${NEWTON_ROM_BUILD_DIR})
     set_tests_properties(tools.RosettaCalls PROPERTIES PASS_REGULAR_EXPRESSION "test_rosettacalls: all passed")
 endif()
+
+# readink: our own handwriting reader on files of strokes - its answers and
+# how long each took (docs/recognition/ink-reader.md)
+if(NEWTON_INKREADER)
+    add_executable(readink ${INKREADER_ROOT}/full/readink.cpp)
+    target_link_libraries(readink PRIVATE inkreader_full)
+endif()

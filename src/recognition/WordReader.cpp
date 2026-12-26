@@ -5,45 +5,94 @@
 */
 
 #include "WordReader.h"
+#include "WordChooser.h"
 #include "Newton.h"
 #include "Unicode.h"
 
 #include <string.h>
 #include <stdlib.h>
 
-static const SWordReader*	gReader = nil;
-static bool					gUsing = false;
+static const SWordReader*	gHost = nil;
+static const SWordReader*	gInk = nil;
+static long					gBy = kWordsByRosetta;
+static bool					gComparing = false;
+static bool					gHostOn = false, gInkOn = false;
+static bool					gRescueInk = false;
+
+
+const SWordReader*	HostWordReader(void)			{ return gHost; }
+const SWordReader*	InkWordReader(void)				{ return gInk; }
+long				WordsBy(void)					{ return gBy; }
+bool				ComparingWordReaders(void)		{ return gComparing; }
+void				RescueInk(bool on)				{ gRescueInk = on; }
+bool				RescuingInk(void)				{ return gRescueInk; }
+
+
+static void
+Turn(const SWordReader* reader, bool* is, bool on)
+{
+	if (reader == nil || *is == on)
+		return;
+	*is = on;
+	if (reader->fUse != nil)
+		reader->fUse(on);
+}
+
+
+// Each reader is turned on while it is used or compared
+static void
+TurnReaders(void)
+{
+	Turn(gHost, &gHostOn, gComparing || gBy == kWordsByHost);
+	Turn(gInk, &gInkOn, gComparing || gBy == kWordsByBoth || gBy == kWordsByInkReader);
+}
 
 
 void
 SetHostWordReader(const SWordReader* reader)
 {
-	gReader = reader;
-}
-
-
-const SWordReader*
-HostWordReader(void)
-{
-	return gReader;
+	Turn(gHost, &gHostOn, false);
+	gHost = reader;
+	UseWordsBy(gBy);
 }
 
 
 void
-UseHostWordReader(bool on)
+SetInkWordReader(const SWordReader* reader)
 {
-	if (gUsing == on)
-		return;
-	gUsing = on;
-	if (gReader != nil && gReader->fUse != nil)
-		gReader->fUse(on);
+	Turn(gInk, &gInkOn, false);
+	gInk = reader;
+	UseWordsBy(gBy);
 }
 
 
 bool
-UsingHostWordReader(void)
+CanReadWordsBy(long by)
 {
-	return gUsing && gReader != nil;
+	switch (by)
+	{
+	case kWordsByRosetta:	return true;
+	case kWordsByBoth:		return gInk != nil && gInk->fChances && HaveWordChooser();
+	case kWordsByInkReader:	return gInk != nil;
+	case kWordsByHost:		return gHost != nil;
+	default:				return false;
+	}
+}
+
+
+void
+UseWordsBy(long by)
+{
+	gBy = CanReadWordsBy(by) ? by : (long) kWordsByRosetta;
+	TurnReaders();
+}
+
+
+void
+CompareWordReaders(bool on)
+{
+	gComparing = on;
+	TurnReaders();
 }
 
 
@@ -73,11 +122,13 @@ MergeReaderWords(const WordReaderAnswer* answer, char** words, const unsigned sh
 }
 
 
-bool
-ReaderWordRescues(const WordReaderAnswer* answer)
+// The letters of the best reading, 0 when it is not a word and perhaps
+// punctuation after it
+static long
+WordLetters(const WordReaderAnswer* answer)
 {
 	if (answer->fCount < 1)
-		return false;
+		return 0;
 	const unsigned char* p = (const unsigned char*) answer->fWords[0];
 	long letters = 0;
 	for (; *p != 0; p++)
@@ -91,7 +142,21 @@ ReaderWordRescues(const WordReaderAnswer* answer)
 		else if (letters == 0 || (*p != '\'' && *p != '-'))
 			break;
 	}
-	return letters >= 2 && strspn((const char*) p, ".,;:!?\"')") == strlen((const char*) p);
+	return strspn((const char*) p, ".,;:!?\"')") == strlen((const char*) p) ? letters : 0;
+}
+
+
+bool
+ReaderWordRescues(const WordReaderAnswer* answer)
+{
+	return WordLetters(answer) >= 2;
+}
+
+
+bool
+ReaderWordRescuesSurely(const WordReaderAnswer* answer)
+{
+	return WordLetters(answer) >= kSureRescueLetters && answer->fChances[0] >= kSureRescueChance;
 }
 
 

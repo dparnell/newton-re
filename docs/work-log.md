@@ -9,6 +9,30 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2026-12-25: The ink reader
+
+- A second reader of handwriting, a small network that reads a word whole, beside
+  Rosetta or before it: "Words read by" in Prefs.  It is in a repository of its own
+  and built in only with `-DNEWTON_INKREADER=ON` (`src/cmake/InkReader.cmake`); such
+  a build makes its word list from `romsrc/lexicons` and puts its network in place.
+- "Rosetta + Ink": the word chooser chooses among both readers' readings.  Of 5,552
+  words in the writing of twelve people it never learnt from, 89% are right, with
+  Rosetta alone 58%.
+- Experiments, off until ticked: "Suggest for the word before", a dotted underline
+  under a word the next one makes doubtful; "Read words left as ink"; "Learn my
+  handwriting", which keeps numbers beside the store and neither ink nor words.
+- Passwords are shown to neither the reader nor the chooser, and are never learnt.
+- Where the Developer page would be taller than the screen, either way up, Prefs
+  could not open it (found at 240x320), so the settings then have a page of their
+  own, "Handwriting Readers".
+- With the reader newton did not build for Windows: `HostInkReader.cpp`'s <thread> reached
+  `intl/Locale.h` for <locale.h>.  It is a library of its own now, `host_ink_reader`,
+  without the Newton include paths.
+- `docs/recognition/ink-reader-about.md`, `ink-reader-user-guide.md` and
+  `ink-reader.md`; the settings in `docs/host-settings.md`.  ctests
+  `host.NewtonWordsBy`, `host.NewtonSecondThought`, `host.NewtonLearnInk`,
+  `recognition.InkReader`, `tools.InkReaderWords`.
+
 ## 2026-12-24: The debugger in a web browser
 
 - The owner asked for the debugger's window as a small web server, so that it

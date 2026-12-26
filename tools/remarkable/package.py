@@ -21,6 +21,11 @@ OUT/ then holds
                                  --old-appload for an earlier one), the pen
                                  read directly
     icon.png                     the launcher's icon (tools/remarkable/icon.py)
+    inkreader/                   with --inkreader: our own handwriting reader's
+                                 network, model.bin, and words, words.tsv: the
+                                 build's, beside --newton, or with --inkreader
+                                 FOLDER the network there
+                                 (docs/recognition/ink-reader.md)
 
 With --direct newton drives the panel itself (the Paper Pro Move;
 docs/host-remarkable.md, "The panel without AppLoad"): "Fast screen" on
@@ -94,6 +99,17 @@ fi
 """
 
 
+def reader_files(newton, folder):
+    """The ink reader's files: the network from the folder, or with none ('') the build's, beside newton; its
+    credits, where it has them; the words the build made, else the folder's"""
+    built = os.path.join(os.path.dirname(newton), "inkreader")
+    folder = folder or built
+    words = os.path.join(built, "words.tsv")
+    files = [os.path.join(folder, "model.bin"), words if os.path.isfile(words) else os.path.join(folder, "words.tsv")]
+    terms = os.path.join(folder, "CREDITS.txt")
+    return files + [terms] * os.path.isfile(terms)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--newton", required=True)
@@ -108,6 +124,9 @@ def main():
                              "NEWTON_RM_ORIENTATION says otherwise")
     parser.add_argument("--direct", action="store_true",
                         help="newton drives the panel itself, with xochitl and AppLoad stopped while it runs (the Move)")
+    parser.add_argument("--inkreader", metavar="FOLDER", nargs="?", const="",
+                        help="our own handwriting reader's files, put in inkreader/: the build's beside --newton, or the "
+                             "model.bin of a folder (and its words.tsv, where the build made none)")
     parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE",
                         help="an environment variable for newton (the window's NEWTON_RM_* settings, docs/host-remarkable.md)")
     args = parser.parse_args()
@@ -115,6 +134,10 @@ def main():
     shutil.copy(args.newton, os.path.join(args.out, "newton"))
     shutil.copy(args.objects, os.path.join(args.out, "romsrc-objects.bin"))
     shutil.copy(WORDS, os.path.join(args.out, "english-words.bin"))
+    if args.inkreader is not None:
+        os.makedirs(os.path.join(args.out, "inkreader"), exist_ok=True)
+        for path in reader_files(args.newton, args.inkreader):
+            shutil.copy(path, os.path.join(args.out, "inkreader"))
     with open(os.path.join(args.out, "run.sh"), "w", newline="\n") as f:
         script = RUN_SH
         if args.direct:

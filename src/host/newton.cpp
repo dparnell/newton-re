@@ -228,6 +228,7 @@
 #include "memory/host/KernelHeap.h"
 #include "HostFontProvider.h"
 #include "HostWordEngines.h"
+#include "HostInkReader.h"
 #include "HostTablet.h"
 #include "HostCard.h"
 #include "HostFlash.h"
@@ -1448,6 +1449,9 @@ main(int argc, char** argv)
 		// (and the mail passwords' key: HostMailKey.h)
 		snprintf(path, sizeof(path), "%s.key", storeFile);
 		remove(path);
+		// (and what our handwriting reader learnt of the writer: HostInkReader.h)
+		snprintf(path, sizeof(path), "%s.hand", storeFile);
+		remove(path);
 	}
 	HostSetStoreFile(storeFile);
 	if (flashSize == 0)
@@ -1464,6 +1468,7 @@ main(int argc, char** argv)
 	HostRestartReceive();		// (a restarted newton: the reboot reason, the window's place)
 	HostSettingsSetFile(storeFile);			// (the Host panel's settings for the next start: the screen size)
 	HostMailSetKeyFile(storeFile);			// (the mail passwords' key, kept beside the store)
+	HostInkReaderSetFile(storeFile);		// (what our handwriting reader learnt, kept beside the store)
 	HostDeveloperSetReportFile(storeFile);	// (the Developer panel's profile written beside the store)
 	if (gWindowed)
 	{

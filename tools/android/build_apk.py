@@ -33,6 +33,8 @@ import tempfile
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "../remarkable"))
+from package import reader_files  # noqa: E402
 ABI = "arm64-v8a"
 
 
@@ -54,6 +56,9 @@ def main():
     ap.add_argument("--objects", default="build/android/romsrc-objects.bin")
     ap.add_argument("--words", default=os.path.join(HERE, "../../src/recognition/data/english-words.bin"),
                     help="the word chooser's counts")
+    ap.add_argument("--inkreader", metavar="FOLDER", nargs="?", const="",
+                    help="our own handwriting reader's files: the build's beside --lib, or the model.bin of a folder (and its "
+                         "words.tsv, where the build made none); docs/recognition/ink-reader.md, \"Its files\"")
     ap.add_argument("--out", default="build/android/newton.apk")
     ap.add_argument("--sdk", default=os.environ.get("ANDROID_HOME") or os.path.expanduser("~/Library/Android/sdk"))
     ap.add_argument("--ndk", default=os.environ.get("ANDROID_NDK_HOME") or "/opt/homebrew/share/android-ndk")
@@ -96,6 +101,8 @@ def main():
             dst.write(stripped, "lib/%s/libnewton.so" % ABI)
             dst.write(args.objects, "assets/romsrc-objects.bin")
             dst.write(args.words, "assets/english-words.bin")
+            for path in reader_files(args.lib, args.inkreader) if args.inkreader is not None else ():
+                dst.write(path, "assets/inkreader-" + os.path.basename(path))
             if args.overlay:
                 dst.writestr("assets/overlay.flag", "overlay")
             if args.diag:

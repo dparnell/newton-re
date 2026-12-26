@@ -195,6 +195,8 @@ endif()
 
 # The DDK headers are configured exactly as for that ROM build
 # (see tools/newton-rom/newtonrom/headers.py), minus __arm.
+include(cmake/InkReader.cmake)
+
 add_library(newton_config INTERFACE)
 target_include_directories(newton_config INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/ddk ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(newton_config INTERFACE forQ=1)

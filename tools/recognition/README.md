@@ -92,3 +92,16 @@ python3 tools/recognition/wordcounts.py eng_sentences.tsv.bz2 -o src/recognition
 ```
 
 Python 3 only, no packages.
+
+## `test_inkreader_words.py` - our own handwriting reader's word list
+
+**Purpose.**  Checks that the reader's word list tool (`tools/full_words.py` in
+its own repository, `docs/recognition/ink-reader.md`) makes the list in use from
+the Newton's own word lists, and refuses a damaged one (ctest
+`tools.InkReaderWords`, in a build with the reader).
+
+**Input.**  The tool; `romsrc/lexicons`.  **Output.**  unittest's.
+
+```sh
+python3 tools/recognition/test_inkreader_words.py ../../ink-reader/tools/full_words.py
+```
