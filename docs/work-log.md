@@ -817,7 +817,8 @@ store copy it read the same.  A trace of each reading's kind of word
 (`rosetta: ... kinds:`, new) showed "tke" as a personal-word-list word
 after the first sentence: the uncorrected "Tke" had been auto-added, as the
 ROM does by default (its `AddWordInfo` calls `AutoAdd`).  Not a
-reconstruction fault.
+reconstruction fault.  (Wrong, found 2026-12-30: the ROM's `AddAutoAdd` adds
+nothing while Rosetta is in use; ours had that test the wrong way round.)
 
 ## 2026-12-04: "Log handwriting" and a store per session (branch hwr_changes)
 

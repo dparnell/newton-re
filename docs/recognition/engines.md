@@ -80,8 +80,9 @@ changes ROM behaviour is a `DEVIATION`.
    `WRecDomainInUse` (Words.cpp, behind `WRecVerifyWordSymbols`) answers
    the engine's domain when one is in use; `TWRecRecognizer::ConfigureArea`
    keys the area's block by the recogniser's own type, not 'WREC'.  Each
-   is marked DEVIATION.  Left as they are: `WRecIsBeingUsed()` (true only
-   for Rosetta) and auto-add (only for Rosetta, `AddAutoAdd`).
+   is marked DEVIATION.  Left as it is: `WRecIsBeingUsed()` (true only
+   for Rosetta).  Auto-add (`AddAutoAdd`) is kept off for the engines, as the
+   ROM keeps it off for Rosetta.
 4. **The letter-set box knows the engines (in `romsrc/`), and the
    Prefs form is grown at boot.**  The box (`protoRecognitionCluster`, ROM magic
    pointer 506) is the label, the letter-set cluster and the example
