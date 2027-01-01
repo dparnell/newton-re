@@ -688,9 +688,9 @@ again.
 `AddAutoAdd` 0x001aaee4 is what the corrector calls when a word the
 writer has settled on goes onto the page (`AutoAdd` in
 `recognition/CorrectInfo.h`).  It is only done when the writer has asked
-for it (`doAutoAdd`), only for a word the handwriting recogniser read
-(`gWordID` is `'WREC'`), only for a word the auto-add dictionary was not
-offered last time, and only for a well-formed word the dictionaries do
+for it (`doAutoAdd`), only while Rosetta is not the recogniser in use
+(`gWordID` is not `'WREC'`), only for a word the auto-add dictionary was
+not offered last time, and only for a well-formed word the dictionaries do
 not already have.  The word then goes into two dictionaries: the
 auto-add one plain, which is the machine's record of what it did, and
 the user dictionary encoded, which is what the recogniser reads against.

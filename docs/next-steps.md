@@ -294,12 +294,12 @@ winning: the first "Tke" was a `wordlike` reading (any letters), was left
 uncorrected, and **auto-add** put it in the personal word list in memory
 (`AddWordInfo` -> `AutoAdd` -> `AddAutoAdd`; the ROM's own `AddWordInfo`
 calls `AutoAdd` at 0x00079804); from then on "tke" was a `~user` word,
-level with or ahead of "the" (`SharedAttrCommon`).  That is the ROM's
-behaviour with its default (`doAutoAdd: true`, Prefs > Text Editing
-Settings, "Add new words to Personal Word List"); correcting a word takes
-it back out (`AutoRemove`).  Nothing to fix; what is left is the first
-misreading, the writer's "h" read as "k" by the classifier, which belongs
-with the item below.
+level with or ahead of "the" (`SharedAttrCommon`).  That was ours, not the
+ROM's: `AddAutoAdd` had its test the wrong way round.  The ROM adds nothing
+while Rosetta is the recogniser in use, whatever Prefs > Text Editing
+Settings, "Add new words to Personal Word List" says.  Fixed 2026-12-30;
+what is left is the first misreading, the writer's "h" read as "k" by the
+classifier, which belongs with the item below.
 
 ### The rest of Rosetta against the ROM's code (2026-11-29)
 

@@ -602,16 +602,17 @@ main()
 		EXPECT(LookUp("zorblat", &where) == -1);
 
 		// with the preference off, nothing is learnt
-		gWordID = 'WREC';
+		gWordID = 'XRWR';
 		EXPECT(!AddAutoAdd(learnt));
-		// ... and with it on but the word typed rather than written
+		// ... nor with it on while Rosetta reads
 		SetFrameSlot(prefs, RSSYMdoautoadd, RefVar(TRUEREF));
-		gWordID = 0;
-		EXPECT(!AddAutoAdd(learnt));
-
-		// written, and asked for: the word goes into the user dictionary
-		// and into the machine's own record of what it added
 		gWordID = 'WREC';
+		EXPECT(!AddAutoAdd(learnt));
+		EXPECT(LookUp("zorblat", &where) == -1);
+
+		// the cursive recogniser in use, and asked for: the word goes into
+		// the user dictionary and into the machine's own record of what it added
+		gWordID = 'XRWR';
 		EXPECT(AddAutoAdd(learnt));
 		EXPECT(LookUp("zorblat", &where) == kUserDictionary);
 		EXPECT(RINT(RefVar(GetProtoVariable(RefVar(FindDictionaryFrame(kAutoAddDictionary)),

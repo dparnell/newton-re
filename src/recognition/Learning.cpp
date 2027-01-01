@@ -9,6 +9,7 @@
 #include "Learning.h"
 #include "Dictionaries.h"
 #include "Words.h"
+#include "WordEngines.h"	// IsHostWordEngineType
 #include "Airus.h"
 #include "Frames.h"
 #include "ObjectHeap.h"
@@ -321,12 +322,15 @@ DeleteWordWithCount(long id, UByte* word)
 // ROM 0x001aaee4 AddAutoAdd__FPUs
 // A word the machine adds to the writer's dictionary on their behalf.
 //
-// It is only done when the writer has asked for it (`doAutoAdd`) and the
-// word came from the handwriting recogniser rather than from the
-// keyboard or a script; a word the auto-add dictionary was offered last
-// time is skipped, so the same word twice running is only added once;
-// and only a well-formed word the dictionaries do not already have is
-// added.
+// It is only done when the writer has asked for it (`doAutoAdd`) and
+// Rosetta ('WREC', printed writing) is not the recogniser in use: with it,
+// the writer's words are only those they add themselves.  A word the
+// auto-add dictionary was offered last time is skipped, so the same word
+// twice running is only added once; and only a well-formed word the
+// dictionaries do not already have is added.
+//
+// HOST ONLY: nor is it done for a recogniser of the host's, which would
+// add its misreadings.
 //
 // The word goes into two dictionaries: the auto-add one plain, which is
 // the machine's record of what it did, and the user dictionary encoded,
@@ -343,7 +347,7 @@ Boolean
 AddAutoAdd(UniChar* word)
 {
 	Boolean added = false;
-	if (ISNIL(RefVar(GetPreference(RSSYMdoautoadd))) || gWordID != 'WREC')
+	if (ISNIL(RefVar(GetPreference(RSSYMdoautoadd))) || gWordID == 'WREC' || IsHostWordEngineType(gWordID))
 		return false;
 
 	RefVar str(MakeString(word));
