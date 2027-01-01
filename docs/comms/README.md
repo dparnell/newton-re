@@ -103,7 +103,8 @@ host does not need.  So the host registers:
 * **`THostInetService`** (`serv` = `inet`): starts a `THostTCPTool`
   (`comms/host/HostTCPTool.h`), a `TCommTool` subclass, so the ROM's request
   handling, option processing and abort machinery are the ROM's own; only
-  connect, listen, get, put and the termination are socket calls.
+  connect, listen, get, put, the termination and the count of the bytes that
+  have come (`sbav`) are socket calls.
 * **the link controller** (`serv` = `ictl`): answers the link as up at
   once, the host's link being the host's business.
 * **the DNS service** (`serv` = `dnst`): answers lookups through the host's
@@ -374,6 +375,13 @@ The order, each a verified piece:
    MNP, the `newtdockrtdk` handshake, `lpkg` with a fixture package) is
    ctest `host.NewtonDock`.  A real desktop (NCX, UnixNPI with a TCP serial
    bridge) connects to `localhost:3679` the way it connects to Einstein.
+   Over TCP it is the Newton that calls (the Dock TCP package, no MNP): the
+   docker's endpoint is the host's `inet` tool, which answers `sbav` (the
+   bytes that have come) as the serial tools do, or the idling docker never
+   sees the desktop speak.  `tools/dock/ncx.py` stands in for NCX there - two
+   backups with changes between them, a restore cut in the middle and the whole
+   one - ctest `host.NewtonDockNCX`.  NCX 3.0.2 itself backed up and restored a
+   newton so on 2027-01-01.
 
 **A livelock seen under load (a host bug, fixed).** While the Connection
 application's docker was working - its world forked by `DoConnection`, or

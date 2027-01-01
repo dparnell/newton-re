@@ -33,6 +33,7 @@
 #include "ROMConstants.h"
 #include "DynamicArray.h"
 #include "ArrayIterator.h"
+#include "host/RomBugs.h"
 #include "NewtonExceptions.h"
 #include "UnitPublic.h"
 #include "Recognizer.h"	// gInhibitPopup
@@ -1970,6 +1971,8 @@ TRootView::RemoveAllIdlers(TView* view)
 // packed when they shrank.  ==> the earliest time an idler is due, now
 // when the caret is not drawn as it should be (CaretValid), zero when
 // there is nothing to wait for.
+// The walk is a CArrayIterator's, which keeps its place when what runs
+// removes idlers, and takes no more than there were at the start.
 TTime
 TRootView::IdleViews(void)
 {
@@ -1988,7 +1991,9 @@ TRootView::IdleViews(void)
 	idling.fNext = fIdlingViews;
 	idling.fView = nil;
 	fIdlingViews = &idling;
-	for (ArrayIndex i = 0; i < fIdlers->GetArraySize(); i++)
+	CArrayIterator iter(fIdlers);
+	ArrayIndex left = fIdlers->GetArraySize();
+	for (ArrayIndex i = iter.FirstIndex(); iter.More() && left-- != 0; i = iter.NextIndex())
 	{
 		IdlerRecord* idler = (IdlerRecord*) fIdlers->SafeElementPtrAt(i);
 		if (GetIdlingView(idler->fView) != nil)
@@ -2032,13 +2037,13 @@ TRootView::IdleViews(void)
 			end_try;
 			fprintf(stderr, "[idle] view %p '%s': %ld ms\n", (void*) idling.fView, name, delay);
 		}
+		i = iter.CurrentIndex();
 		idler = (IdlerRecord*) fIdlers->SafeElementPtrAt(i);
 		if (GetIdlingView(idling.fView) == nil)
 			continue;
 		if (delay == 0)
 		{
 			fIdlers->RemoveElementsAt(i, 1);
-			i--;
 			continue;
 		}
 		TTime step(delay, kMilliseconds);
@@ -2052,6 +2057,17 @@ TRootView::IdleViews(void)
 			next = idler->fTime;
 	}
 	UnlinkIdleView(idling.fView);
+	// ROM BUG (fixed): an idler added by one that ran is not walked, and
+	// TNotebook::Idle puts the answer in the place of the time AddIdler set:
+	// with no other idler it waits until something else wakes the machine.
+	// The fix counts it in (a view still idling further out is not).
+	if (RomBugFixed())
+		for (ArrayIndex i = 0; i < fIdlers->GetArraySize(); i++)
+		{
+			IdlerRecord* idler = (IdlerRecord*) fIdlers->SafeElementPtrAt(i);
+			if (GetIdlingView(idler->fView) == nil && CompCompare(&idler->fTime.time, &next.time) < 0)
+				next = idler->fTime;
+		}
 	if (!CaretValid(nil))
 	{
 		next = now;			// the caret must be drawn again at once

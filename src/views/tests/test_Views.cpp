@@ -2757,6 +2757,64 @@ TestIdlers()
 }
 
 
+// ctxIB's idler due in a millisecond, and IdleViews until it has run.
+// ==> what the pass that ran it answered
+static TTime
+IdleOnce()
+{
+	Eval("ctxIB.ticks := 0; ctxIB:SetupIdle(1)");
+	TTime next;
+	for (long spins = 0; spins < 200000 && RINT(Eval("ctxIB.ticks")) == 0; spins++)
+		next = gRootView->IdleViews();
+	EXPECT(RINT(Eval("ctxIB.ticks")) == 1);
+	return next;
+}
+
+
+// An idler that removes or adds another as it runs: the walk keeps its place
+static void
+TestIdlersChangingIdlers()
+{
+	TView* v[3];
+	v[0] = ViewOf("ctxIA := AddView(GetRoot(), {viewClass: 74, viewFlags: 1, viewBounds: {left: 10, top: 10, right: 30, bottom: 30}, viewIdleScript: func() 0})");
+	v[1] = ViewOf("ctxIB := AddView(GetRoot(), {viewClass: 74, viewFlags: 1, viewBounds: {left: 40, top: 10, right: 60, bottom: 30}, ticks: 0, others: 0, answer: 0, viewIdleScript: func() begin ticks := ticks + 1; ctxIA:SetupIdle(others); answer end})");
+	v[2] = ViewOf("ctxIC := AddView(GetRoot(), {viewClass: 74, viewFlags: 1, viewBounds: {left: 70, top: 10, right: 90, bottom: 30}, viewIdleScript: func() 0})");
+#define IDLER(i) ((IdlerRecord*) gRootView->fIdlers->SafeElementPtrAt(i))
+	// the one before it removed, and it is the last: its own is re-timed (the
+	// index it had is past the end: this crashed in a docking session)
+	Eval("ctxIA:SetupIdle(10000000); ctxIB.answer := 5000000");
+	TTime next = IdleOnce();
+	EXPECT(gRootView->fIdlers->GetArraySize() == 1 && IDLER(0)->fView == v[1]);
+	TTime now = GetGlobalTime();
+	EXPECT(CompCompare(&next.time, &IDLER(0)->fTime.time) == 0 && CompCompare(&next.time, &now.time) > 0);
+	// ... and with one after it: that one's time is left alone
+	Eval("ctxIB:SetupIdle(0); ctxIA:SetupIdle(10000000); ctxIB:SetupIdle(1); ctxIC:SetupIdle(10000000)");
+	TTime third = IDLER(2)->fTime;
+	next = IdleOnce();
+	EXPECT(gRootView->fIdlers->GetArraySize() == 2 && IDLER(0)->fView == v[1] && IDLER(1)->fView == v[2]);
+	EXPECT(CompCompare(&IDLER(1)->fTime.time, &third.time) == 0 && CompCompare(&next.time, &IDLER(0)->fTime.time) == 0);
+	// ... and it stops itself: the one after it stays
+	Eval("ctxIB:SetupIdle(0); ctxIC:SetupIdle(0); ctxIA:SetupIdle(10000000); ctxIB:SetupIdle(1); ctxIC:SetupIdle(10000000); ctxIB.answer := 0");
+	IdleOnce();
+	EXPECT(gRootView->fIdlers->GetArraySize() == 1 && IDLER(0)->fView == v[2]);
+	// one added, the one that ran stopping: the answer is the new one's time
+	Eval("ctxIC:SetupIdle(0); ctxIB.others := 10000000");
+	next = IdleOnce();
+	EXPECT(gRootView->fIdlers->GetArraySize() == 1 && IDLER(0)->fView == v[0] && CompCompare(&next.time, &IDLER(0)->fTime.time) == 0);
+	// the ROM's bug (NEWTON_ROM_BUGS=1): nothing to wait for
+	Eval("ctxIA:SetupIdle(0)");
+	SetRomBugFixed(false);
+	next = IdleOnce();
+	EXPECT(gRootView->fIdlers->GetArraySize() == 1 && next.time.hi == 0 && next.time.lo == 0);
+	SetRomBugFixed(true);
+#undef IDLER
+	Eval("ctxIA:Close(); ctxIB:Close(); ctxIC:Close()");
+	EXPECT(gRootView->fIdlers->GetArraySize() == 0);
+	Refresh();
+	EXPECT(MapIs(ExpWhite, "idlers changing idlers closed"));
+}
+
+
 // Clicks: the pen's records go through the host tablet into the tablet
 // buffer, the stroke queue makes strokes of them, the stroke world makes
 // click units and the unit handler posts aeClick to the view under the
@@ -8420,6 +8478,7 @@ main()
 		TestSelection();
 		TestParagraphTap();
 		TestIdlers();
+	TestIdlersChangingIdlers();
 		TestFrontKeyViews();
 		TestEmptiedParagraph();
 		TestGrayShrink();

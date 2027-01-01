@@ -32,6 +32,11 @@
 				'ilid  the link id, a long, -1 by default (accepted; the
 				       host's link is always up)
 
+				and, as the serial tools do:
+
+				'sbav  the bytes that have come and not been read, a ULong
+				       (SerialOptions.h; read only)
+
 				Anything else goes to TCommTool (the passive claim, the
 				service id, the transport info) and then to nobody.
 

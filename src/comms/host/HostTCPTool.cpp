@@ -13,6 +13,7 @@
 #include "OSErrors.h"
 #include "CommErrors.h"
 #include "HostSockets.h"
+#include "SerialOptions.h"
 
 
 // a big-endian halfword and word out of an option's data
@@ -150,6 +151,20 @@ THostTCPTool::ProcessOptionStart(TOption* theOption, ULong label, ULong opcode)
 		return opSuccess;
 
 	case kInetLinkIdOption:
+		return opSuccess;
+
+	case kCMOSerialBytesAvailable:
+		// the docker asks it to see whether the desktop has spoken
+		// (TEzEndpointPipe::BytesAvailable), over TCP as over a cable
+		if (set)
+			return opReadOnly;
+		if (theOption->Length() < sizeof(TCMOSerialBytesAvailable) - sizeof(TOption))
+			return opFailure;
+		{
+			size_t count;
+			HostSocketAvailable(fSocket, &count);		// (none: not connected)
+			((TCMOSerialBytesAvailable*) theOption)->fBytesAvailable = count;
+		}
 		return opSuccess;
 	}
 	return TCommTool::ProcessOptionStart(theOption, label, opcode);

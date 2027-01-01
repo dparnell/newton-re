@@ -9,6 +9,35 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-01: Docking with NCX over TCP
+
+NCX 3.0.2 backs up and restores a newton that calls it with the Dock TCP
+package.  Two faults stood in the way, both the reconstruction's; the third
+was found with another desktop program:
+
+- **The host's TCP tool answers `sbav`**, the bytes that have come and not been
+  read: the idling docker asks it to see whether the desktop has spoken, and
+  NCX waited at "Fetching stores..." for ever.  `HostSocketAvailable`
+  (`hal/host/HostSockets.h`); on the ESP32 it needs `CONFIG_LWIP_SO_RCVBUF`.
+  ctests `comms.Endpoint`, `host.NewtonDockNCX`.
+- **`TRootView::IdleViews` walks its idlers with a `CArrayIterator`**, as the ROM
+  does: with an index of its own, an idler that removed an earlier one as it ran
+  had another's time changed, or crashed past the end (a docking slip closing
+  did).  The ROM's walk does not see an idler added meanwhile, a ROM bug now
+  fixed beside it.  ctest `views.Views`.
+- **A third protocol extension is found** on a 64-bit host: `TDockerDynArray::Find`
+  read 4-byte words where `Add` writes 8-byte ones, so a desktop's own extension
+  overwrote the second and was answered 'unkn' (seen with newtdump).  ctest
+  `comms.EzEndpointPipe`.
+- `tools/dock/ncx.py` stands in for NCX (`docs/comms/README.md`, "The desktop
+  connection").
+- A command that comes with the one before it is read into the docker's pipe,
+  where `BytesAvailable` does not look (the ROM's): an idling Newton does not
+  see it.  Not seen in these sessions, but Einstein's notes have NCX sending
+  `pass` and the next command so (its TCP is cut at each `newtdock`).  NOT YET
+  done here.
+- NOT YET: tried with NCX on a device.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside

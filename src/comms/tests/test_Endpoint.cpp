@@ -11,12 +11,13 @@
 // Also: the endpoint states along the way; a Connect with an address is
 // refused (kEndpointErrNoAddresses); a Snd before the connect is
 // kEndpointErrBadState; a Rcv with a threshold below the buffer answers
-// what has come.
+// what has come; the bytes that have come are counted ('sbav).
 
 #include "Endpoint.h"
 #include "SerialEndpoint.h"
 #include "CommManager.h"
 #include "HostServices.h"
+#include "SerialOptions.h"
 #include "AppWorld.h"
 #include "NewtErrors.h"
 #include "Boot.h"
@@ -30,6 +31,24 @@
 static int failures = 0;
 static bool sScenarioDone = false;
 #define EXPECT(cond) do { if (!(cond)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
+
+
+// what has come and not been read ('sbav), as the docker asks it; the
+// option's own result
+static ULong
+BytesAvailable(TEndpoint* ep, ULong* count, ULong opcode = opGetCurrent)
+{
+	TOptionArray options;
+	options.Init();
+	TCMOSerialBytesAvailable available;
+	available.fBytesAvailable = 99;
+	available.SetOpCode(opcode);
+	options.AppendOption(&available);
+	EXPECT(ep->OptMgmt(opProcess, &options) == noErr);
+	TCMOSerialBytesAvailable* answer = (TCMOSerialBytesAvailable*) options.OptionAt(0);
+	*count = answer->fBytesAvailable;
+	return (ULong) (Long) (signed char) answer->GetOpCodeResults();
+}
 
 
 static void
@@ -65,6 +84,21 @@ Scenario(void)
 	n = 5;
 	ULong flags = 0;
 	EXPECT(ep->Rcv(back, n, 5, &flags) == noErr && n == 5 && memcmp(back, "hello", 5) == 0);
+
+	// all read; then what has come is counted and stays to be read
+	ULong count;
+	EXPECT(BytesAvailable(ep, &count) == opSuccess && count == 0);
+	n = 5;
+	EXPECT(ep->Snd(hello, n, 0) == noErr && n == 5);
+	for (int i = 0; i < 30000 && BytesAvailable(ep, &count) == opSuccess && count < 5; i++)
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	EXPECT(count == 5);
+	EXPECT(BytesAvailable(ep, &count, opSetRequired) == opReadOnly);
+	memset(back, 0, sizeof(back));
+	n = 5;
+	flags = 0;
+	EXPECT(ep->Rcv(back, n, 5, &flags) == noErr && n == 5 && memcmp(back, "hello", 5) == 0);
+	EXPECT(BytesAvailable(ep, &count) == opSuccess && count == 0);
 
 	// a threshold below the buffer: what has come
 	UByte two[] = "ok";
