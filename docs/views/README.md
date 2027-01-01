@@ -542,6 +542,8 @@ delay in milliseconds - the idler re-timed from when it was due (from
 now when that is past), 0 removing it; a view whose Idle is running is
 on the `IdlingView` list linked through the stack (+0x4c), so an idler
 removed (or a view deleted) during its own Idle is not touched after;
+the walk is a `CArrayIterator`'s, so it keeps its place when another's
+idler is removed meanwhile;
 ==> the earliest due time (zero for none).  The children and idler
 arrays are re-made (`MoveLow` 0x001b4b60) when they shrank below their
 high-water marks.

@@ -1,0 +1,65 @@
+// The desktop connection over TCP, as the Dock TCP package makes it: the
+// Connection application's docker on an endpoint of the 'inet service
+// (comms/host/HostTCPTool.h), calling a desktop that listens - NCX, played by
+// tools/dock/ncx.py, which gives its port in DOCK_PORT:
+//
+//   python tools/dock/ncx.py --spawn build/host/host/newton --display 320x480 \
+//       --erase --store dock-ncx.store --headless 150 --script src/host/demo/dock-ncx.ns
+//
+// It docks twice: ncx.py cuts the first connection in the middle of a
+// restore.  ctest host.NewtonDockNCX.
+
+HostInclude("common.ns");			// waitFor
+
+dockNCXApp := GetRoot().Connection;
+
+// What the Newton's owner does between two backups: an entry changed, one
+// removed and one added.  ncx.py calls it ('cgfn').  ==> their ids
+DefGlobalFn('DockNCXChange, func(soupName) begin
+	local soup := GetStores()[0]:GetSoup(soupName);
+	local cursor := soup:Query(nil);
+	local changed := cursor:Entry();
+	local removed := cursor:Next();
+	local ids := [EntryUniqueId(changed), EntryUniqueId(removed)];
+	changed.text := "changed";
+	EntryChange(changed);
+	EntryRemoveFromSoup(removed);
+	AddArraySlot(ids, EntryUniqueId(soup:Add({n: 100, text: "added"})));
+	ids
+end);
+
+// connects, and calls andThen when the link has gone and the application has
+// put its slips away
+dockNCXOnce := func(andThen) begin
+	dockNCXApp:Open();						// (its slips are closed only when it is open)
+	dockNCXApp:SetupEndpoint();
+	dockNCXApp.startingConnection := true;
+	@8269:OpenForSync(dockNCXApp:PasswordRead(), {
+		connectTimeout: 100,
+		openOptions: func() [
+			{label: "inet", type: 'service, opCode: 512},
+			{label: "itrs", type: 'option, opCode: 512,
+			 data: {arglist: [[127, 0, 0, 1], Floor(StringToNumber(HostGetEnv("DOCK_PORT")))],
+			        typelist: ['struct, ['array, 'byte, 4], 'short]}}],
+	}, dockNCXApp.theEndpoint, nil);
+	call waitFor with ("dock-ncx: the connection",
+		func() dockNCXApp.theEndpoint and dockNCXApp.theEndpoint.connected,
+		func() begin
+			Print("dock-ncx: connected");
+			// the keep-alive, which it would send after five idle seconds:
+			// ncx.py speaks when it has come
+			dockNCXApp.theEndpoint:WriteCommand("helo", nil, nil);
+			call waitFor with ("dock-ncx: the end",
+				func() not (dockNCXApp.theEndpoint or dockNCXApp.startingConnection),
+				func() begin
+					Print("dock-ncx: the link has gone");
+					call andThen with ();
+				end, 200);
+		end, 100);
+end;
+
+call dockNCXOnce with (func()
+	call dockNCXOnce with (func() begin
+		Print("dock-ncx: done");
+		HostQuit();
+	end));

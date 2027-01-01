@@ -28,6 +28,7 @@ typedef SOCKET HostSocket;
 #else
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -320,6 +321,26 @@ HostSocketReceive(int handle, void* data, size_t size, size_t* count)
 	}
 	if (n == 0)
 		return kHostSocketClosed;
+	*count = n;
+	return kHostSocketOK;
+}
+
+
+int
+HostSocketAvailable(int handle, size_t* count)
+{
+	*count = 0;
+	HostSocket s = SocketOf(handle);
+	if (s == INVALID_SOCKET)
+		return kHostSocketError;
+#ifdef _WIN32
+	u_long n = 0;
+	if (ioctlsocket(s, FIONREAD, &n) == SOCKET_ERROR)
+#else
+	int n = 0;
+	if (ioctl(s, FIONREAD, &n) == SOCKET_ERROR)		// (the ESP32's lwIP: CONFIG_LWIP_SO_RCVBUF)
+#endif
+		return ErrorResult(LAST_ERROR());
 	*count = n;
 	return kHostSocketOK;
 }

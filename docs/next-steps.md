@@ -514,8 +514,9 @@ Where the binaries-to-text work left off (`docs/rom-free/README.md`,
   manager's list.
 - The dock: 'rpat' and `BackupPatches` (a system patch, which the host
   cannot install), V.42bis's internal-buffer mode, tests for 'islp' and
-  'gpwd', and a real desktop (NCX, UnixNPI) over localhost:3679 - never
-  tried.
+  'gpwd'.  A real NCX backs up and restores over TCP
+  (`docs/comms/README.md`, "The desktop connection"); NOT YET tried: NCX over
+  localhost:3679, and with a newton on a device.
 - armcpu: frames in a code binary; protocol parts through the CPU (every
   protocol part among the fixtures is the NIE's); a partly re-expressed
   package (NativeEntry's fast path goes straight into the binary); a
