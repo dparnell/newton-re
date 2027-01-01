@@ -1707,6 +1707,13 @@ set_tests_properties(host.NewtonInkWords PROPERTIES TIMEOUT 150
                      PASS_REGULAR_EXPRESSION "pauses of 100 ms, ink words: 1.*pauses of 250 ms, ink words: 1.*pauses of 1200 ms, ink words: 4.*inkwords: done"
                      FAIL_REGULAR_EXPRESSION "waited in vain")
 
+# UTF-8 to NewtonScript strings and back (HostUTF8.h)
+add_executable(test_HostUTF8 test_HostUTF8.cpp HostUTF8.cpp)
+target_include_directories(test_HostUTF8 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(test_HostUTF8 PRIVATE frames)
+target_compile_definitions(test_HostUTF8 PRIVATE "NEWTON_OBJECTS=\"${NEWTON_OBJECTS_FILE}\"")
+add_test(NAME host.UTF8 COMMAND test_HostUTF8)
+
 # a session of writing kept in files (HostPenRecord.h), as HostPenReplay reads them
 add_executable(test_HostPenRecord test_HostPenRecord.cpp HostPenRecord.cpp)
 target_include_directories(test_HostPenRecord PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

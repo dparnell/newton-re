@@ -9,6 +9,13 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-01: Text cut short
+
+`HostStringOfUTF8` (`host/HostUTF8.cpp`) read up to two bytes past the end of
+text whose last character is cut short, as mail, a text message or the mesh
+can bring. ctest `host.UTF8`, which holds the text against a page that may not
+be read.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside
