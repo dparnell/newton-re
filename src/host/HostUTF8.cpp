@@ -75,7 +75,7 @@ HostStringOfUTF8(const char* utf8)
 		else if ((*p & 0xF8) == 0xF0)
 			cp = *p & 0x07, n = 4;
 		bool good = true;
-		for (int k = 1; k < n; k++)
+		for (int k = 1; good && k < n; k++)	// (no further than a bad byte: it may be the text's end)
 			if ((p[k] & 0xC0) != 0x80)
 				good = false;
 			else
