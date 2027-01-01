@@ -9,6 +9,13 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-01: A package with no copyright
+
+Installing one fell over: the ROM makes its copyright's string from address 0,
+which on a MessagePad is the ROM's first words and here is nothing. It is an
+empty string now (`packages/StorePackageNatives.cpp`, ctest
+`host.NewtonPackageNoCopyright`).
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside

@@ -1,0 +1,22 @@
+// A package whose directory names no copyright (Length 0) is installed, and its
+// copyright is an empty string: the host read address 0 for it and fell over.
+// Ctest host.NewtonPackageNoCopyright, which makes the package.
+//
+//   build/host/host/newton --package NoCopyright.pkg --headless 60
+//       --script src/host/demo/nocopyright.ns
+
+HostInclude("common.ns");			// waitFor
+
+ncFound := func() begin
+	local found := nil;
+	foreach p in GetPackages() do if StrEqual(p.title, "Formulas2") then found := p;
+	found
+end;
+
+call waitFor with ("nocopyright: Formulas2", func() call ncFound with () <> nil, func() begin
+	local p := call ncFound with ();
+	local info := GetPkgRefInfo(PssidToPkgRef(p.pssid, p.store));
+	Print("nocopyright: " & (if IsString(info.copyright) and StrLen(info.copyright) = 0 then "empty" else "FAILED"));
+	Print("nocopyright: done");
+	HostQuit();
+end, 40);

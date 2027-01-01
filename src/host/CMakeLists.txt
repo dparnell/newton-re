@@ -2104,6 +2104,20 @@ if(Python3_FOUND)
     set_tests_properties(host.NewtonPackage PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED host_package
                          PASS_REGULAR_EXPRESSION "Formulas2.pkg: installed as package"
                          FAIL_REGULAR_EXPRESSION "waited in vain")
+    # the same with no copyright: its InfoRef, at 0x14 in the directory, made nought
+    # (packages/StorePackageNatives.cpp, demo/nocopyright.ns)
+    add_test(NAME host.NewtonPackageNoCopyright.pkg
+             COMMAND ${Python3_EXECUTABLE} -c "import sys; b = bytearray(open(sys.argv[1], 'rb').read()); b[20:24] = bytes(4); open(sys.argv[2], 'wb').write(b)"
+                     ${HOST_PACKAGE_DIR}/Formulas2.pkg ${HOST_PACKAGE_DIR}/NoCopyright.pkg)
+    set_tests_properties(host.NewtonPackageNoCopyright.pkg PROPERTIES FIXTURES_REQUIRED host_package
+                         FIXTURES_SETUP host_package_no_copyright)
+    add_test(NAME host.NewtonPackageNoCopyright
+             COMMAND newton --headless 60 --package ${HOST_PACKAGE_DIR}/NoCopyright.pkg
+                     --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/nocopyright.ns
+             WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+    set_tests_properties(host.NewtonPackageNoCopyright PROPERTIES TIMEOUT 120 FIXTURES_REQUIRED host_package_no_copyright
+                         PASS_REGULAR_EXPRESSION "nocopyright: empty.*nocopyright: done"
+                         FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|fell over")
     # a package kept on the internal store survives a restart: installed
     # (store:SuckPackageFromBinary) on a fresh store file, then found in the
     # store's "Packages" soup and activated at the next boot
