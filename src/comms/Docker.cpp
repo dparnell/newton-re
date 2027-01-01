@@ -274,7 +274,7 @@ TDockerDynArray::Find(long value)
 	if (fWords != nil && fCount != 0)
 	{
 		for (ULong i = 0; i < fCount; i++)
-			if (((Long32*) *fWords)[i] == value)
+			if (((ULong*) *fWords)[i] == (ULong) value)
 				return i;
 	}
 	return -1;

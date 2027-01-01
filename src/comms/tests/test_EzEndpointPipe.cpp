@@ -39,6 +39,24 @@ static volatile bool sDone = false;
 #define EXPECT(cond) do { if (!(cond)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); fflush(stdout); } } while (0)
 
 
+// the docker's list of words (the protocol extensions' commands): each found
+// where it was added, the third too, and a freed slot used again
+static void
+DockerWords(void)
+{
+	TDockerDynArray words;
+	long index = -1;
+	EXPECT(words.AddAndReplaceZero('gapp', &index) == noErr && index == 0);
+	EXPECT(words.AddAndReplaceZero('stxt', &index) == noErr && index == 1);
+	EXPECT(words.AddAndReplaceZero('pkgx', &index) == noErr && index == 2);
+	EXPECT(words.fCount == 3);
+	EXPECT(words.Find('gapp') == 0 && words.Find('stxt') == 1 && words.Find('pkgx') == 2);
+	EXPECT(words.Find('none') == -1 && words.Find(0) == -1);
+	words.Replace(1, 0);
+	EXPECT(words.Find('stxt') == -1);
+	EXPECT(words.AddAndReplaceZero('zzzz', &index) == noErr && index == 1 && words.fCount == 3);
+}
+
 // the options the connection types other than serial and MNP serial are
 // made with, and ADSP, which is not yet, throwing
 static void
@@ -90,6 +108,7 @@ static void
 Scenario(void)
 {
 	ConnectionTypeOptions();
+	DockerWords();
 
 	// the navigator the ROM's boot makes (with no modem navigator in it)
 	SetFrameSlot(RefVar(gVarFrame), RSSYMnavigator, RefVar(AllocateFrame()));
