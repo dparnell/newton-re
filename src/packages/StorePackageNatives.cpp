@@ -80,9 +80,15 @@ StoreOf(RefArg storeObject)
 
 // a string of the package's own UniChars, which are big-endian on every
 // host (a package is a persistent format)
+// ROM BUG (fixed): a package with no copyright gives nil here, and the ROM makes
+// its string of what lies at address 0, the ROM's first words.  DEVIATION: the
+// host, which has nothing there to read, makes an empty string, which is also
+// the fix, on both paths.
 Ref
 MakeBigEndianString(const UniChar* bigEndian)
 {
+	if (bigEndian == nil)
+		return MakeString(nil, 0);
 	const UByte* bytes = (const UByte*) bigEndian;
 	long length = 0;
 	while (GetBigEndianHalf(bytes + 2 * length) != 0)
