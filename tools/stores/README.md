@@ -135,20 +135,20 @@ nodes (111 of WorldData's 424 child links have one).  This node the
 MessagePad wrote once more after the index's root split, read through the
 new root and unchanged but for that field, by something the history of
 adds does not show (an entry changed, or a key deleted and added back).
-`overrides.txt` keeps it as the patch `7:84`, applied while the node
-derives to the same bytes; an edit that adds a city of a country from
-Afghanistan to Austria changes the node, and the override goes.
+Unpacking the ROM's store, `overrides.txt` keeps it as the patch `7:84`,
+applied while the node derives to the same bytes; an edit that changes the
+node drops it. `romsrc/`'s store has been edited (`docs/intl/daylight-saving.md`)
+and has none.
 
 ### Tests
 
     python tools/stores/test_newtonstore.py [--rom build/MP2x00US] [--newton build/host/host/newton]
 
 * the character tables are romsrc's;
-* WorldData's part (romsrc's package, or with `--rom` the ROM
-  extension's) unpacks and packs back to its 225,736 bytes, the one
-  override touching only a node's parent id; a tree keeping the store
-  unpacked (`romsrc/rex/WorldData/`) packs to those bytes and unpacks to
-  its own text;
+* WorldData's part unpacks and packs back to its own bytes; with `--rom` it
+  is the ROM extension's, 225,736 of them, the one override touching only a
+  node's parent id; without, romsrc's, which is no longer the ROM's;
+* `romsrc/rex/WorldData/` packs and unpacks to its own text;
 * edits read back: Kabul renamed, a city of Atlantis added to Australia's,
   Zaire taken out of the Countries - the entries, the `name` index and the
   `country` index hold the edits, and the store unpacks again to the

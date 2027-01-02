@@ -9,6 +9,15 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-02: Daylight saving as it is today
+
+- WorldData's rules were those of the 1990s, and Europe had none. They are today's
+  now, with the cities whose time has changed: `docs/intl/daylight-saving.md`.
+- `tools/tables/daylight_check.py` compares the cities with the IANA time zone
+  database; ctest `host.NewtonDaylight`.
+- `tools/stores/test_newtonstore.py` holds the ROM's package to its exact bytes, and
+  the tree's, which is no longer the ROM's, to its own text.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside

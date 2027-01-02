@@ -7,6 +7,9 @@ is `src/intl/tests/test_Dates.cpp`, which formats dates through the
 'USA locale bundle read out of the ROM image.  How each fact was
 established is stated with it.
 
+See also `year-2010.md` (the clock past 2010) and `daylight-saving.md` (the rules
+of daylight saving, the ROM's and today's).
+
 ## Locale bundles (`src/intl/Locale.h`)
 
 A locale is a NewtonScript frame, the *locale bundle*.  The ROM has one

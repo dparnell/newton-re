@@ -1,0 +1,45 @@
+// Daylight saving as the cities and countries have it today (WorldData's
+// rules, docs/intl/daylight-saving.md): the ROM's own DSTOffset asked just
+// before and just after each rule's two changes, in 2027, in the time shown.
+// Ctest host.NewtonDaylight:
+//
+//   build/host/host/newton --headless 60 --script src/host/demo/daylight.ns
+
+HostInclude("common.ns");
+
+dlFailures := 0;
+// a city's minutes of daylight saving at a time
+dlAt := func(name, country, when) begin
+	local found := nil;
+	foreach city in GetCityEntry(name) do if city.country = country then found := city;
+	DSTOffset(TotalMinutes({year: 2027, month: when[0], date: when[1], hour: when[2], minute: when[3], second: 0}), found);
+end;
+dlCheck := func(name, country, when, expected) begin
+	local got := call dlAt with (name, country, when);
+	if got <> expected then begin
+		dlFailures := dlFailures + 1;
+		Print("daylight: " & name && when[0] & "/" & when[1] && when[2] & ":" & when[3] & ": FAILED, " & got);
+	end;
+end;
+// [city, country, the last minute before it begins, the first after, the
+// last minute before it ends, the first after]
+foreach c in [
+	["New York", 'USA, [3, 14, 1, 59], [3, 14, 3, 0], [11, 7, 1, 59], [11, 7, 2, 0]],
+	["South Bend", 'USA, [3, 14, 1, 59], [3, 14, 3, 0], [11, 7, 1, 59], [11, 7, 2, 0]],
+	["Toronto", 'Canada, [3, 14, 1, 59], [3, 14, 3, 0], [11, 7, 1, 59], [11, 7, 2, 0]],
+	["London", 'UK, [3, 28, 0, 59], [3, 28, 2, 0], [10, 31, 1, 59], [10, 31, 2, 0]],
+	["Lisbon", 'Portugal, [3, 28, 0, 59], [3, 28, 2, 0], [10, 31, 1, 59], [10, 31, 2, 0]],
+	["Berlin", 'Germany, [3, 28, 1, 59], [3, 28, 3, 0], [10, 31, 2, 59], [10, 31, 3, 0]],
+	["Helsinki", 'Finland, [3, 28, 2, 59], [3, 28, 4, 0], [10, 31, 3, 59], [10, 31, 4, 0]],
+	["Sydney", 'Australia, [10, 3, 1, 59], [10, 3, 3, 0], [4, 4, 2, 59], [4, 4, 3, 0]],
+	["Auckland", 'NewZealand, [9, 26, 1, 59], [9, 26, 3, 0], [4, 4, 2, 59], [4, 4, 3, 0]]] do
+	for i := 0 to 3 do
+		call dlCheck with (c[0], c[1], c[i + 2], if i = 1 or i = 2 then 60 else 0);
+foreach c in [["Brisbane", 'Australia], ["Perth", 'Australia], ["Phoenix", 'USA], ["Vancouver", 'Canada],
+	["Winnipeg", 'Canada], ["Beijing", 'China], ["Tokyo", 'Japan]] do
+	foreach month in [1, 7] do
+		call dlCheck with (c[0], c[1], [month, 15, 12, 0], 0);
+
+Print("daylight: " & dlFailures && "failed");
+Print("daylight: done");
+HostQuit();

@@ -40,6 +40,16 @@ edits read back); `table_edit_test.py` (ctest `host.ROMSourceTableEdit`:
 a and z given each other's weights in the default sorting table, and the
 booted machine's `StrCompare("apple", "zebra")` changes sign).
 
+## Daylight saving against the time zone database (`daylight_check.py`)
+
+Compares the cities of `romsrc/rex/WorldData/entries.ns` - `gmt` and daylight
+saving rule, each hour of a year - with the computer's IANA time zone
+database, and lists those that differ; it exits 1 when one is of a country
+that has a rule (`docs/intl/daylight-saving.md`). Run it when a law changes.
+It is no ctest, as it depends on how new the computer's database is.
+
+    python tools/tables/daylight_check.py [--year 2027] [--entries <entries.ns>]
+
 ## The ink code books, the trigrams and the letter pictures (`inktables.py`)
 
 Three more kinds of the ROM's trained data, which `romsrc/` kept as raw

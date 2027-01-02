@@ -546,7 +546,7 @@ is `TOldWordHintsHandler`, which hashed each quadgram once.  A query's
 own hints are one chunk per word per handler (`GetWordsHints` 0x002dc754),
 made with the cursor and deleted with it.  The chunks are two big-endian
 words on every host.  ctest `host.NewtonWordHints` (`demo/hints.ns`)
-copies the 753 entries of the WorldData package in the ROM extension -
+copies the 753 entries (755 in `romsrc/`) of the WorldData package in the ROM extension -
 written, hints and all, by Apple's tools - onto the internal store, and
 the host writes the same chunks byte for byte; its words queries then
 find what the package's own soups find.
