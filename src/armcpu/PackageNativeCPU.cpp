@@ -2487,6 +2487,25 @@ GLUE(Glue_MakeString)
 	w.Return(cpu, w.ToARM(MakeString(text)));
 	return true;
 }
+// (read after the string is made, since making it may move the object the text is in)
+GLUE(Glue_MakeStringUniChars)
+{
+	uint32_t text = cpu.r[0];
+	uint16_t c = 0;
+	long n = 0;
+	for (;; n++)
+	{
+		if (!w.Read16(text + (uint32_t) n * 2, &c))
+			ThrowMsg("armcpu: MakeString of a bad string");
+		if (c == 0)
+			break;
+	}
+	RefVar s(AllocateBinary(RSSYMstring, (n + 1) * sizeof(UniChar)));
+	UniChar* p = (UniChar*) BinaryData(s);
+	ReadUniChars(w, text, p, n + 1);
+	w.Return(cpu, w.ToARM(s));
+	return true;
+}
 // ROM 0x0031992c IsArray__FRC6RefVar
 GLUE(Glue_IsArray)				{ w.Return(cpu, IsArray(RefVar(w.ArgRef(cpu.r[0]))) ? 1 : 0); return true; }
 // ROM 0x00319990 IsFrame__FRC6RefVar
@@ -2670,6 +2689,15 @@ CompareBytes(TNativeWorld& w, uint32_t a, uint32_t b, uint32_t n)
 }
 GLUE(Glue_strcmp)				{ w.Return(cpu, (uint32_t) CompareBytes(w, cpu.r[0], cpu.r[1], 0xffffffff)); return true; }
 GLUE(Glue_strncmp)				{ w.Return(cpu, (uint32_t) CompareBytes(w, cpu.r[0], cpu.r[1], cpu.r[2])); return true; }
+// as the ROM's (0x00358074): the difference of the first bytes that differ
+GLUE(Glue_memcmp)
+{
+	int32_t difference = 0;
+	for (uint32_t i = 0; i < cpu.r[2] && difference == 0; i++)
+		difference = (int32_t) CByte(w, cpu.r[0] + i) - (int32_t) CByte(w, cpu.r[1] + i);
+	w.Return(cpu, (uint32_t) difference);
+	return true;
+}
 GLUE(Glue_strchr)
 {
 	uint32_t s = cpu.r[0];
@@ -3712,6 +3740,7 @@ InitGlue(void)
 		{ "GetProtoVariable__FRC6RefVarT1Pl", Glue_GetProtoVariable },
 		{ "Intern__FPc", Glue_Intern },
 		{ "MakeString__FPCc", Glue_MakeString },
+		{ "MakeString__FPCUs", Glue_MakeStringUniChars },
 		{ "IsString__FRC6RefVar", Glue_IsString },
 		{ "IsArray__FRC6RefVar", Glue_IsArray },
 		{ "IsFrame__FRC6RefVar", Glue_IsFrame },
@@ -3796,6 +3825,7 @@ InitGlue(void)
 		{ "strncat", Glue_strncat },
 		{ "strncpy", Glue_strncpy },
 		{ "strcmp", Glue_strcmp },
+		{ "memcmp", Glue_memcmp },
 		{ "strncmp", Glue_strncmp },
 		{ "strchr", Glue_strchr },
 		{ "strpbrk", Glue_strpbrk },

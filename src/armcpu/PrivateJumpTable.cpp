@@ -29,6 +29,7 @@ const PrivateJumpEntry kPrivateJumpTable[] = {
 	{ 0x01bb2978, "__nw__FUiPv" },
 	{ 0x01bb39a8, "atoi" },
 	{ 0x01bb39ac, "atol" },
+	{ 0x01bb4a4c, "memcmp" },
 	{ 0x01bb4a50, "memcpy" },
 	{ 0x01bb4a54, "memmove" },
 	{ 0x01bb4a58, "memset" },
@@ -90,6 +91,7 @@ const PrivateJumpEntry kPrivateJumpTable[] = {
 	{ 0x01bc52c8, "MAKEIMMED__FUlT1" },
 	{ 0x01bc52cc, "MakeReal__Fd" },
 	{ 0x01bc52d0, "MakeString__FPCc" },
+	{ 0x01bc52d4, "MakeString__FPCUs" },
 	{ 0x01bc52f0, "ObjectFlags__Fl" },
 	{ 0x01bc6308, "RCHAR__Fl" },
 	{ 0x01bc6324, "RemoveSlot__FRC6RefVarT1" },
@@ -429,4 +431,4 @@ const PrivateJumpEntry kPrivateJumpTable[] = {
 	{ 0x01c0e738, "GetNewtRootView__Fv" },
 };
 
-const unsigned long kPrivateJumpTableCount = 421;
+const unsigned long kPrivateJumpTableCount = 423;

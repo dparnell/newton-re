@@ -148,9 +148,10 @@ profiler's hooks were reconstructed: it switches the host's profiler,
   heap object past its call no longer holds its object.
 - **The C library** the NCT code links against: `strcat`, `strncat`,
   `strncpy`, `strcmp`/`strncmp` (the difference of the first bytes that
-  differ, unsigned), `strchr`, `strpbrk`, `strstr`, `strtok` (its place
-  kept between calls), `atoi`/`atol`, `sprintf` (a double two words, the
-  high first), over the ARM world's bytes.
+  differ, unsigned), `memcmp` (the same, past a zero too), `strchr`,
+  `strpbrk`, `strstr`, `strtok` (its place kept between calls),
+  `atoi`/`atol`, `sprintf` (a double two words, the high first), over the
+  ARM world's bytes.
 
 The applications among the fixtures are used for real by
 `src/host/demo/thirdparty-apps.ns` (ctest `host.NewtonThirdPartyApps`):

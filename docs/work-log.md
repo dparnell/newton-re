@@ -9,6 +9,14 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-02: The web browser Courier opens pages
+
+- The library that reads its pages, NTox (1.9), calls two functions of the ROM that
+  `armcpu` did not answer: `MakeString` of UniChars and `memcmp`.  It does now.
+- Courier 1.1.1 with NHttpLib 3.5 and NTox 1.9 then showed Wikipedia and two other
+  sites, through a proxy that makes today's secure sites readable for it.  The three
+  packages are not among the fixtures; `armcpu.PackageNativeCPU` tests the functions.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside
