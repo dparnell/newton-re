@@ -244,6 +244,27 @@ TryRefArgForms(void*, ARMTrapContext& c)
 	return true;
 }
 
+// MakeString of UniChars in the ARM code's memory: one longer than any
+// buffer, and an empty one.  refCon is where they are
+static const int	kLongText = 3000;
+static int			gStringFailures = 0;
+static bool
+TryMakeString(void* refCon, ARMTrapContext& c)
+{
+	uint32_t text = *(uint32_t*) refCon;
+	RefVar s(c.RefToHost(CallEntry("MakeString__FPCUs", { text })));
+	bool same = IsString(s) && Length(s) == (kLongText + 1) * (long) sizeof(UniChar);
+	for (int i = 0; same && i < kLongText; i++)
+		same = ((UniChar*) BinaryData(s))[i] == 0x2000 + i % 256;
+	if (!same || ((UniChar*) BinaryData(s))[kLongText] != 0)
+		{ gStringFailures++; printf("FAIL: MakeString of UniChars\n"); }
+	RefVar none(c.RefToHost(CallEntry("MakeString__FPCUs", { text + kLongText * 2 })));
+	if (!IsString(none) || Length(none) != sizeof(UniChar))
+		{ gStringFailures++; printf("FAIL: MakeString of no UniChars\n"); }
+	c.Return(0);
+	return true;
+}
+
 static void
 TestPublicAPI(void)
 {
@@ -275,6 +296,22 @@ TestPublicAPI(void)
 	gArgFailures = 0;
 	ARMCall(ARMHostTrap(TryRefArgForms, nil, "TryRefArgForms"), nil, 0);
 	failures += gArgFailures;
+	// MakeString of UniChars
+	uint32_t unicode = ARMAlloc((kLongText + 1) * 2, true);
+	for (int i = 0; i < kLongText; i++)
+	{
+		ARMWrite8(unicode + i * 2, 0x20);
+		ARMWrite8(unicode + i * 2 + 1, (uint8_t) i);
+	}
+	gStringFailures = 0;
+	ARMCall(ARMHostTrap(TryMakeString, &unicode, "TryMakeString"), nil, 0);
+	failures += gStringFailures;
+	// memcmp: the bytes' difference, unsigned, past a zero; of none, alike
+	uint32_t one = ARMAlloc(8, true), two = ARMAlloc(8, true);
+	ARMWrite32(one, 0x41004142);
+	ARMWrite32(two, 0x410041c3);
+	EXPECT(CallEntry("memcmp", { one, two, 4 }) == (uint32_t) (0x42 - 0xc3) && CallEntry("memcmp", { two, one, 4 }) == 0xc3 - 0x42);
+	EXPECT(CallEntry("memcmp", { one, two, 3 }) == 0 && CallEntry("memcmp", { one, two, 0 }) == 0);
 	// ROMSoupBounds: the ROM's objects' start and size
 	uint32_t bounds = ARMAlloc(8, true), at = 0, size = 0;
 	CallEntry("ROMSoupBounds__FPPcT1", { bounds, bounds + 4 });
@@ -727,6 +764,8 @@ main()
 		"__nw__FUi", "__opl__6RefVarCFv", "__opl__9RefStructCFv",
 		"atoi", "atol", "sprintf", "strcat", "strchr", "strcmp", "strncat",
 		"strncmp", "strncpy", "strpbrk", "strstr", "strtok",
+		// and NTox 1.9's, the library the web browser Courier reads pages with
+		"MakeString__FPCUs", "memcmp",
 		// the public API's runtime and fixed-argument forms (answered for any
 		// package's code: none of the fixtures' reaches them)
 		"NSSend__FRC6RefVarN21", "NSSend__FRC6RefVarN61", "NSSend__FRC6RefVarN71",
