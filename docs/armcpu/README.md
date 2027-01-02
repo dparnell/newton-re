@@ -281,7 +281,7 @@ through `packages/ProtocolStandIns.h`'s `SetARMProtocolPartLoader`):
   position-independent), the ROM's TClassInfo read (names, the capability
   list, the dispatch table, sizeof/alloc/free branches - sizeof run once
   for the instance size), and a host TClassInfo made and registered as the
-  part's stand-in.
+  part's stand-in.  A part whose names do not end within it is refused.
 - **Instances.**  One the host makes is a *proxy* - a host object of a
   class written for the interface (`RegisterARMProxyKind`), which answers
   each method by calling its ARM instance's dispatch table slot

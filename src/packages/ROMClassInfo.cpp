@@ -30,6 +30,15 @@ StringAt(const UByte* part, ULong size, ULong field)
 }
 
 
+// Where the next C string starts, nil if s does not end before end.
+static const char*
+StringAfter(const char* s, const char* end)
+{
+	const char* last = (const char*) memchr(s, 0, end - s);
+	return last != nil ? last + 1 : nil;
+}
+
+
 Boolean
 ReadROMClassInfo(const void* data, ULong size, ROMClassInfoNames* names)
 {
@@ -45,17 +54,16 @@ ReadROMClassInfo(const void* data, ULong size, ROMClassInfoNames* names)
 		return false;
 	const char* end = (const char*) part + size;
 	size_t used = 0;
-	while (caps != nil && caps < end && *caps != 0)
+	const char* value;
+	const char* next;
+	while (caps != nil && (value = StringAfter(caps, end)) != nil && *caps != 0 && (next = StringAfter(value, end)) != nil)
 	{
-		const char* value = caps + strlen(caps) + 1;
-		if (value >= end)
-			break;
 		int n = snprintf(names->fSignature + used, sizeof(names->fSignature) - used, "%s%s%s%s",
 						 used > 0 ? "; " : "", caps, *value != 0 ? "=" : "", value);
 		if (n < 0 || used + n >= sizeof(names->fSignature))
 			break;
 		used += n;
-		caps = value + strlen(value) + 1;
+		caps = next;
 	}
 	return true;
 }

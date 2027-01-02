@@ -18,6 +18,10 @@ package's relocation could name such a word as well.  The checks now ask it
 without the sum (`ARMInside`, `armcpu/ARMWorld.h`): the access is an error, as
 at any address where there is no memory.
 
+A protocol part whose name, or whose list of capabilities, ran off its end was
+read past it (`ARMProtocols.cpp`, and the list in `packages/ROMClassInfo.cpp`).
+Such a name now refuses the part; the list ends at the last whole pair.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside

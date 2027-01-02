@@ -28,6 +28,7 @@
 #include "AEventHandler.h"
 #include "AEvents.h"
 #include "UserPorts.h"
+#include "ROMClassInfo.h"
 #include "ARMPSSManager.h"
 #include "PSSManager.h"
 #include "Store.h"
@@ -171,6 +172,22 @@ ProtocolScenario(void)
 		chunk[24] = 0;
 		EXPECT(LoadARMProtocolPart(gPart, sizeof(gPart), gPackage, kPartOffset) != nil);
 		MakePackage();
+	}
+
+	// a damaged part: a capability's value, then the implementation's name
+	// running off its end
+	{
+		const uint32_t last = sizeof(gPart) - 4;
+		ROMClassInfoNames names;
+		memcpy(gPart + last, "c\0vv", 4);
+		Put(0x0c, last - 0x0c);
+		const TClassInfo* damaged = LoadARMProtocolPart(gPart, sizeof(gPart), nil, 0);
+		EXPECT(damaged != nil && damaged->GetCapability("c") == nil);
+		EXPECT(ReadROMClassInfo(gPart, sizeof(gPart), &names) && names.fSignature[0] == 0);
+		Put(0x04, last + 2 - 0x04);
+		EXPECT(LoadARMProtocolPart(gPart, sizeof(gPart), nil, 0) == nil);
+		EXPECT(!ReadROMClassInfo(gPart, sizeof(gPart), &names));
+		AssemblePart();
 	}
 
 	// made from host code: a proxy over an ARM instance
