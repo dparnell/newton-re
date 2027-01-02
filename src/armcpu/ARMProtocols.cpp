@@ -147,6 +147,13 @@ Delta(const uint8_t* bytes, uint32_t at)
 	return w == 0 ? 0 : at + w;
 }
 
+// whether a C string at at lies within the part, its end too
+static bool
+StringInside(const uint8_t* bytes, uint32_t size, uint32_t at)
+{
+	return at < size && memchr(bytes + at, 0, size - at) != nil;
+}
+
 // the package's C relocation for the part's words (TSimpleCRelocator::
 // Relocate, ROM 0x0004a148: each word the relocation chunk names moved by
 // where the package is less where it was linked): the part is taken to lie
@@ -173,7 +180,7 @@ Relocate(uint8_t* bytes, uint32_t size, uint32_t base, const uint8_t* package, u
 		for (uint32_t i = 0; i < count && p + 4 + i < end; i++)
 		{
 			uint32_t at = page * pageSize + p[4 + i] * 4;
-			if (at >= partOffset && at + 4 <= partOffset + size)
+			if (ARMInside(at, 4, partOffset, size))
 			{
 				uint8_t* w = bytes + (at - partOffset);
 				uint32_t v = Word(w) + delta;
@@ -228,7 +235,8 @@ LoadARMProtocolPart(const void* part, unsigned long size, const void* package, u
 	Relocate(c->fBytes, c->fSize, c->fBase, (const uint8_t*) package, (uint32_t) partOffset);
 	const uint8_t* b = c->fBytes;
 	uint32_t name = Delta(b, 0x04), interface = Delta(b, 0x08), signature = Delta(b, 0x0c), btable = Delta(b, 0x10);
-	if (name == 0 || interface == 0 || btable == 0 || name >= size || interface >= size || btable >= size)
+	if (name == 0 || interface == 0 || btable == 0 || btable >= size
+	||  !StringInside(b, c->fSize, name) || !StringInside(b, c->fSize, interface))
 	{
 		ARMUnmapRegion(c->fBase);
 		free(c->fBytes);
@@ -237,17 +245,16 @@ LoadARMProtocolPart(const void* part, unsigned long size, const void* package, u
 	}
 	strncpy(c->fImplementation, (const char*) b + name, sizeof(c->fImplementation) - 1);
 	strncpy(c->fInterface, (const char*) b + interface, sizeof(c->fInterface) - 1);
-	if (signature != 0 && signature < size)
+	if (signature != 0)
 	{
 		// the capability list, as it lies: name, value, ..., ""
 		uint32_t at = signature, n = 0;
-		while (at < size && n + 2 < sizeof(c->fSignature))
+		while (StringInside(b, c->fSize, at) && b[at] != 0)
 		{
-			size_t nameLength = strnlen((const char*) b + at, size - at);
-			if (nameLength == 0)
+			uint32_t value = at + (uint32_t) strlen((const char*) b + at) + 1;
+			if (!StringInside(b, c->fSize, value))
 				break;
-			size_t valueLength = strnlen((const char*) b + at + nameLength + 1, size - at - nameLength - 1);
-			size_t whole = nameLength + 1 + valueLength + 1;
+			size_t whole = value - at + strlen((const char*) b + value) + 1;
 			if (n + whole + 1 > sizeof(c->fSignature))
 				break;
 			memcpy(c->fSignature + n, b + at, whole);

@@ -88,6 +88,12 @@ uint8_t*	ARMHostAddress(uint32_t a, uint32_t n);
 uint32_t	ARMAlloc(uint32_t size, bool clear);
 void		ARMFree(uint32_t a);
 
+// Whether the n bytes at a are all among the size bytes at base.  (a + n would
+// wrap to 0 at the end of the address space; an a below base is a distance
+// larger than any size.)
+inline bool	ARMInside(uint32_t a, uint32_t n, uint32_t base, uint32_t size)
+				{ return a - base <= size && n <= size - (a - base); }
+
 // Words and bytes of the ARM world (ROM, heap, regions), big-endian.
 bool		ARMRead32(uint32_t a, uint32_t* v);
 bool		ARMWrite32(uint32_t a, uint32_t v);

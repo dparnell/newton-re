@@ -288,15 +288,15 @@ FindRegion(uint32_t a, uint32_t n)
 	if (gFixedDevices != 0 && a < kRegionBase)
 	{
 		for (ARMRegion& r : gRegions)
-			if (r.fBase < kRegionBase && a >= r.fBase && a - r.fBase + n <= r.fSize)
+			if (r.fBase < kRegionBase && ARMInside(a, n, r.fBase, r.fSize))
 				return &r;
 	}
 	if (a < kRegionBase)
 		return nil;
-	if (gLastRegion != nil && a >= gLastRegion->fBase && a - gLastRegion->fBase + n <= gLastRegion->fSize)
+	if (gLastRegion != nil && ARMInside(a, n, gLastRegion->fBase, gLastRegion->fSize))
 		return gLastRegion;
 	for (ARMRegion& r : gRegions)
-		if (a >= r.fBase && a - r.fBase + n <= r.fSize)
+		if (ARMInside(a, n, r.fBase, r.fSize))
 			return gLastRegion = &r;
 	return nil;
 }
@@ -656,8 +656,8 @@ private:
 	// the parameter block whose version words the stubs read (romsrc/romdata/)
 	const uint8_t*	ROMData(uint32_t a, uint32_t n) const
 					{ return fROM == nil && a < kCodeBase ? (const uint8_t*) ROMBytesAt(a, n) : nil; }
-	bool			Arena(uint32_t a, uint32_t n) const { return a >= kArenaBase && a + n <= kArenaBase + kArenaSize; }
-	bool			Code(uint32_t a, uint32_t n) const { return fCode != nil && a >= fCodeBase && a - fCodeBase + n <= fCodeSize; }
+	bool			Arena(uint32_t a, uint32_t n) const { return ARMInside(a, n, kArenaBase, kArenaSize); }
+	bool			Code(uint32_t a, uint32_t n) const { return fCode != nil && ARMInside(a, n, fCodeBase, fCodeSize); }
 	Window*			FindWindow(uint32_t a, uint32_t n);
 };
 
@@ -831,7 +831,6 @@ RelocateCode(RefArg code, uint8_t* bytes, uint32_t size, uint32_t base, bool app
 	if (!apply)
 		return true;
 	uint32_t dataStart = address + 12;			// (the header, the GC's word and the class)
-	uint32_t dataEnd = dataStart + size;
 	uint32_t delta = (base - dataStart) - linkBase;
 	const uint8_t* p = chunk + 20;
 	const uint8_t* end = chunk + chunkSize;
@@ -842,7 +841,7 @@ RelocateCode(RefArg code, uint8_t* bytes, uint32_t size, uint32_t base, bool app
 		for (uint32_t i = 0; i < count && p + 4 + i < end; i++)
 		{
 			uint32_t at = page * pageSize + p[4 + i] * 4;
-			if (at >= dataStart && at + 4 <= dataEnd)
+			if (ARMInside(at, 4, dataStart, size))
 			{
 				uint8_t* word = &bytes[at - dataStart];
 				PutBE32(word, BE32(word) + delta);
@@ -869,11 +868,11 @@ Window*
 TNativeWorld::FindWindow(uint32_t a, uint32_t n)
 {
 	for (Window& w : fWindows)
-		if (a >= w.fBase && a + n <= w.fBase + WindowReach(w))
+		if (ARMInside(a, n, w.fBase, WindowReach(w)))
 			return &w;
 	if (a >= kLockedBase && a < kLockedLimit)
 		for (LockedWindow& l : gLockedWindows)
-			if (a >= l.fWindow.fBase && a + n <= l.fWindow.fBase + WindowReach(l.fWindow))
+			if (ARMInside(a, n, l.fWindow.fBase, WindowReach(l.fWindow)))
 				return &l.fWindow;
 	return nil;
 }
@@ -882,7 +881,7 @@ TNativeWorld::FindWindow(uint32_t a, uint32_t n)
 bool
 TNativeWorld::Read32(uint32_t a, uint32_t* v)
 {
-	if (a + 4 <= fROMSize)				{ *v = BE32(fROM + a); return true; }
+	if (ARMInside(a, 4, 0, (uint32_t) fROMSize))	{ *v = BE32(fROM + a); return true; }
 	if (const uint8_t* p = ROMData(a, 4))	{ *v = BE32(p); return true; }
 	if (Code(a, 4))						{ *v = BE32(&fCode[a - fCodeBase]); return true; }
 	if (Arena(a, 4))					{ *v = BE32(&fArena[a - kArenaBase]); return true; }
@@ -913,7 +912,7 @@ TNativeWorld::Read32(uint32_t a, uint32_t* v)
 bool
 TNativeWorld::Read16(uint32_t a, uint16_t* v)
 {
-	if (a + 2 <= fROMSize)				{ *v = (uint16_t) ((fROM[a] << 8) | fROM[a + 1]); return true; }
+	if (ARMInside(a, 2, 0, (uint32_t) fROMSize))	{ *v = (uint16_t) ((fROM[a] << 8) | fROM[a + 1]); return true; }
 	if (const uint8_t* p = ROMData(a, 2))	{ *v = (uint16_t) ((p[0] << 8) | p[1]); return true; }
 	if (Code(a, 2))						{ *v = (uint16_t) ((fCode[a - fCodeBase] << 8) | fCode[a - fCodeBase + 1]); return true; }
 	if (Arena(a, 2))					{ *v = (uint16_t) ((fArena[a - kArenaBase] << 8) | fArena[a - kArenaBase + 1]); return true; }
@@ -4017,7 +4016,7 @@ ARMRead32(uint32_t a, uint32_t* v)
 {
 	ULong romSize = 0;
 	const uint8_t* rom = (const uint8_t*) ROMImageBase(&romSize);
-	if (rom != nil && a + 4 <= romSize)	{ *v = BE32(rom + a); return true; }
+	if (rom != nil && ARMInside(a, 4, 0, (uint32_t) romSize))	{ *v = BE32(rom + a); return true; }
 	if (gARMHeap.Contains(a, 4))		{ *v = BE32(gARMHeap.At(a)); return true; }
 	if (ARMRegion* r = FindRegion(a, 4))	return RegionRead32(r, a, v);
 	return false;

@@ -9,6 +9,19 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-02: The last addresses of the ARM world
+
+A package's ARM code that read or wrote at the very end of the address space
+(0xffffffff, say) crashed newton: `armcpu` asked whether the address plus the
+length was within a block of its memory, and that sum wrapped to 0.  A damaged
+package's relocation could name such a word as well.  The checks now ask it
+without the sum (`ARMInside`, `armcpu/ARMWorld.h`): the access is an error, as
+at any address where there is no memory.
+
+A protocol part whose name, or whose list of capabilities, ran off its end was
+read past it (`ARMProtocols.cpp`, and the list in `packages/ROMClassInfo.cpp`).
+Such a name now refuses the part; the list ends at the last whole pair.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside
