@@ -59,10 +59,13 @@ def package_bytes():
 	head = os.path.join(ROMSRC, "rex", "WorldData.head.txt")
 	if os.path.exists(head) and os.path.isdir(TREE):
 		# the tree's: its directory (tools/rex/rextext.py, laid out as rex.tsv
-		# has the pieces) and the store packed
+		# has the pieces, the store as long as it is now) and the store packed
 		sys.path.insert(0, os.path.join(ROOT, "tools", "rex"))
 		import rextext
-		return rextext.parse(head).render(rextext.tree_layout(ROMSRC), "rex/WorldData.head.txt") + ns.pack(TREE)
+		store, rom = ns.pack(TREE), rextext.tree_layout(ROMSRC)
+		layout = rextext.Layout(rom.base, rom.length, [(rel, offset, len(store) if rel == "rex/WorldData/" else size)
+													   for rel, offset, size in rom.pieces])
+		return rextext.parse(head).render(layout, "rex/WorldData.head.txt") + store
 	return None
 
 
@@ -126,15 +129,17 @@ class RoundTrip(unittest.TestCase):
 
 	def test_part(self):
 		"""Unpacked and packed back: the same bytes; and the only object
-		not derived is a B-tree node's parent id."""
+		not derived, in the ROM's, is a B-tree node's parent id."""
 		data = worlddata_part()
-		self.assertEqual(len(data), 225736)
 		ns.unpack(data, self.dir)
 		self.assertEqual(ns.pack(self.dir), data)
 		package = package_bytes()
 		if package is not None:
 			self.assertEqual(ns.replace_soup_part(package, data), package)
 		entries = read(os.path.join(self.dir, "entries.ns"))
+		if not ROM_BUILD:
+			return
+		self.assertEqual(len(data), 225736)
 		self.assertEqual(len(re.findall(r"^\{", entries, re.M)), 753)
 		self.assertEqual(len(re.findall(r"^soup\(", entries, re.M)), 9)
 		self.assertIn('{_uniqueID: 0, _modTime: 0, name: "Kabul", airport: "KBL"', entries)
@@ -148,15 +153,11 @@ class RoundTrip(unittest.TestCase):
 				self.assertTrue(4 <= int(offset) and int(offset) + len(data_hex) // 2 <= 8, "only the parent id")
 
 	def test_tree(self):
-		"""A tree that keeps the store unpacked packs to the package's bytes
-		and unpacks back to its own text."""
+		"""A tree that keeps the store unpacked unpacks back to its own text.
+		(Not the ROM's: docs/intl/daylight-saving.md.)"""
 		if not os.path.isdir(TREE):
 			self.skipTest("romsrc keeps WorldData as a package")
-		data = ns.pack(TREE)
-		package = package_bytes()
-		if package is not None:
-			self.assertEqual(data, part_of(package))
-		ns.unpack(data, self.dir)
+		ns.unpack(ns.pack(TREE), self.dir)
 		for name in sorted(os.listdir(TREE)):
 			self.assertEqual(read(os.path.join(self.dir, name)), read(os.path.join(TREE, name)), name)
 
@@ -206,8 +207,8 @@ class Edits(unittest.TestCase):
 		path = edited_store(self.dir)
 		warnings = io.StringIO()
 		data = ns.pack(self.dir, warn=warnings)
-		# the city added falls in the node the override is about
-		self.assertIn("override of object 41", warnings.getvalue())
+		if ROM_BUILD:		# the city added falls in the node the override is about
+			self.assertIn("override of object 41", warnings.getvalue())
 		soups = entries_of(data)
 		self.assertEqual(len(soups["Cities"]), 477)
 		self.assertEqual(len(soups["Countries"]), 153)

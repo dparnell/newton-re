@@ -54,6 +54,9 @@ SCRIPT = os.path.join(ROOT, "src", "host", "demo", "fidelity.ns")
 EXPECTED = {
 	"cardfile": "the Names card is taller for the card items shown on it (Do not disturb's is one), "
 		"a DEVIATION in romsrc's Cardfile: CardFaceItemsHeight, docs/names-card-items.md",
+	"worldClock": "the away city's time is an hour less: on the demo's day, in late March, the home city has "
+		"daylight saving by today's rules and not by the ROM's, a DEVIATION in romsrc's WorldData: "
+		"docs/intl/daylight-saving.md",
 }
 
 

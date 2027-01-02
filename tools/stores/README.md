@@ -135,9 +135,10 @@ nodes (111 of WorldData's 424 child links have one).  This node the
 MessagePad wrote once more after the index's root split, read through the
 new root and unchanged but for that field, by something the history of
 adds does not show (an entry changed, or a key deleted and added back).
-`overrides.txt` keeps it as the patch `7:84`, applied while the node
-derives to the same bytes; an edit that adds a city of a country from
-Afghanistan to Austria changes the node, and the override goes.
+Unpacking the ROM's store, `overrides.txt` keeps it as the patch `7:84`,
+applied while the node derives to the same bytes; an edit that changes the
+node drops it. `romsrc/`'s store has been edited (`docs/intl/daylight-saving.md`)
+and has none.
 
 ### Tests
 
