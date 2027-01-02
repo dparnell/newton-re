@@ -93,7 +93,8 @@ sizes, flags, info and compressor, and the part's data: its address for a
 memory source, its offset for a pipe) and `ProcessorTypeOfPart`;
 `VerifyPackage` (0x00196a10) checks the InfoRefs, the processor and each
 part's info, compressor and offset against the sizes -
-`kError_Bad_Package` otherwise.  NOT YET RECONSTRUCTED: `Store` (the
+`kError_Bad_Package` otherwise (with the ROM's bugs fixed, also that the
+directory and the relocation chunk lie within the package).  NOT YET RECONSTRUCTED: `Store` (the
 package written to a store as a large object through
 `TStorePackageWriter`).  `test_PackageIterator` reads the ten packages
 built into the ROM extension (below) from memory and through a

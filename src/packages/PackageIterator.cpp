@@ -202,11 +202,18 @@ UstrlenPrivate(const UniChar* s)
 // The InfoRefs within the directory, the processor type this ROM's, each
 // part's info and compressor within the directory and its offset within
 // the package.
+// ROM BUG (fixed): that the directory and the relocation chunk are within the
+// package is not checked.  The patch package, read into a binary of the
+// package's size (AllocatePackage), is then written past its end.  The fix
+// refuses such a package, and a chunk smaller than its own header.
 NewtonErr
 TPrivatePackageIterator::VerifyPackage(void)
 {
 	UstrlenPrivate(PackageName());
 	ULong directorySize = fDirectory->DirectorySize();
+	if (RomBugFixed()
+	&&  (fPartsOffset > fDirectory->Size() || (fRelocationInfo != nil && fRelocationInfo->RelocationSize() < (ULong) kRelocationHeaderSize)))
+		return kError_Bad_Package;
 	if (fDirectory->fName.Offset() > directorySize)
 		return kError_Bad_Package;
 	if (fDirectory->fCopyright.Length() != 0 && fDirectory->fCopyright.Offset() > directorySize)

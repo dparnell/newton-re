@@ -673,6 +673,10 @@ TPackageIterator::Store(TStore* store, PSSId indexId, TCallbackCompressor* compr
 // part being read, and how much of the package has come in (counted from
 // the directory's and relocation chunk's sizes).  Copied from memory, it is
 // never told.
+// ROM BUG (fixed): how much a pipe gave is not looked at, so a part the pipe
+// has too little for is stored with what the buffer held before; and parts
+// that do not fill the package leave pages in the index that were never
+// written, which are read all the same.  The fix refuses both packages.
 NewtonErr
 TPackageIterator::Store(TStore* store, PSSId indexId, TCallbackCompressor* compressor, TLOCallback* callback)
 {
@@ -748,6 +752,11 @@ TPackageIterator::Store(TStore* store, PSSId indexId, TCallbackCompressor* compr
 						fPipe->ReadChunk(buffer, count, eof);
 						amountRead += n;
 						sinceTold += n;
+						if (RomBugFixed() && count < n)
+						{
+							writer.Abort();
+							readErr = kError_Bad_Package;
+						}
 					}
 					newton_catch(exPipeException)
 					{
@@ -771,6 +780,11 @@ TPackageIterator::Store(TStore* store, PSSId indexId, TCallbackCompressor* compr
 		}
 		if (err == noErr)
 			err = writer.Flush();
+		if (err == noErr && RomBugFixed() && writer.fPageIndex != (PackageSize() + 0x3ff) >> 10)
+		{
+			writer.Abort();
+			err = kError_Bad_Package;
+		}
 	}
 	delete[] buffer;
 	return err;
@@ -1483,6 +1497,8 @@ BackupPackage(CPipe* pipe, ULong packageId)
 // binary, and the rest is read as if it began at the directory's end.
 // The fix copies the chunk (its header and entries) after the directory
 // and reads the rest in after it.
+// ROM BUG (fixed): nor is it looked at how much the pipe gave of the patch
+// package.  The fix refuses one cut short.
 NewtonErr
 AllocatePackage(CPipe* pipe, TStore* store, PSSId rootId, char* decompressor, void* parameters, long parametersSize,
 				TCallbackCompressor* compressor, TLOCallback* callback)
@@ -1515,9 +1531,12 @@ AllocatePackage(CPipe* pipe, TStore* store, PSSId rootId, char* decompressor, vo
 				volatile NewtonErr readErr = noErr;
 				newton_try
 				{
-					long count = (long) (iter.PackageSize() - directorySize);
+					const long wanted = (long) (iter.PackageSize() - directorySize);
+					long count = wanted;
 					Boolean eof;
 					pipe->ReadChunk(buffer + directorySize, count, eof);
+					if (RomBugFixed() && count < wanted)
+						readErr = kError_Bad_Package;
 				}
 				newton_catch(exPipeException)
 				{

@@ -806,6 +806,67 @@ StoreScenario(const char* decompressor, const UByte* ntk, ULong size)
 }
 
 
+// What a package may say falsely of its size: read from memory, as an
+// installer does, each is refused and the store has nothing of it.
+static void
+RefusedScenario(const UByte* ntk, ULong size)
+{
+	TStore* store = (TStore*) THostStore::ClassInfo()->New();
+	EXPECT(store != nil && store->Init(nil, 0x100000, 0, 0, kStoreIsInternal, nil) == noErr);
+	if (store == nil)
+		return;
+	store->Format();
+	UByte* bad = (UByte*) malloc(size);
+	const long kSize = 0x1c, kPartSize = kPackageDirectorySize + 4;
+	UByte* name = bad + kPackageDirectorySize + GetBigEndianWord(ntk + 0x30) * kPartEntrySize + GetBigEndianHalf(ntk + 0x18);
+	for (long i = 0; i < 8; i++)
+	{
+		memcpy(bad, ntk, size);
+		long length = (long) size;
+		switch (i)
+		{
+		case 0:	break;															// (as it is: stored)
+		case 1:	length--; break;												// cut short
+		case 2:	length = (long) GetBigEndianWord(ntk + 0x2c); break;			// its directory only
+		case 3:	PutBigEndianWord(bad + kPartSize, 0x7ffffff0); break;			// a part longer than the package
+		case 4:	PutBigEndianWord(bad + kPartSize, 0); break;					// a part shorter than it is
+		case 5:	PutBigEndianWord(bad + kSize, 0x40); break;						// a directory longer than the package
+		case 6:	PutBigEndianWord(bad + kSize, 0x40);							// the same of the patch package,
+				memcpy(name, "\0P\0a\0t\0c\0h\0", 12); break;
+		case 7:	memcpy(name, "\0P\0a\0t\0c\0h\0", 12); length--; break;			// and one cut short
+		}
+		CBufferSegment segment;
+		segment.Init(bad, length, false, 0, -1);
+		MemoryPipe pipe;
+		pipe.Init(&segment, nil, false);
+		TLrgObjStore* allocator = (TLrgObjStore*) NewByName("TLrgObjStore", nil, "TLZStoreDecompressor");
+		EXPECT(allocator != nil);
+		if (allocator == nil)
+			break;
+		ULong id = 0;
+		NewtonErr err = allocator->Create(&id, store, &pipe, 0, true, (char*) "TLZStoreDecompressor", nil, 0, nil);
+		EXPECT(err == (i == 0 ? noErr : kError_Bad_Package));
+		if (i == 0)
+			EXPECT(allocator->DeleteObject(store, id) == noErr);
+		allocator->Delete();
+	}
+
+	// the ROM stores a package cut short, when its pipe says that it is at its end
+	SetRomBugFixed(false);
+	CTestPipe pipe(size);
+	pipe.WriteChunk(ntk, size - 1, false);
+	pipe.Rewind();
+	TLrgObjStore* allocator = (TLrgObjStore*) NewByName("TLrgObjStore", nil, "TLZStoreDecompressor");
+	ULong id = 0;
+	EXPECT(allocator != nil && allocator->Create(&id, store, &pipe, 0, true, (char*) "TLZStoreDecompressor", nil, 0, nil) == noErr);
+	if (allocator != nil)
+		allocator->Delete();
+	SetRomBugFixed(true);
+	free(bad);
+	store->Delete();
+}
+
+
 static void
 TestOnStore(void)
 {
@@ -827,6 +888,7 @@ TestOnStore(void)
 	StoreScenario("TSimpleStoreDecompressor", ntk, size);
 	PutBigEndianWord(ntk + 0x0c, GetBigEndianWord(ntk + 0x0c) & ~0x10000000);
 	StoreScenario("TLZStoreDecompressor", ntk, size);
+	RefusedScenario(ntk, size);
 	// kUseFasterCompressionFlag: Zippy (a third-party Mahjongg is flagged so)
 	PutBigEndianWord(ntk + 0x0c, GetBigEndianWord(ntk + 0x0c) | 0x02000000);
 	StoreScenario("TZippyStoreDecompressor", ntk, size);

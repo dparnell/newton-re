@@ -9,6 +9,21 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-01: Damaged packages no longer stop newton
+
+A package cut short, or with a part longer than the package, hung newton when it
+was dropped or given with `--package`: the ROM's `MemoryPipe` never says that
+its memory is at an end. One whose parts are shorter than it says crashed it:
+pages nobody had written were read. And a system update ("Patch") smaller than
+its own directory was written past the end of its memory. All are the ROM's
+bugs, fixed in `src/utility/Pipes.cpp`, `src/packages/StorePackages.cpp` and
+`PackageIterator.cpp` (`VerifyPackage`): such a package is refused (-10401).
+None of the 346 sound packages tried is.
+
+Left as it is: a package that is whole, but whose part is damaged inside, is not
+installed and stays on the store all the same; a good one of that name is then
+refused until it is deleted.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside

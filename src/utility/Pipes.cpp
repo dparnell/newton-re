@@ -11,6 +11,7 @@
 #include "UCErrors.h"
 #include "NewtonExceptions.h"
 #include "NewtonMemory.h"
+#include "host/RomBugs.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -670,11 +671,13 @@ MemoryPipe::Overflow(void)
 
 
 // ROM 0x000d16c4 Underflow__10MemoryPipeFlRUc
-// Nothing more comes, but it is not the end.
+// ROM BUG (fixed): nothing more comes, but it is not said to be the end, so
+// CBufferPipe::ReadChunk asks for ever: a package cut short, or a part longer
+// than its package, stops the machine.  The fix says that it is the end.
 void
 MemoryPipe::Underflow(long /*count*/, Boolean& eof)
 {
-	eof = false;
+	eof = RomBugFixed();
 }
 
 
@@ -722,11 +725,11 @@ MemBufferPipe::Overflow(void)
 
 
 // ROM 0x00228c50 Underflow__13MemBufferPipeFlRUc
-// Nothing more comes, but it is not the end.
+// ROM BUG (fixed): not said to be the end, as MemoryPipe's.
 void
 MemBufferPipe::Underflow(long /*count*/, Boolean& eof)
 {
-	eof = false;
+	eof = RomBugFixed();
 }
 
 
