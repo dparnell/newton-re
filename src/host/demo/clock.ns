@@ -1,0 +1,33 @@
+// The clock is right in a store's first run, and Setup leaves it alone:
+// daylight saving is put right for the date as newton starts
+// (host/HostViews.cpp's HostCorrectDaylightSaving), where a new store has
+// the factory's hour of it all year.  Then it is made wrong for the date, as
+// in a store last used half a year ago, for demo/clock-restart.ns to find
+// right again.  Ctests host.NewtonClock and host.NewtonClock.restart:
+//
+//   build/host/host/newton --erase --store tmp/clock.store --headless 120 \
+//       --script src/host/demo/clock.ns
+//   build/host/host/newton --store tmp/clock.store --headless 60 \
+//       --script src/host/demo/clock-restart.ns
+
+HostInclude("common.ns");		// walkSetup
+
+ckSaving := func() GetUserConfig('daylightSavings);
+// what the ROM's own rule says of today, in seconds
+ckRight := func() DSTOffset(Time() - call ckSaving with () div 60, GetUserConfig('location)) * 60;
+ckCheck := func(what, ok) Print("clock: " & what & (if ok then ": ok" else ": FAILED, " & call ckSaving with () && DateNTime(Time())));
+// the clock without daylight saving, less the time newton has run: it stays
+// the same (but for the seconds Setup's SetTime, in minutes, drops)
+ckStandard := func() TimeInSeconds() - call ckSaving with () - Ticks() div 60;
+ckStart := call ckStandard with ();
+
+call ckCheck with ("daylight saving in a new store", call ckSaving with () = call ckRight with ());
+name := [2, 0, 45, 34, 14, 37];				// "Daniel" in ADB key codes
+call walkSetup with (name, func() begin
+	call ckCheck with ("daylight saving after Setup", call ckSaving with () = call ckRight with ());
+	call ckCheck with ("the clock after Setup", Abs(call ckStandard with () - ckStart) < 600);
+	SetUserConfig('daylightSavings, 3600 - call ckRight with ());
+	EntryChangeXmit(userConfiguration, nil);	// (written now: FlushUserConfig does it later)
+	Print("clock: done");
+	HostQuit();
+end);

@@ -9,6 +9,23 @@ have been done (a newer entry, or the subsystem's own page under
 work; this log is how and in what order they came to be, with the host
 bugs and ROM bugs found on the way.
 
+## 2027-01-02: Daylight saving right from the start
+
+- In winter a new Newton was an hour ahead until it was next started: a new store
+  has the factory's hour of daylight saving, and Setup's last page sets the clock to
+  the time shown before it takes the hour off. What was saved in between was then
+  dated in the future, and Newt's Cape did not open after the next start (-48809).
+- A store last used in the other half of the year was an hour wrong, and stayed so.
+- Now newton asks the ROM's own rule (`DSTOffset`) as it starts, and has the ROM's
+  `SetTimeInSeconds` put the preference right (`HostCorrectDaylightSaving`,
+  `host/HostViews.cpp`; ctests `host.NewtonClock`, `host.NewtonClock.restart`).
+- In the hour that comes twice in autumn nothing is changed: the rule, asked with the
+  time shown, cannot tell which of the two it is. The next start puts it right.
+- Not done: the T-Deck, whose clock is not known until the network gives it, and a
+  Newton left running while the clocks change. The ROM's rules (`romsrc/rex/WorldData/
+  entries.ns`) are kept: the old dates for the United States and Australia, so that the
+  hour is wrong in the weeks between those and today's, and none for Europe.
+
 ## 2026-12-25: The ink reader
 
 - A second reader of handwriting, a small network that reads a word whole, beside
