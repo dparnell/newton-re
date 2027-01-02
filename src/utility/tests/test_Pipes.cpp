@@ -10,6 +10,7 @@
 #include "NewtonExceptions.h"
 #include "UCErrors.h"
 #include "memory/host/KernelHeap.h"
+#include "host/RomBugs.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -152,7 +153,7 @@ TestPipe()
 // MemBufferPipe (MemoryPipe's twin, which nothing in the ROM makes): a
 // write that fills the segment starts it again from the top, Reset puts
 // the read position back to the start, FlushRead at the end, and
-// Underflow never says the end has come.
+// Underflow says the end has come (the ROM's never does).
 static void
 TestMemBufferPipe()
 {
@@ -179,9 +180,38 @@ TestMemBufferPipe()
 	EXPECT(pipe.WritePosition() == 2 && out->fBuffer[0] == 'e' && out->fBuffer[1] == 'f' && out->fBuffer[2] == 'c');
 	pipe.FlushWrite();
 	EXPECT(pipe.WritePosition() == 0);
+	SetRomBugFixed(false);
 	eof = true;
 	pipe.Underflow(1, eof);
 	EXPECT(!eof);
+	SetRomBugFixed(true);
+	pipe.Underflow(1, eof);
+	EXPECT(eof);
+}
+
+
+// MemoryPipe: reading past the end gives what there is, and ends
+static void
+TestMemoryPipe()
+{
+	static UByte source[3] = { 1, 2, 3 };
+	CBufferSegment in;
+	EXPECT(in.Init(source, 3, false, 0, -1) == noErr);
+	MemoryPipe pipe;
+	pipe.Init(&in, nil, false);
+	UByte got[4] = { 0, 0, 0, 9 };
+	long count = 4;
+	Boolean eof = false;
+	pipe.ReadChunk(got, count, eof);
+	EXPECT(count == 3 && eof && got[2] == 3 && got[3] == 9);
+	count = 4;
+	eof = false;
+	pipe.ReadChunk(got, count, eof);
+	EXPECT(count == 0 && eof);
+	SetRomBugFixed(false);
+	pipe.Underflow(1, eof);					// the ROM's never ends
+	EXPECT(!eof);
+	SetRomBugFixed(true);
 }
 
 
@@ -279,6 +309,7 @@ main()
 	TestSegment();
 	TestPipe();
 	TestMemBufferPipe();
+	TestMemoryPipe();
 	TestScalarsAtTheEnd();
 	TestStdioPipe();
 	if (failures == 0)

@@ -187,7 +187,8 @@ public:
 /*------------------------------------------------------------------------------
 	M e m o r y P i p e
 	The frames part handler's pipe over a part in memory: the write
-	segment is reused when full, reading past the end waits for nothing.
+	segment is reused when full, reading past the end waits for nothing (the
+	ROM's never says that it is the end: Pipes.cpp).
 ------------------------------------------------------------------------------*/
 
 class MemoryPipe : public CBufferPipe
