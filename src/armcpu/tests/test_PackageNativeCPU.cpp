@@ -244,6 +244,22 @@ TryRefArgForms(void*, ARMTrapContext& c)
 	return true;
 }
 
+// the end of the address space, where an address and a length wrap to 0: no
+// memory is there, in a call's world or without one
+static int	gEndFailures = 0;
+static bool
+TryLastAddresses(void*, ARMTrapContext& c)
+{
+	uint32_t word = 0;
+	uint8_t byte = 0;
+	for (uint32_t a = 0xfffffff8; a != 0; a++)
+		if (c.Read8(a, &byte) || c.Write8(a, 0) || c.Read32(a, &word) || c.Write32(a, 0)
+			|| ARMRead8(a, &byte) || ARMWrite8(a, 0) || ARMRead32(a, &word) || ARMWrite32(a, 0))
+			{ gEndFailures++; printf("FAIL: memory at %08x\n", a); }
+	c.Return(0);
+	return true;
+}
+
 static void
 TestPublicAPI(void)
 {
@@ -275,6 +291,9 @@ TestPublicAPI(void)
 	gArgFailures = 0;
 	ARMCall(ARMHostTrap(TryRefArgForms, nil, "TryRefArgForms"), nil, 0);
 	failures += gArgFailures;
+	gEndFailures = 0;
+	ARMCall(ARMHostTrap(TryLastAddresses, nil, "TryLastAddresses"), nil, 0);
+	failures += gEndFailures;
 	// ROMSoupBounds: the ROM's objects' start and size
 	uint32_t bounds = ARMAlloc(8, true), at = 0, size = 0;
 	CallEntry("ROMSoupBounds__FPPcT1", { bounds, bounds + 4 });

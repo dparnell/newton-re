@@ -161,6 +161,18 @@ ProtocolScenario(void)
 	EXPECT(info->GetCapability("cap") != nil && strcmp(info->GetCapability("cap"), "val") == 0);
 	EXPECT(info->Register() == noErr);
 
+	// a damaged package, whose relocation names a word at the end of the
+	// address space: none of the part's, so nothing is moved
+	{
+		uint8_t* chunk = gPackage + 0x40;
+		memset(chunk + 8, 0xff, 4);
+		chunk[11] = 0xfc;				// pages of 0xfffffffc
+		chunk[21] = 1;					// page 1, its first word
+		chunk[24] = 0;
+		EXPECT(LoadARMProtocolPart(gPart, sizeof(gPart), gPackage, kPartOffset) != nil);
+		MakePackage();
+	}
+
 	// made from host code: a proxy over an ARM instance
 	TTestThing* thing = (TTestThing*) NewByName("TTestThing", "TTestImpl");
 	EXPECT(thing != nil);

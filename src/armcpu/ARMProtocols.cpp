@@ -173,7 +173,7 @@ Relocate(uint8_t* bytes, uint32_t size, uint32_t base, const uint8_t* package, u
 		for (uint32_t i = 0; i < count && p + 4 + i < end; i++)
 		{
 			uint32_t at = page * pageSize + p[4 + i] * 4;
-			if (at >= partOffset && at + 4 <= partOffset + size)
+			if (ARMInside(at, 4, partOffset, size))
 			{
 				uint8_t* w = bytes + (at - partOffset);
 				uint32_t v = Word(w) + delta;
