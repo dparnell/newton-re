@@ -2385,6 +2385,22 @@ and `Delete` catches the root exception and drops it, so nobody ever saw
 it - until the host's exception trace printed every throw where it
 happens (found by the application sweep, 2026-10-01).
 
+## Europe has a summer time that no country uses
+
+The World Data package has a soup of daylight saving rules: North American,
+European, Australian, New Zealand and Chinese. A country names its own by its
+`daylight` slot, and `DSTOffset` looks it up. The European rule is there, its dates
+written out - and no country of Europe has the slot. China does, which had
+given daylight saving up in 1992. So a MessagePad in Paris had no summer time unless
+its owner set it, and Time Zones showed the whole continent an hour wrong all
+summer. Nothing says whether it was forgotten or left out on purpose.
+
+Among the United Kingdom's cities there is also the Titanic, in the Atlantic, on
+Greenwich time.
+
+*`romsrc/rex/WorldData/entries.ns`, which has today's rules since 2027-01-02 (the
+ROM's own: the tag `romsrc-rom`); `docs/intl/daylight-saving.md`.*
+
 ## A telephone framework with nobody to call
 
 NewtonOS 2.1 carries a complete telephony framework: the Phone transport

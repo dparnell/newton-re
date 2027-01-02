@@ -15,9 +15,9 @@ Usage
 Inputs / outputs
     The entries, and the system's zoneinfo directory (Linux, macOS; its
     version is printed).  A city is given the zone of its country whose own
-    city is nearest, but for those in ZONES below, near a zone's border.  One line for each country
-    and difference; exits 1 when a country that has a rule has a city that
-    differs.
+    city is nearest, but for those in ZONES below, near a zone's border.  One
+    line for each country and difference; exits 1 when a country that has a
+    rule has a city that differs.
 """
 
 import argparse

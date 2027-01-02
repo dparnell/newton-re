@@ -1629,7 +1629,7 @@ add_test(NAME host.NewtonDaylight COMMAND newton --headless 60
          --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/daylight.ns WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 set_tests_properties(host.NewtonDaylight PROPERTIES TIMEOUT 120
                      PASS_REGULAR_EXPRESSION "daylight: 0 failed.*daylight: done"
-                     FAIL_REGULAR_EXPRESSION "FAILED|Exception")
+                     FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|Exception")
 
 # the word hints (demo/hints.ns): the WorldData package's 755 entries,
 # written with their hint chunks by Apple's tools, copied onto the internal

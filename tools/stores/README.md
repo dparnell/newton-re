@@ -145,11 +145,10 @@ and has none.
     python tools/stores/test_newtonstore.py [--rom build/MP2x00US] [--newton build/host/host/newton]
 
 * the character tables are romsrc's;
-* WorldData's part (romsrc's package, or with `--rom` the ROM
-  extension's) unpacks and packs back to its 225,736 bytes, the one
-  override touching only a node's parent id; a tree keeping the store
-  unpacked (`romsrc/rex/WorldData/`) packs to those bytes and unpacks to
-  its own text;
+* WorldData's part unpacks and packs back to its own bytes; with `--rom` it
+  is the ROM extension's, 225,736 of them, the one override touching only a
+  node's parent id; without, romsrc's, which is no longer the ROM's;
+* `romsrc/rex/WorldData/` packs and unpacks to its own text;
 * edits read back: Kabul renamed, a city of Atlantis added to Australia's,
   Zaire taken out of the Countries - the entries, the `name` index and the
   `country` index hold the edits, and the store unpacks again to the

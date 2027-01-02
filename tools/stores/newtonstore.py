@@ -70,7 +70,7 @@ entry changed or removed on the MessagePad leaves objects this cannot
 make, whose bytes go to overrides.txt; a store whose object count
 differs cannot be unpacked at all.
 
-WorldData's one override: the first node of the Cities soup's country
+The one override of the ROM's WorldData (romsrc's, edited, has none): the first node of the Cities soup's country
 index (object 41) holds parent id 0x84 where pack derives 0.  A node's
 parent field is whatever ReadANode last set it to when the node was
 last written - meaningless, as every read sets it again - and pack gets
