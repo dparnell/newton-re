@@ -3465,7 +3465,7 @@ add_test(NAME host.NewtonClock.restart
 set_tests_properties(host.NewtonClock.restart PROPERTIES TIMEOUT 120
                      FIXTURES_REQUIRED host_clock_store
                      PASS_REGULAR_EXPRESSION "after a restart: ok.*clock-restart: done"
-                     FAIL_REGULAR_EXPRESSION "FAILED|was not looked at")
+                     FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|was not looked at")
 
 # a fresh store has every soup the ROM's first boot makes, and mounting it
 # throws nothing (demo/freshstore.ns): on a new flash file, and in memory
