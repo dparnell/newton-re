@@ -1,0 +1,11 @@
+// The second run of demo/clock.ns, which left daylight saving wrong for the
+// date: newton has put it right as it started, and the clock is the host's.
+// Ctest host.NewtonClock.restart (demo/clock.ns says how to run both).
+
+HostInclude("common.ns");
+
+Print("clock: daylight saving after a restart"
+	& (if GetUserConfig('daylightSavings) = DSTOffset(Time() - GetUserConfig('daylightSavings) div 60, GetUserConfig('location)) * 60 then ": ok"
+	   else ": FAILED, " & GetUserConfig('daylightSavings) && DateNTime(Time())));
+Print("clock-restart: done");
+HostQuit();

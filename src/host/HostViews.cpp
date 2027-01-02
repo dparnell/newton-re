@@ -22,8 +22,11 @@
 #include "Frames.h"
 #include "ObjectHeap.h"
 #include "Interpreter.h"
+#include "NewtonExceptions.h"
 #include "NativeFunctions.h"
 #include "ROMConstants.h"
+#include "RSSymbols.h"
+#include "Locale.h"
 #include "Unicode.h"
 #include "Recognizer.h"
 #include "InkRecognizer.h"
@@ -465,4 +468,50 @@ HostBootNewtWorld(void)
 	// script seconds overflow: intl/Dates.h's year-2010 fix.)
 	TTime gmt((ULong) ((unsigned long long) time(nil) + kSecondsFrom1904To1970), kSeconds);
 	TURealTimeAlarm::SetTime(gmt);
+}
+
+
+// Daylight saving put right for the date, as newton starts.  The host's
+// clock is GMT, so the time is right only when userConfiguration's
+// daylightSavings is; but a new store has the factory's 3600 whatever the
+// date, and an older one what was right when it was last used.
+// DEVIATION: the ROM looks at it only when the time is set (SetTime,
+// DSTVerify), and takes the time shown for the right one, as the owner has
+// just set it: here Setup's last page, in winter, kept the summer's time and
+// moved the clock on an hour, until the next start.
+// The ROM's own rule is asked (DSTOffset), and its own SetTimeInSeconds
+// sets the preference and tells the alarms.  That asks the rule again, of
+// the time to be shown, so nothing is done while the two disagree: in the
+// hour that comes twice in autumn, which the next start puts right.
+static long
+DaylightSavingAt(long minutes, RefArg place)
+{
+	return RINT(NSCallGlobalFn(RefVar(Intern((char*) "DSTOffset")), RefVar(MAKEINT(minutes)), place));
+}
+
+
+void
+HostCorrectDaylightSaving(void)
+{
+	newton_try
+	{
+		RefVar place(GetPreference(RSSYMlocation));
+		RefVar saving(GetPreference(RSSYMdaylightsavings));
+		if (IsFrame(place) && ISINT(saving))
+		{
+			long now = RINT(saving);
+			long standard = RINT(NSCallGlobalFn(RefVar(Intern((char*) "Time")))) - now / 60;
+			long right = DaylightSavingAt(standard, place);
+			if (right * 60 != now && DaylightSavingAt(standard + right, place) == right)
+			{
+				RefVar seconds(MAKEINT(RINT(NSCallGlobalFn(RefVar(Intern((char*) "TimeInSeconds")))) + right * 60 - now));
+				NSCallGlobalFn(RefVar(Intern((char*) "SetTimeInSeconds")), seconds);
+			}
+		}
+	}
+	newton_catch_all
+	{
+		fprintf(stderr, "[host] daylight saving was not looked at: %s\n", CurrentException()->name);
+	}
+	end_try;
 }

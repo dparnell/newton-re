@@ -3447,6 +3447,26 @@ if(Python3_FOUND)
              WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
 endif()
 
+# daylight saving as it is at this date, in a new store, after Setup and in
+# one last used in the other half of the year (HostCorrectDaylightSaving,
+# demo/clock.ns, demo/clock-restart.ns)
+add_test(NAME host.NewtonClock
+         COMMAND newton --display 320x480 --erase --store ${CMAKE_CURRENT_BINARY_DIR}/clock.store
+                 --headless 120 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/clock.ns
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonClock PROPERTIES TIMEOUT 180
+                     FIXTURES_SETUP host_clock_store
+                     PASS_REGULAR_EXPRESSION "in a new store: ok.*saving after Setup: ok.*the clock after Setup: ok.*clock: done"
+                     FAIL_REGULAR_EXPRESSION "waited in vain|FAILED|was not looked at")
+add_test(NAME host.NewtonClock.restart
+         COMMAND newton --display 320x480 --store ${CMAKE_CURRENT_BINARY_DIR}/clock.store
+                 --headless 60 --script ${CMAKE_CURRENT_SOURCE_DIR}/demo/clock-restart.ns
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/..)
+set_tests_properties(host.NewtonClock.restart PROPERTIES TIMEOUT 120
+                     FIXTURES_REQUIRED host_clock_store
+                     PASS_REGULAR_EXPRESSION "after a restart: ok.*clock-restart: done"
+                     FAIL_REGULAR_EXPRESSION "FAILED|was not looked at")
+
 # a fresh store has every soup the ROM's first boot makes, and mounting it
 # throws nothing (demo/freshstore.ns): on a new flash file, and in memory
 add_test(NAME host.NewtonFreshStore
